@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: Nodeon
+## Notes: Plays an audio alert when a Rich Thorium Vein (or any node you choose) is hovered or comes within about 20 yards.
+## Author: Tsuda
+## Version: 1.3.0
+## SavedVariables: NodeonDB
+
+Nodeon.lua
