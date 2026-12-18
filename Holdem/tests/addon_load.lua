@@ -16,7 +16,7 @@ assert(ns.UI.lobby:IsShown())
 fire("CHAT_MSG_ADDON", "HOLDEM1", "!T^10^20^1000^6^2", "PARTY", "Carl")
 ns.UI.Refresh()
 assert(ns.UI.tableRows[1]:IsShown())
-print("lobby row:", ns.UI.tableRows[1].text._text)
+print("lobby row:", ns.UI.tableRows[1].name._text, ns.UI.tableRows[1].info._text)
 -- host a table via button: find the Open table button by calling OpenTable directly
 s:OpenTable{stack=1000, sb=10, bb=20, maxSeats=6, turnTime=45}
 ns.UI.Refresh()

@@ -1,4 +1,4 @@
-Hold'em 1.4.0 for World of Warcraft: Forever
+Hold'em 1.5.0 for World of Warcraft: Forever
 ============================================
 
 No-Limit Texas Hold'em with friends in your party or raid.
@@ -59,6 +59,10 @@ wagering, and WoW Forever puts accounts with unusual gold movement on an
 
 Look
 ----
+The lobby is a Codex-painted royal card room: green velvet panels in a
+stone and gold frame, with icons for each setting and your friends'
+character portraits next to their tables.
+
 Table styles: click Change table (top left) or type /holdem table to cycle
 Tavern, Orcish war table, Royal human table, Moonglade, Forge-hall and
 Jungle voodoo. Each has its own table, control bar and buttons. At a table

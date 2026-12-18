@@ -483,40 +483,148 @@ function UI.Toggle()
 end
 
 ---------------------------------------------------------------------------
--- Lobby
+-- Lobby: the "Royal card room" (Codex art in Media\lobby). It covers the
+-- whole window; positions below are pixels on the 880x640 background.
 ---------------------------------------------------------------------------
+
+local LOBBY = MEDIA .. "lobby\\"
+local HEADING_FONT = "Fonts\\MORPHEUS.TTF"
+local ICON = { chips = 1, small = 2, big = 3, chair = 4, timer = 5, cards = 6, refresh = 7, close = 8 }
+
+local function LobbyIcon(parent, which, size)
+    local t = parent:CreateTexture(nil, "ARTWORK")
+    t:SetTexture(LOBBY .. "icons.tga")
+    local i = ICON[which] - 1
+    local col, row = i % 4, math.floor(i / 4)
+    t:SetTexCoord(col * 0.25, (col + 1) * 0.25, row * 0.5, (row + 1) * 0.5)
+    t:SetSize(size, size)
+    return t
+end
+
+local function LobbyText(parent, size, r, g, b, font)
+    local fs = parent:CreateFontString(nil, "OVERLAY")
+    fs:SetFont(font or FONT, size, "")
+    fs:SetTextColor(r or 1, g or 1, b or 1)
+    fs:SetShadowOffset(1, -1)
+    fs:SetShadowColor(0, 0, 0, 1)
+    return fs
+end
+
+-- Crimson plaque button with an optional icon on the left.
+local function PlaqueButton(parent, text, w, h, size, icon, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(w, h)
+    local n = b:CreateTexture(nil, "BACKGROUND")
+    n:SetAllPoints()
+    n:SetTexture(LOBBY .. "button.tga")
+    b.bg = n
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetTexture(LOBBY .. "button.tga")
+    hl:SetBlendMode("ADD")
+    hl:SetAlpha(0.25)
+    b.label = LobbyText(b, size, 1, 0.86, 0.45, HEADING_FONT)
+    if icon then
+        b.icon = LobbyIcon(b, icon, h * 0.62)
+        b.icon:SetPoint("LEFT", h * 0.42, 0)
+        b.label:SetPoint("CENTER", h * 0.28, 0)
+    else
+        b.label:SetPoint("CENTER")
+    end
+    b.label:SetText(text)
+    function b:SetText(t) self.label:SetText(t) end
+    b:SetScript("OnMouseDown", function(self) if self:IsEnabled() then self.bg:SetVertexColor(0.75, 0.75, 0.75) end end)
+    b:SetScript("OnMouseUp", function(self) self.bg:SetVertexColor(1, 1, 1) end)
+    b:SetScript("OnClick", onClick)
+    function b:SetActive(on)
+        self:SetEnabled(on)
+        self.bg:SetDesaturated(not on)
+        self.label:SetTextColor(on and 1 or 0.6, on and 0.86 or 0.6, on and 0.45 or 0.6)
+    end
+    return b
+end
+
+local function GoldBox(parent, w, h)
+    local e = CreateFrame("EditBox", nil, parent)
+    e:SetSize(w, h)
+    e:SetAutoFocus(false)
+    e:SetNumeric(true)
+    e:SetMaxLetters(7)
+    e:SetFont(FONT, 16, "")
+    e:SetTextColor(1, 0.95, 0.85)
+    e:SetJustifyH("CENTER")
+    e:SetTextInsets(6, 6, 0, 0)
+    local bg = e:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetTexture(LOBBY .. "input.tga")
+    e:SetScript("OnEscapePressed", e.ClearFocus)
+    e:SetScript("OnEnterPressed", e.ClearFocus)
+    e:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    return e
+end
+
+local function Divider(parent, x1, x2, y)
+    local t = parent:CreateTexture(nil, "ARTWORK")
+    t:SetTexture(LOBBY .. "divider.tga")
+    t:SetSize(x2 - x1, (x2 - x1) / 16)
+    t:SetPoint("CENTER", parent, "TOPLEFT", (x1 + x2) / 2, -y)
+    return t
+end
 
 function UI.CreateLobby(f)
     local l = CreateFrame("Frame", nil, f)
     UI.lobby = l
-    local lbg = CreateFrame("Frame", nil, l, BACKDROP)
-    lbg:SetPoint("TOPLEFT", -10, 10)
-    lbg:SetPoint("BOTTOMRIGHT", 10, -10)
-    lbg:SetFrameLevel(math.max(0, (l:GetFrameLevel() or 1) - 1))
-    SetBackdrop(lbg, { 0.04, 0.04, 0.05, 0.88 })
-    l:SetPoint("TOPLEFT", 20, -44)
-    l:SetPoint("BOTTOMRIGHT", -20, 86)
+    l:SetAllPoints()
+    l:SetFrameLevel(f:GetFrameLevel() + 30)
+    l:EnableMouse(true)
+    l:RegisterForDrag("LeftButton")
+    l:SetScript("OnDragStart", function() f:StartMoving() end)
+    l:SetScript("OnDragStop", function() f:GetScript("OnDragStop")(f) end)
+    local bg = l:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetTexture(LOBBY .. "bg.tga")
     local db = UI.db
+    local function At(obj, x, y, point)
+        obj:SetPoint(point or "CENTER", l, "TOPLEFT", x, -y)
+    end
 
-    local h1 = Label(l, "Host a table", "GameFontNormal")
-    h1:SetPoint("TOPLEFT", 0, 0)
+    local close = CreateFrame("Button", nil, l)
+    close:SetSize(42, 40)
+    At(close, 847, 32)
+    local x = LobbyIcon(close, "close", 26)
+    x:SetPoint("CENTER")
+    local xhl = LobbyIcon(close, "close", 26)
+    xhl:SetPoint("CENTER")
+    xhl:SetDrawLayer("HIGHLIGHT")
+    xhl:SetBlendMode("ADD")
+    close:SetScript("OnClick", function() f:Hide() end)
+
+    -- Host a table
+    local h1 = LobbyText(l, 22, 1, 0.82, 0.35, HEADING_FONT)
+    h1:SetText("Host a table")
+    At(h1, 197, 104)
     local fields = {
-        { key = "stack", label = "Starting chips" },
-        { key = "sb", label = "Small blind" },
-        { key = "bb", label = "Big blind" },
-        { key = "maxSeats", label = "Seats (2-6)" },
-        { key = "turnTime", label = "Turn timer (sec)" },
+        { key = "stack", label = "Starting chips", icon = "chips" },
+        { key = "sb", label = "Small blind", icon = "small" },
+        { key = "bb", label = "Big blind", icon = "big" },
+        { key = "maxSeats", label = "Seats (2-6)", icon = "chair" },
+        { key = "turnTime", label = "Turn timer (sec)", icon = "timer" },
     }
     UI.hostFields = {}
     for i, fd in ipairs(fields) do
-        local lab = Label(l, fd.label)
-        lab:SetPoint("TOPLEFT", 10, -10 - i * 26)
-        local e = EditBox(l, 70, true)
-        e:SetPoint("TOPLEFT", 150, -6 - i * 26)
+        local y = 158 + (i - 1) * 57
+        local ic = LobbyIcon(l, fd.icon, 46)
+        At(ic, 64, y)
+        local lab = LobbyText(l, 15, 1, 0.93, 0.8)
+        lab:SetText(fd.label)
+        At(lab, 94, y, "LEFT")
+        local e = GoldBox(l, 88, 36)
+        At(e, 282, y)
         e:SetText(tostring(db[fd.key]))
         UI.hostFields[fd.key] = e
+        if i < #fields then Divider(l, 48, 324, y + 28) end
     end
-    local open = Button(l, "Open table", 120, function()
+    local open = PlaqueButton(l, "Open table", 272, 76, 22, "cards", function()
         local opts = {}
         for key, e in pairs(UI.hostFields) do opts[key] = tonumber(e:GetText()) or db[key] end
         opts.maxSeats = math.max(2, math.min(6, opts.maxSeats))
@@ -534,36 +642,60 @@ function UI.CreateLobby(f)
         UI.session:OpenTable(opts)
         UI.Refresh()
     end)
-    open:SetPoint("TOPLEFT", 10, -10 - (#fields + 1) * 26)
+    At(open, 186, 464)
+    UI.openBtn = open
 
-    local h2 = Label(l, "Tables in your group", "GameFontNormal")
-    h2:SetPoint("TOPLEFT", 330, 0)
-    local refresh = Button(l, "Refresh", 80, function() UI.session:FindTables() end)
-    refresh:SetPoint("TOPRIGHT", 0, 4)
+    -- Tables in your group
+    local h2 = LobbyText(l, 22, 1, 0.82, 0.35, HEADING_FONT)
+    h2:SetText("Tables in your group")
+    At(h2, 538, 107)
+    local refresh = PlaqueButton(l, "Refresh", 128, 44, 16, "refresh", function() UI.session:FindTables() end)
+    At(refresh, 782, 107)
     UI.tableRows = {}
-    for i = 1, 6 do
+    for i = 1, 4 do
+        local y = 178 + (i - 1) * 84
         local row = CreateFrame("Frame", nil, l)
-        row:SetSize(340, 26)
-        row:SetPoint("TOPLEFT", 330, -6 - i * 30)
-        row.text = Label(row, "", "GameFontHighlightSmall")
-        row.text:SetPoint("LEFT", 0, 0)
-        row.text:SetWidth(260)
-        row.text:SetJustifyH("LEFT")
-        row.join = Button(row, "Join", 60, function()
+        row:SetSize(470, 80)
+        At(row, 606, y)
+        local pt = row:CreateTexture(nil, "ARTWORK", nil, 1)
+        pt:SetSize(52, 52)
+        pt:SetPoint("CENTER", row, "LEFT", 44, 0)
+        CircleMask(row, pt)
+        row.portrait = pt
+        local ring = row:CreateTexture(nil, "ARTWORK", nil, 2)
+        ring:SetTexture(LOBBY .. "ring.tga")
+        ring:SetSize(70, 70)
+        ring:SetPoint("CENTER", pt)
+        row.name = LobbyText(row, 18, 1, 0.9, 0.7, HEADING_FONT)
+        row.name:SetPoint("LEFT", 88, 12)
+        row.info = LobbyText(row, 13, 0.85, 0.85, 0.8)
+        row.info:SetPoint("LEFT", 88, -13)
+        row.join = PlaqueButton(row, "Join", 118, 46, 18, nil, function()
             if row.host then UI.session:Join(row.host) end
         end)
-        row.join:SetPoint("RIGHT", 0, 0)
+        row.join:SetPoint("RIGHT", -6, 0)
+        local d = row:CreateTexture(nil, "ARTWORK")
+        d:SetTexture(LOBBY .. "divider.tga")
+        d:SetSize(450, 28)
+        d:SetPoint("CENTER", row, "BOTTOM", 0, -2)
+        row:Hide()
         UI.tableRows[i] = row
     end
-    UI.noTables = Label(l, "No tables found yet. Ask a friend in your group to open one, or open your own.", "GameFontDisableSmall")
-    UI.noTables:SetPoint("TOPLEFT", 330, -40)
-    UI.noTables:SetWidth(340)
-    UI.noTables:SetJustifyH("LEFT")
+    UI.noTables = LobbyText(l, 15, 0.85, 0.85, 0.8)
+    UI.noTables:SetText("No tables found yet.\n\nAsk a friend in your group to open one,\nor open your own.")
+    UI.noTables:SetWidth(420)
+    UI.noTables:SetJustifyH("CENTER")
+    At(UI.noTables, 606, 290)
+    UI.lobbyStatus = LobbyText(l, 12, 1, 0.75, 0.45)
+    UI.lobbyStatus:SetWidth(470)
+    UI.lobbyStatus:SetJustifyH("CENTER")
+    At(UI.lobbyStatus, 606, 500)
 
-    local note = Label(l, "Everyone needs the Hold'em addon and must be in your party or raid. Chips are pretend: no gold ever changes hands.", "GameFontDisableSmall")
-    note:SetPoint("BOTTOMLEFT", 0, 0)
-    note:SetWidth(660)
-    note:SetJustifyH("LEFT")
+    local note = LobbyText(l, 13, 0.95, 0.88, 0.7)
+    note:SetText("Everyone needs the Hold'em addon and must be in your party or raid.\nChips are pretend: no gold ever changes hands.")
+    note:SetWidth(700)
+    note:SetJustifyH("CENTER")
+    At(note, 440, 578)
 end
 
 function UI.RefreshLobby()
@@ -575,17 +707,26 @@ function UI.RefreshLobby()
         local t = list[i]
         if t then
             row.host = t.host
-            row.text:SetText(string.format("%s's table: %d/%d seated, blinds %s/%s, %s chips",
-                t.host, t.count, t.maxSeats or 6, Comma(t.sb), Comma(t.bb), Comma(t.stack)))
+            row.name:SetText(t.host .. "'s table")
+            row.info:SetText(string.format("Blinds %s/%s  ·  %d/%d seats  ·  %s chips",
+                Comma(t.sb), Comma(t.bb), t.count, t.maxSeats or 6, Comma(t.stack)))
+            local unit = UI.UnitFor and UI.UnitFor(t.host)
+            if unit and SetPortraitTexture then
+                SetPortraitTexture(row.portrait, unit)
+            else
+                row.portrait:SetTexture("Interface\\CharacterFrame\\TempPortrait")
+            end
             local pending = s.pendingHost == t.host
             row.join:SetText(pending and "..." or "Join")
-            row.join:SetEnabled(not pending and t.count < (t.maxSeats or 6))
+            row.join:SetActive(not pending and t.count < (t.maxSeats or 6))
             row:Show()
         else
             row:Hide()
         end
     end
     UI.noTables:SetShown(#list == 0)
+    local last = s.log[#s.log]
+    UI.lobbyStatus:SetText(last or "")
 end
 
 ---------------------------------------------------------------------------
@@ -627,6 +768,7 @@ local function UnitFor(name)
         end
     end
 end
+UI.UnitFor = UnitFor
 
 local function CreateSeat(parent, slot)
     local s = CreateFrame("Frame", nil, parent)
