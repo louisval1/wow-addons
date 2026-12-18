@@ -1,4 +1,4 @@
-Hold'em 1.0.1 for World of Warcraft: Forever
+Hold'em 1.1.0 for World of Warcraft: Forever
 ============================================
 
 No-Limit Texas Hold'em with friends in your party or raid.
@@ -56,6 +56,15 @@ Why chips only
 Blizzard's EULA (section 1.C.iii) prohibits organizing or facilitating
 wagering, and WoW Forever puts accounts with unusual gold movement on an
 "economy hold". Keeping it to pretend chips avoids all of that.
+
+Look
+----
+A tavern table with each player's character portrait, colored action tags,
+chips that slide into the pot, and cards that are dealt out and flip over.
+Face cards show Night Elves (hearts), Dwarves (clubs), Orcs (spades) and
+Trolls (diamonds); the card back shows your faction. The card art was made
+with Codex; sources are in art-source/ and the build scripts in tools/
+(run with ART_SRC=art-source). Neither folder is needed in game.
 
 Tests (for developers)
 ----------------------

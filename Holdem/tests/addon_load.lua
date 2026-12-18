@@ -32,7 +32,7 @@ assert(s.engine.hand.street == 0, "dealt")
 ns.UI.Refresh()
 local v = s.view
 print("toAct:", v.toAct, "pot", v.pot, "board", v.board)
-print("timer:", ns.UI.timer._text, "| my hole:", s.hand.hole, "| pot label:", ns.UI.pot._text)
+print("my tag:", ns.UI.seats[1].tag.text._text, "| my hole:", s.hand.hole, "| pot label:", ns.UI.pot._text)
 -- heads-up: Alice button = SB acts first
 local o = s:MyOptions()
 assert(o, "my turn")
@@ -41,12 +41,12 @@ assert(s.view.toAct == "Bob")
 fire("CHAT_MSG_ADDON", "HOLDEM1", "!A^1^raise^100", "WHISPER", "Bob")
 o = s:MyOptions(); print("options: call", o.call, "minTo", o.minTo, "maxTo", o.maxTo)
 ns.UI.Refresh()
-print("call btn:", ns.UI.callBtn._text)
+print("call btn:", ns.UI.callBtn.label._text, "| raise:", ns.UI.raiseBtn.label._text)
 s:Act("raise", 1000)  -- all in
 fire("CHAT_MSG_ADDON", "HOLDEM1", "!A^1^call^", "WHISPER", "Bob")
 ns.UI.Refresh()
 print("street:", s.view.street, "verified:", s.hand.verified, s.hand.verifyText)
-for i = 1, 6 do local seat = ns.UI.seats[i]; if seat._shown then print("seat", seat.name._text, seat.chips._text, seat.status._text) end end
+for i = 1, 6 do local seat = ns.UI.seats[i]; if seat._shown then print("seat", seat.name._text, seat.chips._text, seat.tag.text._text) end end
 print("board label:", ns.UI.street._text, ns.UI.pot._text, ns.UI.verify._text)
 for i=1,20 do advance(1) end
 -- what was sent over the wire
@@ -62,6 +62,7 @@ assert(sawC, "bob got cards")
 print("hand no:", s.engine.handNo, "street", s.engine.hand.street)
 -- group leaves
 UnitInParty = function(n) return n=="Alice" end
+UnitExists = function(u) return u == "player" end
 fire("GROUP_ROSTER_UPDATE")
 print("seats after Bob left:", #s.engine.seats)
 SlashCmdList.HOLDEM("leave")

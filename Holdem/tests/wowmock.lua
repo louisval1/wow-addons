@@ -15,7 +15,7 @@ end
 sent = {}
 C_ChatInfo = { SendAddonMessage = function(p, text, ch, target) sent[#sent+1] = {text=text, ch=ch, target=target} return 0 end,
   RegisterAddonMessagePrefix = function() return true end }
-function UnitName() return "Alice" end
+function UnitName(u) if u == "party1" then return "Bob" end return "Alice" end
 function IsInRaid() return false end
 function IsInGroup() return true end
 function IsInInstance() return false end
@@ -45,6 +45,7 @@ local function newObj(kind)
     elseif k == "GetScript" then f = function(self, n) return self._scripts[n] end
     elseif k == "SetText" then f = function(self, v) self._text = v end
     elseif k == "GetText" then f = function(self) return self._text end
+    elseif k == "GetFrameLevel" then f = function() return 1 end
     elseif k == "GetPoint" then f = function() return "CENTER", nil, "CENTER", 0, 0 end
     elseif k:match("^Create") and k ~= "CreateFontString" and k ~= "CreateTexture" then f = function() return newObj() end
     elseif k == "CreateFontString" or k == "CreateTexture" then f = function() return newObj() end
@@ -59,3 +60,7 @@ function CreateFrame(kind, name, parent, template)
   return o
 end
 allFrames = frames
+function UnitExists(u) return u == "player" or u == "party1" end
+function UnitFactionGroup() return "Horde" end
+function SetPortraitTexture() end
+SOUNDKIT.IG_BACKPACK_OPEN = 2
