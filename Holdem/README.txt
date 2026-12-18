@@ -1,4 +1,4 @@
-Hold'em 1.3.0 for World of Warcraft: Forever
+Hold'em 1.4.0 for World of Warcraft: Forever
 ============================================
 
 No-Limit Texas Hold'em with friends in your party or raid.
@@ -61,11 +61,16 @@ Look
 ----
 Table styles: click Change table (top left) or type /holdem table to cycle
 Tavern, Orcish war table, Royal human table, Moonglade, Forge-hall and
-Jungle voodoo. Each has its own table, control bar and buttons. It's your
-own setting; friends can pick their own.
+Jungle voodoo. Each has its own table, control bar and buttons. At a table
+the style is shared: whoever presses Change table changes it for everybody
+seated. Away from a table it's your own setting, and a table you host opens
+in your style.
 
 A Codex-painted tavern table and room with each player's character portrait, colored action tags,
-chips that slide into the pot, and cards that are dealt out and flip over.
+Codex-painted chips, and unhurried animations: the deck is riffled before
+the deal, bets are wound up and tossed in with a chip clatter, the flop is
+slid out face down and turned one card at a time, and the pot is pushed to
+the winner. The sound effects are original, made by tools/sounds.py.
 Face cards show Night Elves (hearts), Dwarves (clubs), Orcs (spades) and
 Trolls (diamonds); the card back shows your faction. The card art was made
 with Codex; sources are in art-source/ and the build scripts in tools/

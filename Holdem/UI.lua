@@ -125,7 +125,13 @@ end
 local tweens = {}
 local animator = CreateFrame("Frame")
 animator:Hide()
-local function easeOut(p) return 1 - (1 - p) * (1 - p) end
+local EASE = {
+    out = function(p) return 1 - (1 - p) * (1 - p) end,
+    inOut = function(p) return p < 0.5 and 2 * p * p or 1 - (-2 * p + 2) ^ 2 / 2 end,
+    -- pulls back a little first, for wind-ups
+    back = function(p) local s = 1.4 return (s + 1) * p ^ 3 - s * p * p end,
+    linear = function(p) return p end,
+}
 animator:SetScript("OnUpdate", function(self, elapsed)
     for i = #tweens, 1, -1 do
         local tw = tweens[i]
@@ -135,7 +141,7 @@ animator:SetScript("OnUpdate", function(self, elapsed)
         else
             tw.t = tw.t + elapsed
             local p = math.min(1, tw.t / tw.dur)
-            tw.fn(easeOut(p))
+            tw.fn(tw.ease(p))
             if p >= 1 then
                 table.remove(tweens, i)
                 if tw.done then tw.done() end
@@ -145,13 +151,26 @@ animator:SetScript("OnUpdate", function(self, elapsed)
     if #tweens == 0 then self:Hide() end
 end)
 
-local function Tween(dur, fn, done, delay, start)
-    local tw = { dur = dur, fn = fn, done = done, t = 0, delay = delay or 0, start = start }
+local function Tween(dur, fn, done, delay, start, ease)
+    local tw = { dur = dur, fn = fn, done = done, t = 0, delay = delay or 0, start = start,
+                 ease = EASE[ease or "out"] or EASE.out }
     if tw.delay <= 0 and start then start() end
     tweens[#tweens + 1] = tw
     animator:Show()
 end
 UI.Tween = Tween
+
+---------------------------------------------------------------------------
+-- Sounds (original effects in Sounds\, played on the SFX channel)
+---------------------------------------------------------------------------
+
+local SOUNDS = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Sounds\\"
+local function Sound(name, delay)
+    if not PlaySoundFile or (UI.db and UI.db.mute) then return end
+    local function play() PlaySoundFile(SOUNDS .. name .. ".ogg", "SFX") end
+    if delay and delay > 0 then C_Timer.After(delay, play) else play() end
+end
+UI.Sound = Sound
 
 ---------------------------------------------------------------------------
 -- Cards
@@ -170,6 +189,8 @@ local function CardCoords(card)
     return r * 156 / 2048, (r + 1) * 156 / 2048, s * 220 / 1024, (s + 1) * 220 / 1024
 end
 UI.CardCoords, UI.BackTexture = CardCoords, BackTexture
+
+local FLIP_HALF = 0.2   -- seconds for each half of a card turning over
 
 local function CreateCard(parent, w, h)
     local c = CreateFrame("Frame", nil, parent)
@@ -192,26 +213,45 @@ local function CreateCard(parent, w, h)
         end
     end
 
-    -- Shows a card, flipping it over if it changes. delay in seconds.
-    function c:FlipTo(card, delay)
+    -- Shows a card, turning it over if it changes. A card that is not on
+    -- the table yet stays hidden for delay seconds, then lies face down for
+    -- hold seconds before it turns.
+    function c:FlipTo(card, delay, hold)
         if self.target == card then return end
         self.target = card
         if not card then self:SetFace(nil) return end
-        if not self.shown and card ~= "back" then self:SetFace("back") end
-        if self.shown == nil or (self.shown == "back" and card == "back") then
-            self:SetFace(card)
+        local w, gen = self.w, self.gen
+        if self.shown == nil and card == "back" and (delay or 0) <= 0 then
+            self:SetFace("back")
             return
         end
-        local w, gen = self.w, self.gen
-        Tween(0.12, function(p)
-            if self.gen == gen then self:SetWidth(math.max(0.5, w * (1 - p))) end
-        end, function()
+        local function turn()
             if self.gen ~= gen then return end
-            self:SetFace(self.target)
-            Tween(0.14, function(p)
-                if self.gen == gen then self:SetWidth(math.max(0.5, w * p)) end
-            end)
-        end, delay)
+            if self.target == "back" then self:SetFace("back") return end
+            Sound("card_flip")
+            Tween(FLIP_HALF, function(p)
+                if self.gen == gen then self:SetWidth(math.max(0.5, w * (1 - p))) end
+            end, function()
+                if self.gen ~= gen then return end
+                self:SetFace(self.target)
+                Tween(FLIP_HALF, function(p)
+                    if self.gen == gen then
+                        self:SetWidth(math.max(0.5, w * p))
+                    end
+                end, nil, 0, nil, "out")
+            end, 0, nil, "inOut")
+        end
+        local function appear()
+            if self.gen ~= gen then return end
+            if self.shown == nil then self:SetFace("back") end
+            if (hold or 0) > 0 then C_Timer.After(hold, turn) else turn() end
+        end
+        if (delay or 0) > 0 then
+            if self.shown == nil then self:Hide() end
+            C_Timer.After(delay, appear)
+        else
+            appear()
+        end
     end
 
     c.gen = 0
@@ -229,8 +269,18 @@ end
 -- Flying sprites (chips and dealt cards)
 ---------------------------------------------------------------------------
 
+-- Fly(parent, kind, x1, y1, x2, y2, opts)
+--   opts.dur      flight time
+--   opts.delay    wait before it appears
+--   opts.windup   seconds spent lifting and drawing back before the throw
+--   opts.arc      height of the arc in pixels
+--   opts.launch   sound name played as it leaves
+--   opts.land     sound name played as it lands
+--   opts.done     called after it lands
 local spritePool = {}
-local function Fly(parent, kind, x1, y1, x2, y2, dur, delay, done)
+local SIZES = { chip = { 30, 30 }, card = { 34, 47 } }
+local function Fly(parent, kind, x1, y1, x2, y2, opts)
+    opts = opts or {}
     local sp
     for _, s in ipairs(spritePool) do
         if not s.busy and s.kind == kind then sp = s break end
@@ -242,28 +292,60 @@ local function Fly(parent, kind, x1, y1, x2, y2, dur, delay, done)
         sp.tex = sp:CreateTexture(nil, "OVERLAY")
         sp.tex:SetAllPoints()
         if kind == "chip" then
-            sp:SetSize(26, 26)
-            sp.tex:SetTexture(MEDIA .. "chips.tga")
+            sp.tex:SetTexture(MEDIA .. "chip_stack.tga")
         else
-            sp:SetSize(30, 42)
             sp.tex:SetTexture(BackTexture())
             sp.tex:SetTexCoord(0, 234 / 256, 0, 330 / 512)
         end
         spritePool[#spritePool + 1] = sp
     end
+    local bw, bh = SIZES[kind][1], SIZES[kind][2]
     sp.busy = true
     sp:Hide()
-    local function place(p)
+    local function place(x, y, scale)
         sp:ClearAllPoints()
-        sp:SetPoint("CENTER", parent, "CENTER", x1 + (x2 - x1) * p, y1 + (y2 - y1) * p)
+        sp:SetSize(bw * scale, bh * scale)
+        sp:SetPoint("CENTER", parent, "CENTER", x, y)
     end
-    place(0)
-    Tween(dur, place, function()
-        sp:Hide()
-        sp.busy = false
-        if done then done() end
-    end, delay, function() sp:Show() end)
-    if not delay or delay <= 0 then sp:Show() end
+    local dur, arc, windup = opts.dur or 0.5, opts.arc or 0, opts.windup or 0
+    -- the wind-up draws the chips back away from the target and lifts them
+    local dx, dy = x2 - x1, y2 - y1
+    local len = math.max(1, math.sqrt(dx * dx + dy * dy))
+    local bx, by = x1 - dx / len * 10, y1 - dy / len * 10 + 8
+    local function finish()
+        if opts.land then Sound(opts.land) end
+        -- a small settle on landing
+        Tween(0.12, function(p) place(x2, y2, 1 + 0.12 * (1 - p)) end, function()
+            sp:Hide()
+            sp.busy = false
+            if opts.done then opts.done() end
+        end)
+    end
+    local function throw(sx, sy, s0)
+        if opts.launch then Sound(opts.launch) end
+        Tween(dur, function(p)
+            local x = sx + (x2 - sx) * p
+            local y = sy + (y2 - sy) * p + arc * math.sin(math.pi * p)
+            place(x, y, s0 + (1 - s0) * p + 0.18 * math.sin(math.pi * p))
+        end, finish, 0, nil, "inOut")
+    end
+    local function begin()
+        sp:Show()
+        if windup > 0 then
+            Tween(windup, function(p)
+                place(x1 + (bx - x1) * p, y1 + (by - y1) * p, 1 + 0.25 * p)
+            end, function() throw(bx, by, 1.25) end, 0, nil, "out")
+        else
+            throw(x1, y1, 1)
+        end
+    end
+    place(x1, y1, 1)
+    if opts.delay and opts.delay > 0 then
+        C_Timer.After(opts.delay, begin)
+    else
+        begin()
+    end
+    return windup + dur + 0.12
 end
 
 ---------------------------------------------------------------------------
@@ -344,13 +426,18 @@ function UI.Create(session, db)
     log:SetScript("OnMouseWheel", function(self, d) if d > 0 then self:ScrollUp() else self:ScrollDown() end end)
     UI.loggedCount = 0
 
-    -- Change table: cycles through the themes (your own choice, saved).
+    -- Change table: cycles through the themes. At a table the style is
+    -- shared, so the change goes through the host to everybody seated.
     local themeBtn = Button(f, "Change table", 110, function()
         local cur = 1
-        for i, t in ipairs(UI.THEMES) do if t.id == db.theme then cur = i end end
+        for i, t in ipairs(UI.THEMES) do if t.id == UI.themeId then cur = i end end
         local nxt = UI.THEMES[(cur % #UI.THEMES) + 1]
-        UI.ApplyTheme(nxt.id)
-        print("|cff33cc66Hold'em:|r table: " .. nxt.name)
+        if session.host then
+            session:SetTheme(nxt.id)
+        else
+            UI.ApplyTheme(nxt.id)
+            print("|cff33cc66Hold'em:|r table: " .. nxt.name)
+        end
     end)
     themeBtn:SetPoint("TOPLEFT", 14, -10)
     UI.themeBtn = themeBtn
@@ -366,11 +453,13 @@ function UI.Create(session, db)
     end)
 end
 
-function UI.ApplyTheme(id)
+-- shared: the style came from the table, so it is not saved as your own
+function UI.ApplyTheme(id, shared)
     local theme
     for _, t in ipairs(UI.THEMES) do if t.id == id then theme = t end end
     theme = theme or UI.THEMES[1]
-    UI.db.theme = theme.id
+    UI.themeId = theme.id
+    if not shared then UI.db.theme = theme.id end
     local art = theme.id ~= "tavern" and theme.id or nil
     if UI.tableTex then
         UI.tableTex:SetTexture(art and (MEDIA .. "themes\\" .. art .. "\\table.tga") or (MEDIA .. "table.tga"))
@@ -441,6 +530,7 @@ function UI.CreateLobby(f)
             UI.Refresh()
             return
         end
+        opts.theme = db.theme or "tavern"
         UI.session:OpenTable(opts)
         UI.Refresh()
     end)
@@ -632,8 +722,8 @@ function UI.CreateTable(f)
         UI.board[i] = c
     end
     UI.potChips = felt:CreateTexture(nil, "ARTWORK")
-    UI.potChips:SetTexture(MEDIA .. "chips.tga")
-    UI.potChips:SetSize(26, 26)
+    UI.potChips:SetTexture(MEDIA .. "chip_pile.tga")
+    UI.potChips:SetSize(46, 46)
     UI.potChips:SetPoint("CENTER", felt, "CENTER", POT_XY[1], POT_XY[2])
     UI.pot = Text(felt, 15, "OUTLINE")
     UI.pot:SetPoint("CENTER", felt, "CENTER", 0, POT_XY[2])
@@ -654,8 +744,8 @@ function UI.CreateTable(f)
         b:SetSize(90, 24)
         b:SetPoint("CENTER", felt, "CENTER", BETS[i][1] + 27, BETS[i][2])
         b.chips = b:CreateTexture(nil, "ARTWORK")
-        b.chips:SetTexture(MEDIA .. "chips.tga")
-        b.chips:SetSize(24, 24)
+        b.chips:SetTexture(MEDIA .. "chip_stack.tga")
+        b.chips:SetSize(28, 28)
         b.chips:SetPoint("LEFT", 0, 0)
         b.text = Text(b, 12, "OUTLINE")
         b.text:SetPoint("LEFT", b.chips, "RIGHT", 3, 0)
@@ -753,83 +843,155 @@ end
 
 local anim = { handNo = -1, street = -1, bets = {}, board = "", paid = false }
 
+-- Timing, in seconds. Slow enough to follow, with a beat of build-up.
+local T = {
+    shuffle = 0.8,      -- pause while the deck is riffled before the deal
+    dealGap = 0.26,     -- between cards going out
+    dealFly = 0.45,
+    myFlip = 0.45,      -- your cards lie face down this long before turning
+    betWindup = 0.3,    -- chips lifted and drawn back before the throw
+    betFly = 0.5,
+    sweepWait = 0.45,   -- pause after the last action before the rake
+    sweepFly = 0.6,
+    sweepGap = 0.12,
+    boardWait = 0.5,    -- new board cards lie face down before turning
+    boardGap = 0.45,    -- between flop cards turning
+    showWait = 0.7,     -- before showdown cards turn
+    payWait = 1.4,      -- before the pot slides to the winner
+    payFly = 0.85,
+}
+UI.T = T
+
 local function SeatXY(slot, dx, dy)
     return SLOTS[slot][1] + (dx or 0), SLOTS[slot][2] + (dy or 0)
+end
+
+-- Holds a bet label until the thrown chips land on it.
+UI.betHold = {}
+local function Hold(slot, secs)
+    UI.betHold[slot] = GetTime() + secs
+    C_Timer.After(secs + 0.02, function() UI.Refresh() end)
+end
+
+local function ThrowBet(felt, slot, delay)
+    local x, y = SeatXY(slot, 0, 22)
+    local t = Fly(felt, "chip", x, y, BETS[slot][1] + 14, BETS[slot][2], {
+        windup = T.betWindup, dur = T.betFly, arc = 26, delay = delay, land = "chip_throw",
+    })
+    Hold(slot, (delay or 0) + t - 0.12)
+    return (delay or 0) + t
 end
 
 local function Animate(v, handInfo, slotOf)
     local felt = UI.felt
     local inHand = v.street and v.street >= 0
     local done = inHand and v.street >= Engine.DONE
+    local now = GetTime()
 
     if inHand and v.handNo ~= anim.handNo then
-        -- New hand: clear the table and deal cards out to each seat.
+        -- New hand: clear the table, riffle the deck, then deal one card at
+        -- a time around the table, twice.
         anim.handNo, anim.street, anim.bets, anim.board, anim.paid = v.handNo, v.street, {}, "", false
+        anim.boardReady = 0
+        UI.betHold = {}
         for _, c in ipairs(UI.board) do c:Reset() end
         for _, seat in ipairs(UI.seats) do for _, c in ipairs(seat.cards) do c:Reset() end end
-        local n, k = #v.players, 0
+        Sound("shuffle")
+        local k = 0
         for round = 1, 2 do
             for _, p in ipairs(v.players) do
                 local slot = slotOf[p.name]
                 if slot then
-                    k = k + 1
                     local seat = UI.seats[slot]
-                    Fly(felt, "card", DECK_XY[1], DECK_XY[2], SLOTS[slot][1] + seat.cardX, SLOTS[slot][2] + seat.cardY, 0.22, k * 0.07)
+                    Fly(felt, "card", DECK_XY[1], DECK_XY[2],
+                        SLOTS[slot][1] + seat.cardX + (round - 1) * 8, SLOTS[slot][2] + seat.cardY,
+                        { dur = T.dealFly, arc = 30, delay = T.shuffle + k * T.dealGap, launch = "card_deal" })
+                    k = k + 1
                 end
             end
         end
-        UI.dealingUntil = GetTime() + k * 0.07 + 0.25
-        C_Timer.After(k * 0.07 + 0.3, UI.Refresh)
-        if PlaySound and SOUNDKIT and SOUNDKIT.IG_BACKPACK_OPEN then PlaySound(SOUNDKIT.IG_BACKPACK_OPEN, "SFX") end
+        local dealt = T.shuffle + (k - 1) * T.dealGap + T.dealFly + 0.15
+        UI.dealingUntil = now + dealt
+        C_Timer.After(dealt + 0.02, UI.Refresh)
+        anim.busyUntil = now + dealt
     end
     if not inHand or v.handNo ~= anim.handNo then return end
+    -- Anything new waits for the deal to finish.
+    local base = math.max(0, (anim.busyUntil or 0) - now)
 
-    -- Bets going in.
+    -- Bets going in: each new bet is wound up and thrown.
     local streetOver = v.street ~= anim.street or done
+    local lastLand = base
     for _, p in ipairs(v.players) do
         local slot = slotOf[p.name]
         local bet = done and 0 or p.bet
         local prev = anim.bets[p.name] or 0
         if slot and bet > prev and not streetOver then
-            local x, y = SeatXY(slot, 0, 20)
-            Fly(felt, "chip", x, y, BETS[slot][1] + 12, BETS[slot][2], 0.3)
+            lastLand = math.max(lastLand, ThrowBet(felt, slot, base))
         end
     end
-    -- Street over: sweep every bet into the pot.
+    -- Street over: the call that closed it is thrown first, then after a
+    -- beat every bet is raked into the pot.
     if streetOver then
-        local i = 0
+        local top = 0
+        for _, amt in pairs(anim.bets) do top = math.max(top, amt) end
+        local closing = 0
+        for _, p in ipairs(v.players) do
+            local slot = slotOf[p.name]
+            if slot and not p.folded and top > 0 and (anim.bets[p.name] or 0) < top then
+                closing = math.max(closing, ThrowBet(felt, slot, base))
+                anim.bets[p.name] = top
+            end
+        end
+        -- blinds posted in the same update that ended the hand
+        if done then
+            for _, p in ipairs(v.players) do
+                if p.bet > 0 and (anim.bets[p.name] or 0) == 0 then anim.bets[p.name] = p.bet end
+            end
+        end
+        local i, start = 0, math.max(base, closing) + T.sweepWait
         for name, amt in pairs(anim.bets) do
             local slot = slotOf[name]
             if slot and amt > 0 then
+                Fly(felt, "chip", BETS[slot][1] + 14, BETS[slot][2], POT_XY[1], POT_XY[2], {
+                    dur = T.sweepFly, arc = 10, delay = start + i * T.sweepGap,
+                    launch = i == 0 and "chip_sweep" or nil,
+                })
                 i = i + 1
-                Fly(felt, "chip", BETS[slot][1] + 12, BETS[slot][2], POT_XY[1], POT_XY[2], 0.35, i * 0.05)
             end
         end
-        -- Blinds or calls made in the same update that ended the street.
-        for _, p in ipairs(v.players) do
-            local slot = slotOf[p.name]
-            if slot and (anim.bets[p.name] or 0) == 0 and p.bet > 0 and done then
-                Fly(felt, "chip", BETS[slot][1] + 12, BETS[slot][2], POT_XY[1], POT_XY[2], 0.35)
-            end
-        end
+        local swept = i > 0 and (start + (i - 1) * T.sweepGap + T.sweepFly + 0.12) or base
         anim.street = v.street
         anim.bets = {}
+        anim.busyUntil = now + swept
+        anim.boardAt = now + swept      -- new board cards come out after the rake
     end
     for _, p in ipairs(v.players) do anim.bets[p.name] = (done and 0) or p.bet end
+    anim.busyUntil = math.max(anim.busyUntil or 0, now + lastLand)
 
-    -- Pot to the winners, once the reveal arrives.
-    if done and handInfo and handInfo.winners and not anim.paid then
-        anim.paid = true
-        for i, w in ipairs(handInfo.winners) do
-            local slot = slotOf[w.name]
-            if slot then
-                for k = 0, 2 do
-                    local x, y = SeatXY(slot, 0, 20)
-                    Fly(felt, "chip", POT_XY[1], POT_XY[2], x, y, 0.45, 0.6 + i * 0.1 + k * 0.06)
-                end
+end
+
+-- Pot to the winners, once the reveal arrives and the cards have turned.
+local function PayWinners(v, handInfo, slotOf)
+    local done = v.street and v.street >= Engine.DONE
+    if not (done and handInfo and handInfo.winners) or anim.paid or v.handNo ~= anim.handNo then return end
+    anim.paid = true
+    local now, felt = GetTime(), UI.felt
+    local wait = math.max(T.payWait, (anim.busyUntil or 0) - now + 0.4,
+        (anim.revealDone or 0) - now + T.showWait + 0.25 + 2 * FLIP_HALF + 0.6)
+    for i, w in ipairs(handInfo.winners) do
+        local slot = slotOf[w.name]
+        if slot then
+            for k = 0, 3 do
+                local x, y = SeatXY(slot, 0, 22)
+                Fly(felt, "chip", POT_XY[1], POT_XY[2], x, y, {
+                    dur = T.payFly, arc = 34, delay = wait + (i - 1) * 0.3 + k * 0.08,
+                    launch = (i == 1 and k == 0) and "pot_win" or nil,
+                })
             end
         end
     end
+    UI.potHoldUntil = now + wait + T.payFly
 end
 
 function UI.RefreshTable()
@@ -837,6 +999,9 @@ function UI.RefreshTable()
     local v, h = sess.view, sess.hand
     UI.frame.title:SetText(sess.host and (sess.host .. "'s table") or "Hold'em")
     if not v then
+        -- away from a table: back to your own style
+        local own = UI.db.theme or "tavern"
+        if UI.themeId ~= own then UI.ApplyTheme(own, true) end
         for _, seat in ipairs(UI.seats) do seat:Hide() end
         for _, b in ipairs(UI.bets) do b:Hide() end
         for _, c in ipairs(UI.board) do c:Reset() end
@@ -849,6 +1014,8 @@ function UI.RefreshTable()
         for _, w in ipairs(UI.actionWidgets) do w:Hide() end
         return
     end
+
+    if v.theme and v.theme ~= UI.themeId then UI.ApplyTheme(v.theme, true) end
 
     local inHand = v.street and v.street >= 0
     local done = inHand and v.street >= Engine.DONE
@@ -873,16 +1040,29 @@ function UI.RefreshTable()
         boardStr = handInfo.fullBoard
     end
     local boardCards = Cards.Split(boardStr)
-    local newIdx = 0
+    local newIdx, now = 0, GetTime()
+    local boardAt = math.max(0, (anim.boardAt or 0) - now)
     for i = 1, 5 do
         local c = UI.board[i]
         if boardCards[i] then
-            if c.target ~= boardCards[i] then newIdx = newIdx + 1 end
-            c:FlipTo(boardCards[i], (newIdx - 1) * 0.18)
+            if c.target ~= boardCards[i] then
+                -- slid out face down after the rake, a beat, then turned one by one
+                local land = boardAt + newIdx * 0.2 + 0.35
+                if c.shown == nil then
+                    Fly(UI.felt, "card", DECK_XY[1], DECK_XY[2], (i - 3) * 62, -8,
+                        { dur = 0.35, arc = 12, delay = land - 0.35, launch = "card_deal" })
+                end
+                c:FlipTo(boardCards[i], land, T.boardWait + newIdx * (T.boardGap - 0.2))
+                newIdx = newIdx + 1
+            end
         else
             c:Reset()
         end
     end
+    if newIdx > 0 then
+        anim.revealDone = now + boardAt + 0.35 + T.boardWait + newIdx * T.boardGap + 2 * FLIP_HALF
+    end
+    PayWinners(v, handInfo, slotOf)
 
     -- Pot and labels
     if inHand then
@@ -963,16 +1143,17 @@ function UI.RefreshTable()
             c1:Reset(); c2:Reset()
         elseif s.name == sess.me and handInfo and handInfo.hole then
             local cs = Cards.Split(handInfo.hole)
-            c1:FlipTo(cs[1]); c2:FlipTo(cs[2], 0.08)
+            c1:FlipTo(cs[1], 0, T.myFlip); c2:FlipTo(cs[2], 0, T.myFlip + 0.3)
         elseif shown[s.name] then
             local cs = Cards.Split(shown[s.name])
-            c1:FlipTo(cs[1], 0.2); c2:FlipTo(cs[2], 0.28)
+            local wait = math.max(T.showWait, (anim.revealDone or 0) - GetTime() + 0.3)
+            c1:FlipTo(cs[1], 0, wait); c2:FlipTo(cs[2], 0, wait + 0.25)
         else
             c1:FlipTo("back"); c2:FlipTo("back")
         end
 
         -- Bet in front of the seat
-        if p and not done and p.bet > 0 then
+        if p and not done and p.bet > 0 and GetTime() >= (UI.betHold[slot] or 0) then
             local b = UI.bets[slot]
             b.text:SetText(Comma(p.bet))
             b:Show()

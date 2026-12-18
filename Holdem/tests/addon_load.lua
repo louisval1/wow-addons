@@ -68,6 +68,7 @@ print("seats after Bob left:", #s.engine.seats)
 SlashCmdList.HOLDEM("leave")
 print("host now:", s.host, "lobby shown:", ns.UI.lobby:IsShown())
 for i = math.max(1,#s.log-10), #s.log do print("  log:", s.log[i]) end
+print("sounds played:", #SOUNDS_PLAYED, table.concat(SOUNDS_PLAYED, " "):sub(1, 200))
 print("ADDON LOAD TEST OK")
 -- themes cycle
 for i = 1, 7 do ns.UI.themeBtn._scripts.OnClick() end

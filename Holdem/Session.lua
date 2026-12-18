@@ -128,7 +128,7 @@ end
 function Session:OnMessage(body, sender, isWhisper)
     if not isWhisper and self:IsMe(sender) then return end   -- our own broadcast echo
     local kind = body:sub(1, 1)
-    if kind == "Q" or kind == "J" or kind == "L" or kind == "B" or kind == "K" or kind == "A" then
+    if kind == "Q" or kind == "J" or kind == "L" or kind == "B" or kind == "K" or kind == "A" or kind == "Y" then
         if self.isHost then self:OnHostMessage(body, sender) end
     else
         self:OnPlayerMessage(body, sender)
@@ -145,6 +145,7 @@ function Session:OpenTable(opts)
     self.engine:AddPlayer(self.me)
     self.isHost, self.host = true, self.me
     self.turnTime = opts.turnTime or 45
+    self.theme = opts.theme or "tavern"
     self:AdvertiseTable()
     self:BroadcastState(self.me .. " opened a table.")
     return true
@@ -182,7 +183,7 @@ function Session:EncodeState(event)
     return join("U", st.handNo, st.sb, st.bb, self.engine.stack, st.button, st.street,
         st.board, st.pot, st.currentBet, st.minRaise, st.toAct, timeLeft,
         table.concat(seats, ";"), table.concat(players, ";"), event,
-        self.engine.maxSeats, self.paused and "p" or "")
+        self.engine.maxSeats, self.paused and "p" or "", self.theme or "")
 end
 
 function Session:BroadcastState(event)
@@ -349,11 +350,31 @@ function Session:OnHostMessage(body, sender)
             e:AddSeed(sender, f[3])
             self:DealIfReady(no)
         end
+    elseif kind == "Y" then
+        self:HostSetTheme(f[2], sender)
     elseif kind == "A" then
         local no = tonumber(f[2])
         if not e.hand or e.hand.no ~= no then return end
         local ok, err = self:HostAct(sender, f[3], tonumber(f[4]))
         if not ok then self:HostSendTo(sender, join("M", err)) end
+    end
+end
+
+-- The table style is shared: whoever presses Change table changes it for
+-- everybody seated, and the host sends it out with the state.
+function Session:HostSetTheme(id, sender)
+    if type(id) ~= "string" or not id:match("^[a-z]+$") or #id > 16 then return end
+    if not self:Same(sender, self.me) and not self.engine:FindSeat(sender) then return end
+    if id == self.theme then return end
+    self.theme = id
+    self:BroadcastState(sender .. " changed the table.")
+end
+
+function Session:SetTheme(id)
+    if self.isHost then
+        self:HostSetTheme(id, self.me)
+    elseif self.host then
+        self:SendToHost(join("Y", id))
     end
 end
 
@@ -420,6 +441,7 @@ local function decodeState(f)
         pot = tonumber(f[9]) or 0, currentBet = tonumber(f[10]) or 0, minRaise = tonumber(f[11]) or 0,
         toAct = f[12] ~= "" and f[12] or nil, timeLeft = tonumber(f[13]),
         seats = {}, players = {}, event = f[16], maxSeats = tonumber(f[17]) or 6, paused = f[18] == "p",
+        theme = f[19] ~= "" and f[19] or nil,
     }
     for entry in (f[14] or ""):gmatch("[^;]+") do
         local p = split(entry, ":")

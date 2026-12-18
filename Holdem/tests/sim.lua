@@ -61,6 +61,12 @@ assert(bob.host == "Alice Ash" and bob.me == "Bob Birch", tostring(bob.host).." 
 cat:Join("Alice Ash"); pump()
 dan:Join("Alice Ash"); pump()
 assert(#host.engine.seats == 4)
+-- a seated player changes the table style: everybody sees it
+bob:SetTheme("horde"); pump()
+assert(host.theme == "horde", "host theme")
+for name, s in pairs(sessions) do assert(s.view.theme == "horde", name .. " sees shared theme") end
+bob:SetTheme("../x"); pump()
+assert(host.theme == "horde", "bad theme ignored")
 
 local hands, verified, fails = 0, 0, 0
 local lastNo = 0

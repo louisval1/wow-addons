@@ -3,6 +3,8 @@ local T = 0
 function GetTime() return T end
 function time() return os.time() end
 function debugprofilestop() return os.clock()*1000 end
+SOUNDS_PLAYED = {}
+function PlaySoundFile(p) SOUNDS_PLAYED[#SOUNDS_PLAYED+1] = p:match("([%w_]+)%.ogg$") return true end
 local timers = {}
 C_Timer = { After = function(s, fn) timers[#timers+1] = {t=T+s, fn=fn} end }
 function advance(dt) T = T + dt
