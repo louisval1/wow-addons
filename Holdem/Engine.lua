@@ -1,0 +1,424 @@
+-- Engine: the host's authoritative game of No-Limit Texas Hold'em.
+-- Pure Lua (no WoW calls), so the whole game can be simulated offline.
+-- Only the host runs an Engine; everyone else renders the state it sends.
+
+local _, ns = ...
+local Cards = ns.Cards
+
+local Engine = {}
+Engine.__index = Engine
+ns.Engine = Engine
+
+Engine.PREFLOP, Engine.FLOP, Engine.TURN, Engine.RIVER, Engine.DONE = 0, 1, 2, 3, 4
+Engine.STREET_NAMES = { [0] = "Pre-flop", "Flop", "Turn", "River", "Hand over" }
+local BOARD_COUNT = { [0] = 0, 3, 4, 5, 5 }
+
+function Engine.New(opts)
+    local e = setmetatable({}, Engine)
+    e.sb = opts.sb or 10
+    e.bb = opts.bb or 20
+    e.stack = opts.stack or 1000
+    e.maxSeats = opts.maxSeats or 6
+    e.seats = {}        -- { name=, chips=, rebuy=bool }
+    e.button = 0        -- index into seats
+    e.handNo = 0
+    e.hand = nil
+    return e
+end
+
+---------------------------------------------------------------------------
+-- Seating
+---------------------------------------------------------------------------
+
+function Engine:FindSeat(name)
+    for i, s in ipairs(self.seats) do
+        if s.name == name then return i, s end
+    end
+end
+
+function Engine:AddPlayer(name)
+    if self:FindSeat(name) then return true end
+    if #self.seats >= self.maxSeats then return false, "The table is full." end
+    table.insert(self.seats, { name = name, chips = self.stack })
+    return true
+end
+
+-- Removes a player. If they are in the current hand they are folded first.
+function Engine:RemovePlayer(name)
+    local i = self:FindSeat(name)
+    if not i then return end
+    local h = self.hand
+    if h and h.street < Engine.DONE then
+        local p = self:InHand(name)
+        if p and not p.folded then
+            if h.order[h.toAct] == p then
+                self:Act(name, "fold")
+            else
+                p.folded, p.last = true, "fold"
+                self:Advance(true)
+            end
+        end
+    end
+    table.remove(self.seats, i)
+    if self.button >= i then self.button = self.button - 1 end
+end
+
+-- Busted players can ask for a fresh stack; it applies before the next hand.
+function Engine:Rebuy(name)
+    local _, s = self:FindSeat(name)
+    if s and s.chips == 0 then s.rebuy = true return true end
+    return false
+end
+
+function Engine:InHand(name)
+    if not self.hand then return end
+    for _, p in ipairs(self.hand.order) do
+        if p.name == name then return p end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Starting a hand: BeginHand (commit) -> AddSeed (per player) -> Deal
+---------------------------------------------------------------------------
+
+function Engine:CanStart()
+    if self.hand and self.hand.street < Engine.DONE then return false, "A hand is in progress." end
+    local n = 0
+    for _, s in ipairs(self.seats) do
+        if s.chips > 0 or s.rebuy then n = n + 1 end
+    end
+    if n < 2 then return false, "Need at least 2 players with chips." end
+    return true
+end
+
+-- secret: host's random secret string. Returns the commitment hash.
+function Engine:BeginHand(secret)
+    local ok, err = self:CanStart()
+    if not ok then return nil, err end
+    for _, s in ipairs(self.seats) do
+        if s.rebuy then s.chips, s.rebuy = self.stack, nil end
+    end
+    -- Move the button to the next seat that has chips.
+    local n = #self.seats
+    for step = 1, n do
+        local i = ((self.button + step - 1) % n) + 1
+        if self.seats[i].chips > 0 then self.button = i break end
+    end
+    -- Players in this hand, starting left of the button, button last.
+    local order = {}
+    for step = 1, n do
+        local s = self.seats[((self.button + step - 1) % n) + 1]
+        if s.chips > 0 then
+            order[#order + 1] = { name = s.name, seat = s, bet = 0, total = 0 }
+        end
+    end
+    self.handNo = self.handNo + 1
+    self.hand = {
+        no = self.handNo, order = order, secret = secret,
+        commit = ns.sha256(secret), seeds = {}, street = -1, board = "",
+    }
+    return self.hand.commit
+end
+
+function Engine:AddSeed(name, seed)
+    local h = self.hand
+    if not h or h.street ~= -1 then return end
+    if type(seed) ~= "string" or not seed:match("^%x+$") or #seed > 32 then return end
+    if self:InHand(name) then h.seeds[name] = seed end
+end
+
+-- The seeds actually used, in seat order, as "name=seed" strings.
+function Engine:SeedList()
+    local list = {}
+    for _, p in ipairs(self.hand.order) do
+        local s = self.hand.seeds[p.name]
+        if s then list[#list + 1] = p.name .. "=" .. s end
+    end
+    return list
+end
+
+function Engine:Deal()
+    local h = self.hand
+    if not h or h.street ~= -1 then return end
+    h.seedList = self:SeedList()
+    local deck = Cards.ShuffledDeck(h.secret, h.seedList)
+    local holes, board = Cards.Deal(deck, #h.order)
+    for k, p in ipairs(h.order) do p.hole = holes[k] end
+    h.fullBoard = board
+    h.street = Engine.PREFLOP
+    h.minRaise = self.bb
+    h.currentBet = 0
+
+    local n = #h.order
+    local sbP, bbP, first
+    if n == 2 then
+        sbP, bbP, first = h.order[2], h.order[1], 2     -- button is small blind
+    else
+        sbP, bbP, first = h.order[1], h.order[2], (3 - 1) % n + 1
+    end
+    self:Post(sbP, self.sb, "sb")
+    self:Post(bbP, self.bb, "bb")
+    h.currentBet = math.max(sbP.bet, bbP.bet, self.bb)
+    h.toAct = first
+    -- Blinds have not "acted": the big blind keeps its option.
+    if not self:CanAct(h.order[first]) or self:StreetComplete() then
+        self:Advance(true)
+    end
+    return true
+end
+
+function Engine:Post(p, amount, label)
+    local pay = math.min(amount, p.seat.chips)
+    p.seat.chips = p.seat.chips - pay
+    p.bet = p.bet + pay
+    p.total = p.total + pay
+    p.last = label
+    if p.seat.chips == 0 then p.allin = true end
+end
+
+---------------------------------------------------------------------------
+-- Betting
+---------------------------------------------------------------------------
+
+function Engine:CanAct(p)
+    return p and not p.folded and not p.allin
+end
+
+-- What the player to act may do: { check=bool, call=amount, minTo=, maxTo= }
+function Engine:Options()
+    local h = self.hand
+    if not h or h.street < 0 or h.street >= Engine.DONE then return end
+    local p = h.order[h.toAct]
+    local o = { name = p.name }
+    local toCall = h.currentBet - p.bet
+    o.check = toCall <= 0
+    o.call = math.min(math.max(toCall, 0), p.seat.chips)
+    o.maxTo = p.bet + p.seat.chips
+    o.minTo = math.min(h.currentBet + h.minRaise, o.maxTo)
+    o.canRaise = o.maxTo > h.currentBet
+    return o
+end
+
+-- kind: "fold" | "check" | "call" | "raise" (amount = total bet this street)
+function Engine:Act(name, kind, amount)
+    local h = self.hand
+    if not h or h.street < 0 or h.street >= Engine.DONE then return false, "No hand in progress." end
+    local p = h.order[h.toAct]
+    if p.name ~= name then return false, "Not your turn." end
+    local toCall = h.currentBet - p.bet
+
+    if kind == "fold" then
+        p.folded, p.last = true, "fold"
+    elseif kind == "check" then
+        if toCall > 0 then return false, "You can't check, there is a bet." end
+        p.last = "check"
+    elseif kind == "call" then
+        if toCall <= 0 then
+            p.last = "check"
+        else
+            self:Post(p, toCall, "call")
+            if p.allin then p.last = "allin" end
+        end
+    elseif kind == "raise" then
+        amount = math.floor(tonumber(amount) or 0)
+        local maxTo = p.bet + p.seat.chips
+        if amount > maxTo then amount = maxTo end
+        if amount <= h.currentBet then return false, "A raise must be more than the current bet." end
+        local raiseBy = amount - h.currentBet
+        if raiseBy < h.minRaise and amount < maxTo then
+            return false, "The minimum raise is to " .. (h.currentBet + h.minRaise) .. "."
+        end
+        local wasBet = h.currentBet == 0
+        self:Post(p, amount - p.bet, wasBet and "bet" or "raise")
+        if p.allin then p.last = "allin" end
+        if raiseBy >= h.minRaise then h.minRaise = raiseBy end
+        h.currentBet = amount
+        for _, q in ipairs(h.order) do
+            if q ~= p then q.acted = false end
+        end
+    else
+        return false, "Unknown action."
+    end
+    p.acted = true
+    -- Remember the action before Advance() clears bets for a new street.
+    self.lastAction = { name = p.name, last = p.last, amount = p.bet }
+    self:Advance()
+    return true
+end
+
+function Engine:ActiveCount()
+    local n = 0
+    for _, p in ipairs(self.hand.order) do if not p.folded then n = n + 1 end end
+    return n
+end
+
+function Engine:StreetComplete()
+    local h = self.hand
+    local canAct = 0
+    for _, p in ipairs(h.order) do
+        if self:CanAct(p) then
+            canAct = canAct + 1
+            if not p.acted or p.bet < h.currentBet then
+                -- Exception: the only player left who can act, already matching
+                -- the bet, has nothing to decide.
+                if not (p.bet >= h.currentBet and self:OthersAllIn(p)) then return false end
+            end
+        end
+    end
+    return true
+end
+
+-- True when every other player still in the hand is all-in.
+function Engine:OthersAllIn(p)
+    for _, q in ipairs(self.hand.order) do
+        if q ~= p and not q.folded and not q.allin then return false end
+    end
+    return true
+end
+
+function Engine:Advance(includeCurrent)
+    local h = self.hand
+    if self:ActiveCount() == 1 then
+        return self:Finish()
+    end
+    if not self:StreetComplete() then
+        -- Next player who still needs to act. includeCurrent is used right
+        -- after the deal and when someone folds out of turn.
+        local n = #h.order
+        local first = includeCurrent and 0 or 1
+        for step = first, first + n - 1 do
+            local i = ((h.toAct + step - 1) % n) + 1
+            local q = h.order[i]
+            if self:CanAct(q) and (not q.acted or q.bet < h.currentBet) then
+                h.toAct = i
+                return
+            end
+        end
+    end
+    -- Street over: next street, or showdown.
+    for _, q in ipairs(h.order) do q.bet, q.acted = 0, false end
+    h.currentBet, h.minRaise = 0, self.bb
+    if h.street == Engine.RIVER then
+        return self:Finish()
+    end
+    h.street = h.street + 1
+    h.board = h.fullBoard:sub(1, BOARD_COUNT[h.street] * 2)
+    for _, q in ipairs(h.order) do
+        if not q.folded and not q.allin then q.last = nil end
+    end
+    -- Post-flop the first player left of the button acts first.
+    h.toAct = #h.order
+    for i, q in ipairs(h.order) do
+        if self:CanAct(q) then h.toAct = i break end
+    end
+    -- If nobody (or only one player) can still bet, run the board out.
+    local canAct = 0
+    for _, q in ipairs(h.order) do if self:CanAct(q) then canAct = canAct + 1 end end
+    if canAct <= 1 then
+        return self:Advance()
+    end
+end
+
+---------------------------------------------------------------------------
+-- Showdown and pots
+---------------------------------------------------------------------------
+
+function Engine:Pot()
+    local t = 0
+    for _, p in ipairs(self.hand.order) do t = t + p.total end
+    return t
+end
+
+function Engine:Finish()
+    local h = self.hand
+    h.street = Engine.DONE
+    local results = { winners = {}, shown = {} }
+    h.results = results
+    local alive = {}
+    for _, p in ipairs(h.order) do if not p.folded then alive[#alive + 1] = p end end
+
+    local function pay(p, amount)
+        p.seat.chips = p.seat.chips + amount
+        p.won = (p.won or 0) + amount
+    end
+
+    if #alive == 1 then
+        pay(alive[1], self:Pot())
+        results.uncontested = true
+    else
+        h.board = h.fullBoard
+        local boardCards = Cards.Split(h.board)
+        for _, p in ipairs(alive) do
+            local cards = Cards.Split(p.hole)
+            for _, c in ipairs(boardCards) do cards[#cards + 1] = c end
+            local score, cat = Cards.Best(cards)
+            p.score, p.handName = score, Cards.HAND_NAMES[cat]
+            results.shown[#results.shown + 1] = p.name
+        end
+        -- Build main and side pots from each player's total contribution.
+        local remaining = {}
+        for i, p in ipairs(h.order) do remaining[i] = p.total end
+        while true do
+            local level
+            for i, p in ipairs(h.order) do
+                if not p.folded and remaining[i] > 0 and (not level or remaining[i] < level) then
+                    level = remaining[i]
+                end
+            end
+            if not level then break end
+            local pot, eligible = 0, {}
+            for i, p in ipairs(h.order) do
+                local take = math.min(remaining[i], level)
+                pot = pot + take
+                remaining[i] = remaining[i] - take
+                if not p.folded and take == level then eligible[#eligible + 1] = p end
+            end
+            local best = -1
+            for _, p in ipairs(eligible) do if p.score > best then best = p.score end end
+            local winners = {}
+            for _, p in ipairs(eligible) do if p.score == best then winners[#winners + 1] = p end end
+            local share = math.floor(pot / #winners)
+            local odd = pot - share * #winners
+            for i, p in ipairs(winners) do
+                pay(p, share + ((i <= odd) and 1 or 0))   -- odd chips go left of the button first
+            end
+        end
+        -- Chips nobody still in the hand could win go back to whoever put them in.
+        for i, p in ipairs(h.order) do
+            if remaining[i] > 0 then p.seat.chips = p.seat.chips + remaining[i] end
+        end
+    end
+    for _, p in ipairs(h.order) do
+        if p.won and p.won > 0 then
+            results.winners[#results.winners + 1] = { name = p.name, amount = p.won, hand = p.handName }
+        end
+    end
+    return results
+end
+
+---------------------------------------------------------------------------
+-- Public snapshot (never contains hole cards)
+---------------------------------------------------------------------------
+
+function Engine:PublicState()
+    local h = self.hand
+    local st = {
+        handNo = self.handNo, sb = self.sb, bb = self.bb,
+        seats = {}, button = self.seats[self.button] and self.seats[self.button].name,
+    }
+    for _, s in ipairs(self.seats) do
+        st.seats[#st.seats + 1] = { name = s.name, chips = s.chips }
+    end
+    if h and h.street >= 0 then
+        st.street, st.board, st.pot = h.street, h.board, self:Pot()
+        st.currentBet, st.minRaise = h.currentBet, h.minRaise
+        st.toAct = h.street < Engine.DONE and h.order[h.toAct].name or nil
+        st.players = {}
+        for _, p in ipairs(h.order) do
+            st.players[#st.players + 1] = {
+                name = p.name, bet = p.bet, folded = p.folded, allin = p.allin, last = p.last,
+            }
+        end
+    end
+    return st
+end

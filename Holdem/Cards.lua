@@ -1,0 +1,190 @@
+-- Cards: deck encoding, the sealed-deck shuffle, and hand ranking.
+-- Pure Lua (no WoW UI calls), so it can be tested outside the game.
+
+local _, ns = ...
+
+local Cards = {}
+ns.Cards = Cards
+
+Cards.RANKS = "23456789TJQKA"
+Cards.SUITS = "shdc"            -- spades, hearts, diamonds, clubs
+Cards.SUIT_NAMES = { s = "Spades", h = "Hearts", d = "Diamonds", c = "Clubs" }
+
+-- A card is a 2-character string such as "As" or "Td".
+function Cards.Rank(card)   -- 2..14
+    return Cards.RANKS:find(card:sub(1, 1), 1, true) + 1
+end
+
+function Cards.Suit(card)
+    return card:sub(2, 2)
+end
+
+function Cards.NewDeck()
+    local deck = {}
+    for s = 1, 4 do
+        for r = 1, 13 do
+            deck[#deck + 1] = Cards.RANKS:sub(r, r) .. Cards.SUITS:sub(s, s)
+        end
+    end
+    return deck
+end
+
+-- Splits "AsKd" into { "As", "Kd" }.
+function Cards.Split(str)
+    local out = {}
+    for i = 1, #(str or ""), 2 do out[#out + 1] = str:sub(i, i + 1) end
+    return out
+end
+
+---------------------------------------------------------------------------
+-- Sealed-deck shuffle
+--
+-- The host picks a secret seed and announces only sha256(secret) before
+-- the hand. Every player's addon then sends a random seed of its own. The
+-- deck order is a pure function of (secret, everyone's seeds), so the host
+-- cannot pick the deck after seeing the players' seeds, and nobody but the
+-- host can predict it. After the hand the host reveals the secret and every
+-- addon rebuilds the deck and checks the cards it was shown.
+---------------------------------------------------------------------------
+
+-- A stream of random integers from SHA-256(key .. counter).
+local function RandomStream(key)
+    local counter, buffer, pos = 0, "", 1
+    local function nextByte()
+        if pos > #buffer then
+            counter = counter + 1
+            buffer = ns.sha256(key .. ":" .. counter)
+            pos = 1
+        end
+        local b = tonumber(buffer:sub(pos, pos + 1), 16)
+        pos = pos + 2
+        return b
+    end
+    -- Uniform integer in 1..n (n <= 65536), by rejection so there is no bias.
+    return function(n)
+        local limit = 65536 - (65536 % n)
+        while true do
+            local v = nextByte() * 256 + nextByte()
+            if v < limit then return (v % n) + 1 end
+        end
+    end
+end
+
+-- seeds: list of strings in the order the host announced them.
+function Cards.ShuffledDeck(secret, seeds)
+    local key = secret .. "|" .. table.concat(seeds, ",")
+    local rand = RandomStream(key)
+    local deck = Cards.NewDeck()
+    for i = #deck, 2, -1 do
+        local j = rand(i)
+        deck[i], deck[j] = deck[j], deck[i]
+    end
+    return deck
+end
+
+-- Fixed dealing order, so every addon can rebuild who got what.
+-- Seat k (1-based, counted from the first player left of the button) gets
+-- deck[k] and deck[k + n]; the board is the next five cards.
+function Cards.Deal(deck, n)
+    local holes = {}
+    for k = 1, n do holes[k] = deck[k] .. deck[k + n] end
+    local board = ""
+    for i = 2 * n + 1, 2 * n + 5 do board = board .. deck[i] end
+    return holes, board
+end
+
+---------------------------------------------------------------------------
+-- Hand ranking
+---------------------------------------------------------------------------
+
+Cards.HAND_NAMES = {
+    [1] = "High card", [2] = "Pair", [3] = "Two pair", [4] = "Three of a kind",
+    [5] = "Straight", [6] = "Flush", [7] = "Full house", [8] = "Four of a kind",
+    [9] = "Straight flush",
+}
+
+-- Score of exactly five cards: a number where bigger is better.
+-- category * 15^5 + tie-breaker ranks in base 15.
+local function Score5(c)
+    local ranks, counts, flush = {}, {}, true
+    local suit = Cards.Suit(c[1])
+    for i = 1, 5 do
+        local r = Cards.Rank(c[i])
+        ranks[i] = r
+        counts[r] = (counts[r] or 0) + 1
+        if Cards.Suit(c[i]) ~= suit then flush = false end
+    end
+    -- Group ranks by (count desc, rank desc).
+    local groups = {}
+    for r, n in pairs(counts) do groups[#groups + 1] = { r = r, n = n } end
+    table.sort(groups, function(a, b)
+        if a.n ~= b.n then return a.n > b.n end
+        return a.r > b.r
+    end)
+
+    local straightHigh
+    if #groups == 5 then
+        table.sort(ranks, function(a, b) return a > b end)
+        if ranks[1] - ranks[5] == 4 then
+            straightHigh = ranks[1]
+        elseif ranks[1] == 14 and ranks[2] == 5 then
+            straightHigh = 5    -- wheel: A-2-3-4-5
+        end
+    end
+
+    local cat
+    local kick = {}
+    if straightHigh and flush then
+        cat, kick = 9, { straightHigh }
+    elseif groups[1].n == 4 then
+        cat = 8
+    elseif groups[1].n == 3 and groups[2].n == 2 then
+        cat = 7
+    elseif flush then
+        cat = 6
+    elseif straightHigh then
+        cat, kick = 5, { straightHigh }
+    elseif groups[1].n == 3 then
+        cat = 4
+    elseif groups[1].n == 2 and groups[2].n == 2 then
+        cat = 3
+    elseif groups[1].n == 2 then
+        cat = 2
+    else
+        cat = 1
+    end
+    if #kick == 0 then
+        for _, g in ipairs(groups) do kick[#kick + 1] = g.r end
+    end
+    local score = cat
+    for i = 1, 5 do score = score * 15 + (kick[i] or 0) end
+    return score, cat
+end
+
+-- Best five-card score out of 5-7 cards. Returns score, category, best5.
+function Cards.Best(cards)
+    local n = #cards
+    local best, bestCat, bestHand = -1, nil, nil
+    local pick = {}
+    local function rec(start, depth)
+        if depth > 5 then
+            local s, cat = Score5(pick)
+            if s > best then
+                best, bestCat = s, cat
+                bestHand = { pick[1], pick[2], pick[3], pick[4], pick[5] }
+            end
+            return
+        end
+        for i = start, n - (5 - depth) do
+            pick[depth] = cards[i]
+            rec(i + 1, depth + 1)
+        end
+    end
+    rec(1, 1)
+    return best, bestCat, bestHand
+end
+
+function Cards.HandName(cards)
+    local _, cat = Cards.Best(cards)
+    return Cards.HAND_NAMES[cat]
+end

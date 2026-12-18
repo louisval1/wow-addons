@@ -1,0 +1,62 @@
+Hold'em 1.0.0 for World of Warcraft: Forever
+============================================
+
+No-Limit Texas Hold'em with friends in your party or raid.
+Chips are pretend. No gold is ever moved, tracked or owed.
+
+Install
+-------
+Copy the Holdem folder into
+  World of Warcraft\_forever_\Interface\AddOns\
+Everyone who wants to play needs it.
+
+Play
+----
+1. Get everyone into one party or raid.
+2. One person types /holdem, fills in "Host a table" (starting chips,
+   blinds, seats 2-6, turn timer) and clicks Open table.
+3. Everyone else types /holdem and clicks Join next to the host's table
+   (click Refresh if it isn't listed yet).
+4. The first hand deals itself once a second player sits down. After that
+   a new hand is dealt about 8 seconds after the last one ends.
+   The host can Pause, Resume, or Deal by hand.
+5. When it's your turn the window pops up and plays a sound. Use Fold,
+   Check/Call, or type an amount and press Raise to (Min, 1/2 pot, Pot and
+   All-in fill the box for you). If the turn timer runs out you check if
+   you can, otherwise you fold.
+6. Out of chips? Click Rebuy for a fresh stack next hand.
+
+Commands: /holdem (or /poker) opens the window, /holdem leave leaves your
+table (or closes it if you're the host), /holdem find looks for tables.
+
+The sealed deck
+---------------
+Before each hand the host's addon locks in a secret and announces only
+its SHA-256 fingerprint. Every player's addon then adds a random seed of
+its own, and the deck order is computed from the secret plus all seeds.
+So the host can't stack the deck, and nobody can predict it.
+After the hand the host reveals the secret. Each addon rebuilds the deck
+and checks its own cards, the board, and that the best shown hand was paid.
+The table shows "Deck verified" in green, or a red warning if anything
+doesn't match.
+
+Limits worth knowing:
+- The host's addon necessarily knows every card during the hand. Play
+  with people you trust to host.
+- After the reveal, every addon can work out all hands, including folded
+  ones. The window only shows hands that reached showdown.
+- If the host reloads or logs out, the table closes. If a player reloads,
+  they are dealt back into the current hand automatically.
+- Play outside dungeons and raids: the game limits addon messages there.
+- Trial accounts can't send addon messages, so they can't play.
+
+Why chips only
+--------------
+Blizzard's EULA (section 1.C.iii) prohibits organizing or facilitating
+wagering, and WoW Forever puts accounts with unusual gold movement on an
+"economy hold". Keeping it to pretend chips avoids all of that.
+
+Tests (for developers)
+----------------------
+sh tests/run.sh  (needs Lua 5.1 and LuaBitOp). The tests folder isn't
+needed in game and isn't in the zip.
