@@ -1,0 +1,623 @@
+-- Session: the message protocol, the host role and the player role.
+--
+-- Every addon is a player. The player who opens a table is also its host:
+-- the host runs the Engine, deals, and broadcasts the public table state.
+-- The host is also a player at its own table and receives its own
+-- messages through a local loopback.
+--
+-- Messages (fields joined with "^"):
+--   Q                      anyone -> group     who is hosting?
+--   T^sb^bb^stack^max^n    host   -> group     a table is open
+--   J / L / B              player -> host      join / leave / rebuy
+--   K^hand^seed            player -> host      my random seed for this hand
+--   A^hand^kind^amount     player -> host      fold / check / call / raise
+--   U^...                  host   -> group     public table state
+--   H^hand^commit          host   -> group     new hand, sha256 of the secret
+--   D^hand^order^seeds     host   -> group     seat order and seeds used
+--   C^hand^cards           host   -> player    your two hole cards
+--   R^hand^secret^winners^shown  host -> group reveal after the hand
+--   W^name                 host   -> player    welcome: your seat name
+--   M^text                 host   -> player    error message for you
+--   X                      host   -> group     table closed
+
+local _, ns = ...
+local Engine, Cards = ns.Engine, ns.Cards
+
+local Session = {}
+Session.__index = Session
+ns.Session = Session
+
+Session.SEED_WAIT = 2.5      -- seconds the host waits for players' seeds
+Session.NEXT_HAND = 8        -- seconds between hands
+Session.TABLE_TTL = 30       -- seconds a discovered table stays listed
+
+local SEP = "^"
+
+local function split(str, sep)
+    local out, pos = {}, 1
+    while true do
+        local i = str:find(sep, pos, true)
+        if not i then out[#out + 1] = str:sub(pos) break end
+        out[#out + 1] = str:sub(pos, i - 1)
+        pos = i + 1
+    end
+    return out
+end
+Session.split = split
+
+local function join(...)
+    local t = { ... }
+    for i = 1, select("#", ...) do t[i] = tostring(t[i] == nil and "" or t[i]) end
+    return table.concat(t, SEP)
+end
+
+-- env: { net = {Broadcast, Whisper, Me, InGroupWith}, now = fn, after = fn(sec, cb),
+--        random = fn() -> hex string, onChange = fn(session, what), settings = table }
+function Session.New(env)
+    local s = setmetatable({}, Session)
+    s.env = env
+    s.me = env.net.Me()
+    s.tables = {}
+    s.log = {}
+    s:ResetTable()
+    return s
+end
+
+function Session:ResetTable()
+    self.host = nil          -- host of the table we sit at (may be me)
+    self.pendingHost = nil
+    self.isHost = false
+    self.engine = nil
+    self.view = nil          -- last public state
+    self.hand = nil          -- my view of the current hand
+    self.lastHand = nil      -- the finished hand, kept for display
+    self.paused = false
+    self.me = self.env.net.Me()   -- the host may tell us how it spells our name
+end
+
+function Session:Changed(what)
+    if self.env.onChange then self.env.onChange(self, what) end
+end
+
+function Session:Log(text)
+    if not text or text == "" then return end
+    table.insert(self.log, text)
+    if #self.log > 60 then table.remove(self.log, 1) end
+    self:Changed("log")
+end
+
+---------------------------------------------------------------------------
+-- Sending
+---------------------------------------------------------------------------
+
+function Session:HostBroadcast(msg)
+    self.env.net.Broadcast(msg)
+    self:OnPlayerMessage(msg, self.me)       -- loopback for the host's own seat
+end
+
+function Session:HostSendTo(name, msg)
+    if name == self.me then
+        self:OnPlayerMessage(msg, self.me)
+    else
+        self.env.net.Whisper(name, msg)
+    end
+end
+
+function Session:SendToHost(msg)
+    local host = self.host or self.pendingHost
+    if not host then return end
+    if host == self.me then
+        self:OnHostMessage(msg, self.me)
+    else
+        self.env.net.Whisper(host, msg)
+    end
+end
+
+function Session:Same(a, b)
+    local net = self.env.net
+    if net.SameName then return net.SameName(a, b) end
+    return a == b
+end
+
+function Session:IsMe(name)
+    local net = self.env.net
+    if net.IsMe then return net.IsMe(name) end
+    return name == self.me
+end
+
+function Session:OnMessage(body, sender, isWhisper)
+    if not isWhisper and self:IsMe(sender) then return end   -- our own broadcast echo
+    local kind = body:sub(1, 1)
+    if kind == "Q" or kind == "J" or kind == "L" or kind == "B" or kind == "K" or kind == "A" or kind == "Y" then
+        if self.isHost then self:OnHostMessage(body, sender) end
+    else
+        self:OnPlayerMessage(body, sender)
+    end
+end
+
+---------------------------------------------------------------------------
+-- Host role
+---------------------------------------------------------------------------
+
+function Session:OpenTable(opts)
+    if self.host then return false, "You are already at a table." end
+    self.engine = Engine.New(opts)
+    self.engine:AddPlayer(self.me)
+    self.isHost, self.host = true, self.me
+    self.turnTime = opts.turnTime or 45
+    self.theme = opts.theme or "tavern"
+    self:AdvertiseTable()
+    self:BroadcastState(self.me .. " opened a table.")
+    return true
+end
+
+function Session:AdvertiseTable(target)
+    local e = self.engine
+    local msg = join("T", e.sb, e.bb, e.stack, e.maxSeats, #e.seats)
+    if target then self.env.net.Whisper(target, msg) else self.env.net.Broadcast(msg) end
+end
+
+function Session:CloseTable()
+    if not self.isHost then return end
+    self.env.net.Broadcast("X")
+    self:ResetTable()
+    self:Log("You closed the table.")
+    self:Changed("table")
+end
+
+function Session:EncodeState(event)
+    local st = self.engine:PublicState()
+    local seats = {}
+    for _, s in ipairs(self.engine.seats) do
+        seats[#seats + 1] = s.name .. ":" .. s.chips .. (s.rebuy and ":r" or "")
+    end
+    local players = {}
+    for _, p in ipairs(st.players or {}) do
+        players[#players + 1] = table.concat({ p.name, p.bet,
+            (p.folded and "f" or "") .. (p.allin and "a" or ""), p.last or "" }, ":")
+    end
+    local timeLeft = ""
+    if st.toAct and self.deadline then
+        timeLeft = math.max(0, math.floor(self.deadline - self.env.now() + 0.5))
+    end
+    return join("U", st.handNo, st.sb, st.bb, self.engine.stack, st.button, st.street,
+        st.board, st.pot, st.currentBet, st.minRaise, st.toAct, timeLeft,
+        table.concat(seats, ";"), table.concat(players, ";"), event,
+        self.engine.maxSeats, self.paused and "p" or "", self.theme or "")
+end
+
+function Session:BroadcastState(event)
+    local h = self.engine.hand
+    if h and h.street >= 0 and h.street < Engine.DONE then
+        self:StartTurnTimer()
+    else
+        self.deadline = nil
+    end
+    self:HostBroadcast(self:EncodeState(event))
+end
+
+function Session:StartTurnTimer()
+    local h = self.engine.hand
+    local key = h.no .. ":" .. h.toAct .. ":" .. h.street .. ":" .. h.currentBet
+    if self.timerKey == key then return end
+    self.timerKey = key
+    self.deadline = self.env.now() + self.turnTime
+    self.env.after(self.turnTime + 0.2, function()
+        if self.timerKey ~= key or not self.isHost then return end
+        local o = self.engine:Options()
+        if not o then return end
+        self:HostAct(o.name, o.check and "check" or "fold", nil, o.name .. " ran out of time.")
+    end)
+end
+
+function Session:StartHand()
+    if not self.isHost then return false end
+    local secret = self.env.random() .. self.env.random()
+    local commit, err = self.engine:BeginHand(secret)
+    if not commit then
+        self:Log(err)
+        return false, err
+    end
+    local h = self.engine.hand
+    self:HostBroadcast(join("H", h.no, commit))
+    local no = h.no
+    self.env.after(Session.SEED_WAIT, function() self:DealIfReady(no, true) end)
+    return true
+end
+
+function Session:DealIfReady(no, force)
+    local h = self.engine and self.engine.hand
+    if not h or h.no ~= no or h.street ~= -1 then return end
+    if not force then
+        for _, p in ipairs(h.order) do
+            if not h.seeds[p.name] then return end
+        end
+    end
+    self.engine:Deal()
+    local order = {}
+    for _, p in ipairs(h.order) do order[#order + 1] = p.name end
+    self:HostBroadcast(join("D", h.no, table.concat(order, ","), table.concat(h.seedList, ",")))
+    for _, p in ipairs(h.order) do
+        self:HostSendTo(p.name, join("C", h.no, p.hole))
+    end
+    self:AfterChange("Hand #" .. h.no .. " dealt. Blinds " .. self.engine.sb .. "/" .. self.engine.bb .. ".")
+end
+
+local VERBS = { fold = "folds", check = "checks", call = "calls", bet = "bets", raise = "raises to", allin = "goes all-in" }
+
+function Session:HostAct(name, kind, amount, prefix)
+    local ok, err = self.engine:Act(name, kind, amount)
+    if not ok then return false, err end
+    local a = self.engine.lastAction
+    local text = name .. " " .. (VERBS[a.last] or a.last)
+    if a.last == "allin" then
+        text = text .. " (" .. a.amount .. ")"
+    elseif a.last == "bet" or a.last == "raise" or a.last == "call" then
+        text = text .. " " .. a.amount
+    end
+    self:AfterChange((prefix and (prefix .. " ") or "") .. text .. ".")
+    return true
+end
+
+function Session:AfterChange(event)
+    local h = self.engine.hand
+    if h and h.street == Engine.DONE and not h.revealed then
+        h.revealed = true
+        self:BroadcastState(event)
+        local winners, shown = {}, {}
+        for _, w in ipairs(h.results.winners) do
+            winners[#winners + 1] = w.name .. ":" .. w.amount .. ":" .. (w.hand or "")
+        end
+        self:HostBroadcast(join("R", h.no, h.secret, table.concat(winners, ";"),
+            table.concat(h.results.shown, ",")))
+        local no = h.no
+        self.env.after(Session.NEXT_HAND, function()
+            if not self.isHost or self.paused then return end
+            local cur = self.engine.hand
+            if cur and cur.no ~= no then return end
+            if self.engine:CanStart() then self:StartHand() end
+        end)
+    else
+        self:BroadcastState(event)
+    end
+end
+
+function Session:SetPaused(paused)
+    if not self.isHost then return end
+    self.paused = paused
+    self:BroadcastState(paused and "The host paused dealing after this hand." or "The host resumed dealing.")
+    if not paused then
+        local h = self.engine.hand
+        if (not h or h.street == Engine.DONE) and self.engine:CanStart() then self:StartHand() end
+    end
+end
+
+function Session:OnHostMessage(body, sender)
+    local f = split(body, SEP)
+    local kind = f[1]
+    local e = self.engine
+    if kind == "Q" then
+        self:AdvertiseTable(sender ~= self.me and sender or nil)
+    elseif kind == "J" then
+        if self.env.net.InGroupWith and not self.env.net.InGroupWith(sender) then return end
+        local _, seated = e:FindSeat(sender)
+        -- Tell the player how the host spells their name: that is their seat.
+        self:HostSendTo(sender, join("W", sender))
+        if seated then
+            -- A seated player rejoining (usually after /reload): resend their hand.
+            local h = e.hand
+            local p = e:InHand(sender)
+            if h and p and h.street >= 0 then
+                local order = {}
+                for _, q in ipairs(h.order) do order[#order + 1] = q.name end
+                self:HostSendTo(sender, join("H", h.no, h.commit, "r"))
+                self:HostSendTo(sender, join("D", h.no, table.concat(order, ","), table.concat(h.seedList, ",")))
+                self:HostSendTo(sender, join("C", h.no, p.hole))
+            end
+            self:BroadcastState()
+            return
+        end
+        local ok, err = e:AddPlayer(sender)
+        if not ok then
+            self:HostSendTo(sender, join("M", err))
+            return
+        end
+        local h = e.hand
+        local wait = (h and h.street < Engine.DONE) and " and will be dealt in next hand" or ""
+        self:BroadcastState(sender .. " joined the table" .. wait .. ".")
+        if (not h or h.street == Engine.DONE) and not self.paused and #e.seats == 2 then
+            self.env.after(2, function()
+                local cur = e.hand
+                if self.isHost and (not cur or cur.street == Engine.DONE) and e:CanStart() then self:StartHand() end
+            end)
+        end
+    elseif kind == "L" then
+        self:RemovePlayer(sender, sender .. " left the table.")
+    elseif kind == "B" then
+        if e:Rebuy(sender) then
+            self:BroadcastState(sender .. " rebought for " .. e.stack .. " (next hand).")
+            local h = e.hand
+            if (not h or h.street == Engine.DONE) and not self.paused and e:CanStart() then
+                self.env.after(2, function()
+                    local cur = e.hand
+                    if self.isHost and (not cur or cur.street == Engine.DONE) and e:CanStart() then self:StartHand() end
+                end)
+            end
+        end
+    elseif kind == "K" then
+        local no = tonumber(f[2])
+        if e.hand and e.hand.no == no then
+            e:AddSeed(sender, f[3])
+            self:DealIfReady(no)
+        end
+    elseif kind == "Y" then
+        self:HostSetTheme(f[2], sender)
+    elseif kind == "A" then
+        local no = tonumber(f[2])
+        if not e.hand or e.hand.no ~= no then return end
+        local ok, err = self:HostAct(sender, f[3], tonumber(f[4]))
+        if not ok then self:HostSendTo(sender, join("M", err)) end
+    end
+end
+
+-- The table style is shared: whoever presses Change table changes it for
+-- everybody seated, and the host sends it out with the state.
+function Session:HostSetTheme(id, sender)
+    if type(id) ~= "string" or not id:match("^[a-z]+$") or #id > 16 then return end
+    if not self:Same(sender, self.me) and not self.engine:FindSeat(sender) then return end
+    if id == self.theme then return end
+    self.theme = id
+    self:BroadcastState(sender .. " changed the table.")
+end
+
+function Session:SetTheme(id)
+    if self.isHost then
+        self:HostSetTheme(id, self.me)
+    elseif self.host then
+        self:SendToHost(join("Y", id))
+    end
+end
+
+function Session:RemovePlayer(name, event)
+    local e = self.engine
+    if not e or not e:FindSeat(name) then return end
+    if name == self.me then return end
+    e:RemovePlayer(name)
+    self:AfterChange(event)
+end
+
+-- Host: drop seated players who are no longer in the group.
+function Session:CheckRoster()
+    if not self.isHost or not self.env.net.InGroupWith then return end
+    local gone = {}
+    for _, s in ipairs(self.engine.seats) do
+        if not self.env.net.InGroupWith(s.name) then gone[#gone + 1] = s.name end
+    end
+    for _, name in ipairs(gone) do
+        self:RemovePlayer(name, name .. " left the group.")
+    end
+end
+
+---------------------------------------------------------------------------
+-- Player role
+---------------------------------------------------------------------------
+
+function Session:FindTables()
+    local now = self.env.now()
+    for host, t in pairs(self.tables) do
+        if now - t.seen > Session.TABLE_TTL then self.tables[host] = nil end
+    end
+    self.env.net.Broadcast("Q")
+end
+
+function Session:Join(host)
+    if self.host then return false, "You are already at a table." end
+    self.pendingHost = host
+    self:SendToHost("J")
+    return true
+end
+
+function Session:Leave()
+    if self.isHost then return self:CloseTable() end
+    if self.host or self.pendingHost then self:SendToHost("L") end
+    self:ResetTable()
+    self:Log("You left the table.")
+    self:Changed("table")
+end
+
+function Session:Act(kind, amount)
+    if not self.hand then return end
+    self:SendToHost(join("A", self.hand.no, kind, amount or ""))
+end
+
+function Session:Rebuy()
+    self:SendToHost("B")
+end
+
+local function decodeState(f)
+    local v = {
+        handNo = tonumber(f[2]) or 0, sb = tonumber(f[3]), bb = tonumber(f[4]), stack = tonumber(f[5]),
+        button = f[6] ~= "" and f[6] or nil, street = tonumber(f[7]), board = f[8] or "",
+        pot = tonumber(f[9]) or 0, currentBet = tonumber(f[10]) or 0, minRaise = tonumber(f[11]) or 0,
+        toAct = f[12] ~= "" and f[12] or nil, timeLeft = tonumber(f[13]),
+        seats = {}, players = {}, event = f[16], maxSeats = tonumber(f[17]) or 6, paused = f[18] == "p",
+        theme = f[19] ~= "" and f[19] or nil,
+    }
+    for entry in (f[14] or ""):gmatch("[^;]+") do
+        local p = split(entry, ":")
+        v.seats[#v.seats + 1] = { name = p[1], chips = tonumber(p[2]) or 0, rebuy = p[3] == "r" }
+    end
+    for entry in (f[15] or ""):gmatch("[^;]+") do
+        local p = split(entry, ":")
+        v.players[#v.players + 1] = {
+            name = p[1], bet = tonumber(p[2]) or 0,
+            folded = (p[3] or ""):find("f") ~= nil, allin = (p[3] or ""):find("a") ~= nil,
+            last = p[4] ~= "" and p[4] or nil,
+        }
+    end
+    return v
+end
+Session.DecodeState = decodeState
+
+function Session:OnPlayerMessage(body, sender)
+    local f = split(body, SEP)
+    local kind = f[1]
+
+    if kind == "T" then
+        self.tables[sender] = {
+            host = sender, sb = tonumber(f[2]), bb = tonumber(f[3]), stack = tonumber(f[4]),
+            maxSeats = tonumber(f[5]), count = tonumber(f[6]) or 0, seen = self.env.now(),
+        }
+        self:Changed("tables")
+        return
+    end
+
+    local myHost = self.host or self.pendingHost
+    if not self:Same(sender, myHost) then return end
+
+    if kind == "W" then
+        if f[2] and f[2] ~= "" then self.me = f[2] end
+        if not self.host then
+            self.host, self.pendingHost = sender, nil
+            self:Log("You joined " .. sender .. "'s table.")
+        end
+        self:Changed("table")
+    elseif kind == "U" then
+        local v = decodeState(f)
+        local seated = false
+        for _, s in ipairs(v.seats) do if s.name == self.me then seated = true end end
+        if not seated and not self.host then
+            -- No welcome yet: fall back to a looser name match.
+            for _, s in ipairs(v.seats) do
+                if self:IsMe(s.name) then seated = true self.me = s.name end
+            end
+        end
+        if not seated then
+            if self.host then
+                self:ResetTable()
+                self:Log("You are no longer seated at " .. sender .. "'s table.")
+                self:Changed("table")
+            end
+            return
+        end
+        if not self.host then
+            self.host, self.pendingHost = sender, nil
+            self:Log("You joined " .. sender .. "'s table.")
+        end
+        v.receivedAt = self.env.now()
+        self.view = v
+        if v.event and v.event ~= "" then self:Log(v.event) end
+        if self.hand and self.hand.no == v.handNo and v.street and v.street >= 0 then
+            self.hand.lastBoard = v.board
+        end
+        self:Changed("state")
+    elseif kind == "H" then
+        local no = tonumber(f[2])
+        if self.hand and self.hand.no ~= no then self.lastHand = self.hand end
+        self.hand = { no = no, commit = f[3], seed = self.env.random(), resync = f[4] == "r" }
+        if not self.hand.resync then self:SendToHost(join("K", no, self.hand.seed)) end
+        self:Changed("hand")
+    elseif kind == "D" then
+        local h = self.hand
+        if not h or h.no ~= tonumber(f[2]) then return end
+        h.order = split(f[3] or "", ",")
+        h.seedList = (f[4] or "") ~= "" and split(f[4], ",") or {}
+        h.inHand = false
+        for _, n in ipairs(h.order) do if n == self.me then h.inHand = true end end
+        if h.inHand and not h.resync then
+            h.seedUsed = false
+            for _, entry in ipairs(h.seedList) do
+                if entry == self.me .. "=" .. h.seed then h.seedUsed = true end
+            end
+            if not h.seedUsed then
+                self:Log("Note: your shuffle seed arrived too late for this hand.")
+            end
+        end
+        self:Changed("hand")
+    elseif kind == "C" then
+        local h = self.hand
+        if h and h.no == tonumber(f[2]) then
+            h.hole = f[3]
+            self:Changed("hand")
+        end
+    elseif kind == "R" then
+        local h = self.hand
+        if not h or h.no ~= tonumber(f[2]) then return end
+        h.secret = f[3]
+        h.winners = {}
+        for entry in (f[4] or ""):gmatch("[^;]+") do
+            local p = split(entry, ":")
+            h.winners[#h.winners + 1] = { name = p[1], amount = tonumber(p[2]), hand = p[3] ~= "" and p[3] or nil }
+        end
+        h.shown = (f[5] or "") ~= "" and split(f[5], ",") or {}
+        self:Verify(h)
+        for _, w in ipairs(h.winners) do
+            self:Log(w.name .. " wins " .. w.amount .. (w.hand and (" with " .. w.hand) or "") .. ".")
+        end
+        if h.verified == false then self:Log("|cffff4040Deck check FAILED: " .. h.verifyText .. "|r") end
+        h.done = true
+        self:Changed("hand")
+    elseif kind == "M" then
+        self:Log("|cffff8040" .. (f[2] or "") .. "|r")
+    elseif kind == "X" then
+        self:ResetTable()
+        self:Log(sender .. " closed the table.")
+        self:Changed("table")
+    end
+end
+
+-- Rebuilds the deck from the revealed secret and checks what we were shown.
+function Session:Verify(h)
+    local function fail(text) h.verified, h.verifyText = false, text end
+    if not h.order or not h.secret then return fail("the host never announced the seat order.") end
+    if ns.sha256(h.secret) ~= h.commit then return fail("the revealed deck does not match the sealed one.") end
+    local deck = Cards.ShuffledDeck(h.secret, h.seedList)
+    local holes, board = Cards.Deal(deck, #h.order)
+    h.revealedHoles = {}
+    for i, name in ipairs(h.order) do
+        h.revealedHoles[name] = holes[i]
+        if name == self.me and h.hole and h.hole ~= holes[i] then
+            return fail("your cards were not the ones in the sealed deck.")
+        end
+    end
+    local seen = (self.view and self.view.handNo == h.no) and self.view.board or ""
+    if board:sub(1, #seen) ~= seen then return fail("the board was not the one in the sealed deck.") end
+    h.fullBoard = board
+    -- The best hand that was shown must be among the winners.
+    if #h.shown > 1 then
+        local best, bestNames = -1, {}
+        for _, name in ipairs(h.shown) do
+            local cards = Cards.Split(h.revealedHoles[name] .. board)
+            local score = Cards.Best(cards)
+            if score > best then best, bestNames = score, { name }
+            elseif score == best then bestNames[#bestNames + 1] = name end
+        end
+        local winnerSet = {}
+        for _, w in ipairs(h.winners) do winnerSet[w.name] = true end
+        for _, name in ipairs(bestNames) do
+            if not winnerSet[name] then return fail(name .. " had the best hand but was not paid.") end
+        end
+    end
+    h.verified, h.verifyText = true, "Deck verified: the shuffle matched the seal."
+end
+
+-- What the UI needs to show the local player's options.
+function Session:MyOptions()
+    local v, h = self.view, self.hand
+    if not v or not h or v.toAct ~= self.me or v.handNo ~= h.no then return end
+    local me
+    for _, p in ipairs(v.players) do if p.name == self.me then me = p end end
+    local chips = 0
+    for _, s in ipairs(v.seats) do if s.name == self.me then chips = s.chips end end
+    if not me then return end
+    local toCall = v.currentBet - me.bet
+    local o = {}
+    o.check = toCall <= 0
+    o.call = math.min(math.max(toCall, 0), chips)
+    o.maxTo = me.bet + chips
+    o.minTo = math.min(v.currentBet + math.max(v.minRaise, v.bb), o.maxTo)
+    o.canRaise = o.maxTo > v.currentBet
+    o.isBet = v.currentBet == 0
+    o.pot, o.currentBet, o.myBet = v.pot, v.currentBet, me.bet
+    return o
+end

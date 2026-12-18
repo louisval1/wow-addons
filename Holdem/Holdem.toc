@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: Hold'em
+## Notes: Texas Hold'em with friends in your party or raid. Pretend chips only, no gold changes hands.
+## Author: Tsuda
+## Version: 1.5.0
+## SavedVariables: HoldemDB
+
+Sha256.lua
+Cards.lua
+Engine.lua
+Net.lua
+Session.lua
+UI.lua
+Holdem.lua
