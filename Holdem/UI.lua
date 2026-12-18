@@ -11,6 +11,18 @@ local BACKDROP = BackdropTemplateMixin and "BackdropTemplate" or nil
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local FONT = STANDARD_TEXT_FONT
 
+-- Table themes. "tavern" is the original look; the others use Codex art in
+-- Media\themes\<id>\ (table, control bar and pre-tinted buttons).
+-- log = { left, bottom, height } of the event log inside that theme's bar.
+UI.THEMES = {
+    { id = "tavern",   name = "Tavern",            log = { 20, 16, 108 } },
+    { id = "horde",    name = "Orcish war table",  log = { 50, 22, 84 } },
+    { id = "alliance", name = "Royal human table", log = { 54, 20, 86 } },
+    { id = "nightelf", name = "Moonglade table",   log = { 64, 24, 80 } },
+    { id = "dwarf",    name = "Forge-hall table",  log = { 58, 22, 84 } },
+    { id = "troll",    name = "Jungle voodoo table", log = { 70, 18, 64 } },
+}
+
 local function Comma(n)
     n = tostring(math.floor(tonumber(n) or 0))
     local out = n:reverse():gsub("(%d%d%d)", "%1,"):reverse()
@@ -61,8 +73,11 @@ local function EditBox(parent, width, numeric)
 end
 
 -- Big tinted action button drawn from Media\button.tga.
-local function ActionButton(parent, text, w, h, r, g, b, onClick)
+local allButtons = {}
+local function ActionButton(parent, text, w, h, r, g, b, onClick, colorKey)
     local btn = CreateFrame("Button", nil, parent)
+    btn.tint, btn.colorKey = { r, g, b }, colorKey or "gray"
+    allButtons[#allButtons + 1] = btn
     btn:SetSize(w, h)
     local bg = btn:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
@@ -70,6 +85,7 @@ local function ActionButton(parent, text, w, h, r, g, b, onClick)
     bg:SetVertexColor(r, g, b)
     btn.bg = bg
     local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+    btn.hl = hl
     hl:SetAllPoints()
     hl:SetTexture(MEDIA .. "button.tga")
     hl:SetBlendMode("ADD")
@@ -81,6 +97,13 @@ local function ActionButton(parent, text, w, h, r, g, b, onClick)
     btn:SetScript("OnMouseUp", function() btn.label:SetPoint("CENTER", 0, 1) end)
     btn:SetScript("OnClick", onClick)
     function btn:SetLabel(t) self.label:SetText(t) end
+    -- theme nil = the plain tinted button; otherwise that theme's painted plate.
+    function btn:SetTheme(theme)
+        local tex = theme and (MEDIA .. "themes\\" .. theme .. "\\btn_" .. self.colorKey .. ".tga") or (MEDIA .. "button.tga")
+        self.bg:SetTexture(tex)
+        self.hl:SetTexture(tex)
+        if theme then self.bg:SetVertexColor(1, 1, 1) else self.bg:SetVertexColor(self.tint[1], self.tint[2], self.tint[3]) end
+    end
     return btn
 end
 
@@ -288,6 +311,12 @@ function UI.Create(session, db)
     end
     console:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 8, 134)
     console:SetPoint("BOTTOMRIGHT", -8, 8)
+    UI.consoleFlat = console
+    local consoleArt = f:CreateTexture(nil, "BACKGROUND", nil, 3)
+    consoleArt:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 8, 134)
+    consoleArt:SetPoint("BOTTOMRIGHT", -8, 8)
+    consoleArt:Hide()
+    UI.consoleArt = consoleArt
 
     local titleBg = CreateFrame("Frame", nil, f, BACKDROP)
     titleBg:SetSize(240, 28)
@@ -306,7 +335,7 @@ function UI.Create(session, db)
     local log = CreateFrame("ScrollingMessageFrame", nil, f)
     UI.logFrame = log
     log:SetPoint("BOTTOMLEFT", 20, 16)
-    log:SetSize(300, 108)
+    log:SetSize(270, 108)
     log:SetFontObject(GameFontHighlightSmall)
     log:SetJustifyH("LEFT")
     log:SetFading(false)
@@ -314,6 +343,18 @@ function UI.Create(session, db)
     log:EnableMouseWheel(true)
     log:SetScript("OnMouseWheel", function(self, d) if d > 0 then self:ScrollUp() else self:ScrollDown() end end)
     UI.loggedCount = 0
+
+    -- Change table: cycles through the themes (your own choice, saved).
+    local themeBtn = Button(f, "Change table", 110, function()
+        local cur = 1
+        for i, t in ipairs(UI.THEMES) do if t.id == db.theme then cur = i end end
+        local nxt = UI.THEMES[(cur % #UI.THEMES) + 1]
+        UI.ApplyTheme(nxt.id)
+        print("|cff33cc66Hold'em:|r table: " .. nxt.name)
+    end)
+    themeBtn:SetPoint("TOPLEFT", 14, -10)
+    UI.themeBtn = themeBtn
+    UI.ApplyTheme(db.theme or "tavern")
 
     f:SetScript("OnUpdate", function(_, elapsed)
         UI.tick = (UI.tick or 0) + elapsed
@@ -323,6 +364,29 @@ function UI.Create(session, db)
         if not session.host then session:FindTables() end
         UI.Refresh()
     end)
+end
+
+function UI.ApplyTheme(id)
+    local theme
+    for _, t in ipairs(UI.THEMES) do if t.id == id then theme = t end end
+    theme = theme or UI.THEMES[1]
+    UI.db.theme = theme.id
+    local art = theme.id ~= "tavern" and theme.id or nil
+    if UI.tableTex then
+        UI.tableTex:SetTexture(art and (MEDIA .. "themes\\" .. art .. "\\table.tga") or (MEDIA .. "table.tga"))
+    end
+    if art then
+        UI.consoleArt:SetTexture(MEDIA .. "themes\\" .. art .. "\\console.tga")
+        UI.consoleArt:Show()
+    else
+        UI.consoleArt:Hide()
+    end
+    for _, b in ipairs(allButtons) do b:SetTheme(art) end
+    if UI.logFrame then
+        UI.logFrame:ClearAllPoints()
+        UI.logFrame:SetPoint("BOTTOMLEFT", UI.frame, "BOTTOMLEFT", theme.log[1], theme.log[2])
+        UI.logFrame:SetHeight(theme.log[3])
+    end
 end
 
 function UI.Toggle()
@@ -559,6 +623,7 @@ function UI.CreateTable(f)
     local tt = felt:CreateTexture(nil, "BACKGROUND")
     tt:SetAllPoints()
     tt:SetTexture(MEDIA .. "table.tga")
+    UI.tableTex = tt
 
     UI.board = {}
     for i = 1, 5 do
@@ -635,18 +700,18 @@ function UI.CreateTable(f)
     UI.halfBtn:SetPoint("RIGHT", UI.potBtn, "LEFT", -6, 0)
     UI.minBtn:SetPoint("RIGHT", UI.halfBtn, "LEFT", -6, 0)
 
-    UI.foldBtn = ActionButton(bar, "FOLD", 120, 46, 0.78, 0.2, 0.2, function() s():Act("fold") end)
+    UI.foldBtn = ActionButton(bar, "FOLD", 120, 46, 0.78, 0.2, 0.2, function() s():Act("fold") end, "red")
     UI.foldBtn:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 352, 20)
     UI.callBtn = ActionButton(bar, "CHECK", 150, 46, 0.25, 0.62, 0.28, function()
         local o = s():MyOptions()
         if o then s():Act(o.check and "check" or "call") end
-    end)
+    end, "green")
     UI.callBtn:SetPoint("LEFT", UI.foldBtn, "RIGHT", 10, 0)
     UI.raiseBtn = ActionButton(bar, "RAISE", 180, 46, 0.92, 0.52, 0.12, function()
         local o = s():MyOptions()
         if not o then return end
         s():Act("raise", clampRaise(o, tonumber(UI.raiseBox:GetText()) or o.minTo))
-    end)
+    end, "orange")
     UI.raiseBtn:SetPoint("LEFT", UI.callBtn, "RIGHT", 10, 0)
     UI.actionWidgets = { UI.foldBtn, UI.callBtn, UI.raiseBtn, UI.raiseBox, UI.minBtn, UI.halfBtn, UI.potBtn, UI.allinBtn }
     UI.raiseWidgets = { UI.raiseBtn, UI.raiseBox, UI.minBtn, UI.halfBtn, UI.potBtn, UI.allinBtn }

@@ -69,3 +69,6 @@ SlashCmdList.HOLDEM("leave")
 print("host now:", s.host, "lobby shown:", ns.UI.lobby:IsShown())
 for i = math.max(1,#s.log-10), #s.log do print("  log:", s.log[i]) end
 print("ADDON LOAD TEST OK")
+-- themes cycle
+for i = 1, 7 do ns.UI.themeBtn._scripts.OnClick() end
+print("theme after 7 clicks:", HoldemDB.theme, ns.UI.tableTex and "tex ok")

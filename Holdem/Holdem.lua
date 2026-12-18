@@ -84,6 +84,8 @@ SlashCmdList.HOLDEM = function(msg)
     elseif msg == "leave" or msg == "close" then
         session:Leave()
         UI.Refresh()
+    elseif msg == "table" or msg == "theme" then
+        UI.themeBtn:Click()
     elseif msg == "debug" then
         Net.debug = not Net.debug
         Print("Debug messages " .. (Net.debug and "on." or "off."))
@@ -91,6 +93,6 @@ SlashCmdList.HOLDEM = function(msg)
         session:FindTables()
         UI.frame:Show()
     else
-        Print("/holdem opens the table window. /holdem leave leaves (or closes) your table. /holdem find looks for tables in your group. /holdem debug shows addon messages.")
+        Print("/holdem opens the table window. /holdem leave leaves (or closes) your table. /holdem find looks for tables in your group. /holdem table changes the table style. /holdem debug shows addon messages.")
     end
 end
