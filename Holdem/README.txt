@@ -1,4 +1,4 @@
-Hold'em 1.0.0 for World of Warcraft: Forever
+Hold'em 1.0.1 for World of Warcraft: Forever
 ============================================
 
 No-Limit Texas Hold'em with friends in your party or raid.
@@ -27,7 +27,8 @@ Play
 6. Out of chips? Click Rebuy for a fresh stack next hand.
 
 Commands: /holdem (or /poker) opens the window, /holdem leave leaves your
-table (or closes it if you're the host), /holdem find looks for tables.
+table (or closes it if you're the host), /holdem find looks for tables,
+/holdem debug prints every addon message (handy if something doesn't connect).
 
 The sealed deck
 ---------------

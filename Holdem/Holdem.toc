@@ -2,7 +2,7 @@
 ## Title: Hold'em
 ## Notes: Texas Hold'em with friends in your party or raid. Pretend chips only, no gold changes hands.
 ## Author: Tsuda
-## Version: 1.0.0
+## Version: 1.0.1
 ## SavedVariables: HoldemDB
 
 Sha256.lua

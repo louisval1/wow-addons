@@ -66,7 +66,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "GROUP_ROSTER_UPDATE" and session then
         if session.isHost then
             session:CheckRoster()
-        elseif session.host and not Net.InGroupWith(session.host) then
+        elseif session.host and not session.isHost and not Net.InGroupWith(session.host) then
             session:ResetTable()
             session:Log("The host left your group, so the table closed.")
             HoldemDB.lastHost = nil
@@ -84,10 +84,13 @@ SlashCmdList.HOLDEM = function(msg)
     elseif msg == "leave" or msg == "close" then
         session:Leave()
         UI.Refresh()
+    elseif msg == "debug" then
+        Net.debug = not Net.debug
+        Print("Debug messages " .. (Net.debug and "on." or "off."))
     elseif msg == "find" then
         session:FindTables()
         UI.frame:Show()
     else
-        Print("/holdem opens the table window. /holdem leave leaves (or closes) your table. /holdem find looks for tables in your group.")
+        Print("/holdem opens the table window. /holdem leave leaves (or closes) your table. /holdem find looks for tables in your group. /holdem debug shows addon messages.")
     end
 end

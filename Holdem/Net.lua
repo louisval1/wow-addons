@@ -18,14 +18,44 @@ local tokens, lastRefill = BURST, 0
 local handler           -- function(msg, sender, isWhisper)
 local partial = {}      -- sender -> buffered text of a split message
 
+-- WoW: Forever characters have a first and a last name, and different parts
+-- of the game spell them differently ("First Last", "First-Last", or just
+-- "First"). Names are compared through Net.Canon so those all line up.
 function Net.ShortName(name)
     if not name then return nil end
-    if Ambiguate then name = Ambiguate(name, "none") end
-    return (name:gsub("%-.*$", ""))
+    if Ambiguate then name = Ambiguate(name, "none") or name end
+    return (name:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+function Net.Canon(name)
+    if not name then return "" end
+    return (name:lower():gsub("[%s%-]+", " "):gsub("^ ", ""):gsub(" $", ""))
+end
+
+local function firstWord(name)
+    return Net.Canon(name):match("^[^ ]+") or ""
+end
+
+-- True when a and b name the same character. A bare first name matches a
+-- full name with that first name, since that is how UnitName may report it.
+function Net.SameName(a, b)
+    if not a or not b then return false end
+    local ca, cb = Net.Canon(a), Net.Canon(b)
+    if ca == cb then return true end
+    if not ca:find(" ") or not cb:find(" ") then
+        return firstWord(a) == firstWord(b)
+    end
+    return false
 end
 
 function Net.Me()
     return (UnitName("player"))
+end
+
+function Net.IsMe(name)
+    if Net.SameName(name, UnitName("player")) then return true end
+    if GetUnitName and Net.SameName(name, GetUnitName("player", true)) then return true end
+    return false
 end
 
 function Net.GroupChannel()
@@ -35,13 +65,36 @@ function Net.GroupChannel()
 end
 
 function Net.InGroupWith(name)
-    if name == Net.Me() then return true end
+    if not name then return false end
+    if Net.IsMe(name) then return true end
     if UnitInParty and UnitInParty(name) then return true end
     if UnitInRaid and UnitInRaid(name) then return true end
+    -- Compare against every group member's name, however it is spelled.
+    local units = {}
+    if IsInRaid and IsInRaid() then
+        for i = 1, 40 do units[#units + 1] = "raid" .. i end
+    else
+        for i = 1, 4 do units[#units + 1] = "party" .. i end
+    end
+    for _, unit in ipairs(units) do
+        if UnitExists == nil or UnitExists(unit) then
+            if Net.SameName(name, UnitName(unit)) then return true end
+            if GetUnitName and Net.SameName(name, GetUnitName(unit, true)) then return true end
+        end
+    end
     return false
 end
 
+-- /holdem debug prints every message sent and received.
+Net.debug = false
+local function Debug(dir, channel, who, text)
+    if Net.debug then
+        print(("|cff33cc66Hold'em debug|r %s %s %s: %s"):format(dir, channel or "", who or "", (text or ""):sub(1, 120)))
+    end
+end
+
 local function rawSend(item)
+    Debug("send", item.channel, item.target, item.text)
     local ok, result = pcall(Send, Net.PREFIX, item.text, item.channel, item.target)
     -- Newer clients return a result code; 0 or true means sent.
     if ok and (result == nil or result == true or result == 0) then return true end
@@ -108,6 +161,7 @@ function Net.Init(onMessage)
     f:RegisterEvent("CHAT_MSG_ADDON")
     f:SetScript("OnEvent", function(_, _, prefix, text, channel, sender)
         if prefix ~= Net.PREFIX or type(text) ~= "string" then return end
+        Debug("recv", channel, sender, text)
         sender = Net.ShortName(sender)
         local flag, body = text:sub(1, 1), text:sub(2)
         local key = sender .. ":" .. (channel == "WHISPER" and "W" or "G")

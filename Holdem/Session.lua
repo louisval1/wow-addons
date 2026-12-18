@@ -16,6 +16,7 @@
 --   D^hand^order^seeds     host   -> group     seat order and seeds used
 --   C^hand^cards           host   -> player    your two hole cards
 --   R^hand^secret^winners^shown  host -> group reveal after the hand
+--   W^name                 host   -> player    welcome: your seat name
 --   M^text                 host   -> player    error message for you
 --   X                      host   -> group     table closed
 
@@ -71,6 +72,7 @@ function Session:ResetTable()
     self.hand = nil          -- my view of the current hand
     self.lastHand = nil      -- the finished hand, kept for display
     self.paused = false
+    self.me = self.env.net.Me()   -- the host may tell us how it spells our name
 end
 
 function Session:Changed(what)
@@ -111,8 +113,20 @@ function Session:SendToHost(msg)
     end
 end
 
+function Session:Same(a, b)
+    local net = self.env.net
+    if net.SameName then return net.SameName(a, b) end
+    return a == b
+end
+
+function Session:IsMe(name)
+    local net = self.env.net
+    if net.IsMe then return net.IsMe(name) end
+    return name == self.me
+end
+
 function Session:OnMessage(body, sender, isWhisper)
-    if sender == self.me and not isWhisper then return end   -- our own broadcast echo
+    if not isWhisper and self:IsMe(sender) then return end   -- our own broadcast echo
     local kind = body:sub(1, 1)
     if kind == "Q" or kind == "J" or kind == "L" or kind == "B" or kind == "K" or kind == "A" then
         if self.isHost then self:OnHostMessage(body, sender) end
@@ -286,6 +300,8 @@ function Session:OnHostMessage(body, sender)
     elseif kind == "J" then
         if self.env.net.InGroupWith and not self.env.net.InGroupWith(sender) then return end
         local _, seated = e:FindSeat(sender)
+        -- Tell the player how the host spells their name: that is their seat.
+        self:HostSendTo(sender, join("W", sender))
         if seated then
             -- A seated player rejoining (usually after /reload): resend their hand.
             local h = e.hand
@@ -435,12 +451,25 @@ function Session:OnPlayerMessage(body, sender)
     end
 
     local myHost = self.host or self.pendingHost
-    if sender ~= myHost then return end
+    if not self:Same(sender, myHost) then return end
 
-    if kind == "U" then
+    if kind == "W" then
+        if f[2] and f[2] ~= "" then self.me = f[2] end
+        if not self.host then
+            self.host, self.pendingHost = sender, nil
+            self:Log("You joined " .. sender .. "'s table.")
+        end
+        self:Changed("table")
+    elseif kind == "U" then
         local v = decodeState(f)
         local seated = false
         for _, s in ipairs(v.seats) do if s.name == self.me then seated = true end end
+        if not seated and not self.host then
+            -- No welcome yet: fall back to a looser name match.
+            for _, s in ipairs(v.seats) do
+                if self:IsMe(s.name) then seated = true self.me = s.name end
+            end
+        end
         if not seated then
             if self.host then
                 self:ResetTable()

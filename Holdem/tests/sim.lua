@@ -1,6 +1,11 @@
 bit = require("bit")
 local ns = {}
-for _, f in ipairs{"Sha256","Cards","Engine","Session"} do loadfile("./"..f..".lua")("Holdem", ns) end
+-- Net.lua needs a frame at load time; only its name helpers are used here.
+CreateFrame = function() return setmetatable({}, {__index = function() return function() end end}) end
+for _, f in ipairs{"Sha256","Cards","Engine","Net","Session"} do loadfile("./"..f..".lua")("Holdem", ns) end
+local SameName = ns.Net.SameName
+-- WoW Forever: UnitName gives the first name, but other players see "First Last".
+local FULL = { Alice = "Alice Ash", Bob = "Bob Birch", Cat = "Cat Cedar", Dan = "Dan Dogwood" }
 local Session = ns.Session
 math.randomseed(tonumber(arg[1]) or 1)
 
@@ -12,11 +17,14 @@ local sessions = {}
 local function after(sec, fn) timers[#timers+1] = {t = now + sec, fn = fn} end
 local cheat = arg[2] == "cheat"
 local function mk(name)
+  local function resolve(n) for short, full in pairs(FULL) do if SameName(n, full) then return short end end end
   local net = {
     Me = function() return name end,
-    Broadcast = function(msg) for n, _ in pairs(sessions) do if n ~= name or true then inbox[#inbox+1] = {to=n, from=name, msg=msg, w=false} end end return true end,
-    Whisper = function(to, msg) inbox[#inbox+1] = {to=to, from=name, msg=msg, w=true} end,
-    InGroupWith = function(n) return sessions[n] ~= nil end,
+    SameName = SameName,
+    IsMe = function(n) return SameName(n, FULL[name]) end,
+    Broadcast = function(msg) for n, _ in pairs(sessions) do inbox[#inbox+1] = {to=n, from=FULL[name], msg=msg, w=false} end return true end,
+    Whisper = function(to, msg) inbox[#inbox+1] = {to=resolve(to), from=FULL[name], msg=msg, w=true} end,
+    InGroupWith = function(n) local r = resolve(n) return r ~= nil and sessions[r] ~= nil end,
   }
   local s = Session.New{ net = net, now = function() return now end, after = after,
     random = function() return string.format("%08x", math.random(0, 0x7fffffff)) end }
@@ -47,11 +55,11 @@ local host = mk("Alice"); local bob = mk("Bob"); local cat = mk("Cat"); local da
 host:OpenTable{sb=10, bb=20, stack=500, maxSeats=6, turnTime=30}
 pump()
 bob:FindTables(); pump()
-assert(bob.tables.Alice and bob.tables.Alice.count == 1, "table discovered")
-bob:Join("Alice"); pump()
-assert(bob.host == "Alice")
-cat:Join("Alice"); pump()
-dan:Join("Alice"); pump()
+assert(bob.tables["Alice Ash"] and bob.tables["Alice Ash"].count == 1, "table discovered")
+bob:Join("Alice Ash"); pump()
+assert(bob.host == "Alice Ash" and bob.me == "Bob Birch", tostring(bob.host).." "..tostring(bob.me))
+cat:Join("Alice Ash"); pump()
+dan:Join("Alice Ash"); pump()
 assert(#host.engine.seats == 4)
 
 local hands, verified, fails = 0, 0, 0
@@ -70,7 +78,7 @@ for step = 1, 20000 do
     end
     if s.view then
       for _, seat in ipairs(s.view.seats) do
-        if seat.name == name and seat.chips == 0 and not seat.rebuy and math.random() < 0.05 then s:Rebuy(); pump() end
+        if seat.name == s.me and seat.chips == 0 and not seat.rebuy and math.random() < 0.05 then s:Rebuy(); pump() end
       end
     end
   end
