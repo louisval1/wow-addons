@@ -304,7 +304,7 @@ function Session:OnHostMessage(body, sender)
     if kind == "Q" then
         self:AdvertiseTable(sender ~= self.me and sender or nil)
     elseif kind == "J" then
-        if self.env.net.InGroupWith and not self.env.net.InGroupWith(sender) then return end
+        if not self:Reachable(sender) then return end
         local _, seated = e:FindSeat(sender)
         -- Tell the player how the host spells their name: that is their seat.
         self:HostSendTo(sender, join("W", sender))
@@ -431,6 +431,14 @@ function Session:Join(host)
     local t = self.tables[host]
     self.scope = t and t.scope or self.scope or "group"
     self:SendToHost("J")
+    -- No answer from the host in 10 seconds: give up so Join can be tried again.
+    self.env.after(10, function()
+        if self.pendingHost == host and not self.host then
+            self.pendingHost = nil
+            self:Log(host .. " didn't answer. Try Join again, or Refresh the list.")
+            self:Changed("table")
+        end
+    end)
     return true
 end
 

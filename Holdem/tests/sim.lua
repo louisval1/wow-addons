@@ -24,7 +24,13 @@ local function mk(name)
     IsMe = function(n) return SameName(n, FULL[name]) end,
     Broadcast = function(msg) for n, _ in pairs(sessions) do inbox[#inbox+1] = {to=n, from=FULL[name], msg=msg, w=false} end return true end,
     Whisper = function(to, msg) inbox[#inbox+1] = {to=resolve(to), from=FULL[name], msg=msg, w=true} end,
-    InGroupWith = function(n) local r = resolve(n) return r ~= nil and sessions[r] ~= nil end,
+    InGroupWith = function(n) if arg[2] == "guild" then return false end local r = resolve(n) return r ~= nil and sessions[r] ~= nil end,
+    Reachable = function(n, scope)
+      local r = resolve(n)
+      if scope == "guild" then return r ~= nil and sessions[r] ~= nil end
+      if arg[2] == "guild" then return r == name end   -- nobody is grouped in guild mode
+      return r ~= nil and sessions[r] ~= nil
+    end,
   }
   local s = Session.New{ net = net, now = function() return now end, after = after,
     random = function() return string.format("%08x", math.random(0, 0x7fffffff)) end }
