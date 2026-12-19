@@ -11,8 +11,8 @@ SRC = os.environ.get("ART_SRC", os.path.join(os.path.dirname(__file__), "..", "a
 DST = os.path.join(os.path.dirname(__file__), "..", "Media")
 
 JOBS = [  # source, texture, size
-    ("chip_stack", "chip_stack", 64),
-    ("chip_pile", "chip_pile", 128),
+    ("chip_stack", "chip_stack", 128),
+    ("chip_pile", "chip_pile", 256),
 ]
 
 for src, dst, size in JOBS:

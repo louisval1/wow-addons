@@ -1,7 +1,7 @@
-Hold'em 1.5.0 for World of Warcraft: Forever
+Hold'em 1.6.0 for World of Warcraft: Forever
 ============================================
 
-No-Limit Texas Hold'em with friends in your party or raid.
+No-Limit Texas Hold'em with friends in your party, raid or guild.
 Chips are pretend. No gold is ever moved, tracked or owed.
 
 Install
@@ -12,9 +12,11 @@ Everyone who wants to play needs it.
 
 Play
 ----
-1. Get everyone into one party or raid.
+1. Get everyone into one party or raid, or just be in the same guild.
 2. One person types /holdem, fills in "Host a table" (starting chips,
-   blinds, seats 2-6, turn timer) and clicks Open table.
+   blinds, seats 2-6, turn timer), picks Party / Raid or Guild, and clicks
+   Open table. Guild members with the addon get a chat notice that a
+   table opened.
 3. Everyone else types /holdem and clicks Join next to the host's table
    (click Refresh if it isn't listed yet).
 4. The first hand deals itself once a second player sits down. After that
@@ -28,7 +30,16 @@ Play
 
 Commands: /holdem (or /poker) opens the window, /holdem leave leaves your
 table (or closes it if you're the host), /holdem find looks for tables,
+/holdem table changes the table style, /holdem sound turns sounds on or off,
+/holdem scale 0.9 resizes the window, /holdem minimap shows or hides the
+minimap button, /holdem notify turns the "table opened" notice on or off, and
 /holdem debug prints every addon message (handy if something doesn't connect).
+The minimap button opens the window (left-click) or mutes it (right-click).
+
+Guild tables: players don't need to be grouped. Portraits show the
+character when they're in your group, otherwise their class crest. If a
+player goes offline they leave the table; if the host goes offline the
+table closes.
 
 The sealed deck
 ---------------
@@ -63,7 +74,7 @@ The lobby is a Codex-painted royal card room: green velvet panels in a
 stone and gold frame, with icons for each setting and your friends'
 character portraits next to their tables.
 
-Table styles: click Change table (top left) or type /holdem table to cycle
+Table styles: click Table style (top left) or type /holdem table to cycle
 Tavern, Orcish war table, Royal human table, Moonglade, Forge-hall and
 Jungle voodoo. Each has its own table, control bar and buttons. At a table
 the style is shared: whoever presses Change table changes it for everybody
@@ -72,7 +83,8 @@ in your style.
 
 A Codex-painted tavern table and room with each player's character portrait, colored action tags,
 Codex-painted chips, and unhurried animations: the deck is riffled before
-the deal, bets are wound up and tossed in with a chip clatter, the flop is
+the deal, bets are wound up and tossed in with a chip clatter, checks knock
+on the rail, folds are tossed to the muck, the flop is
 slid out face down and turned one card at a time, and the pot is pushed to
 the winner. The sound effects are original, made by tools/sounds.py.
 Face cards show Night Elves (hearts), Dwarves (clubs), Orcs (spades) and

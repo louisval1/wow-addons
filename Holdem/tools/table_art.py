@@ -6,10 +6,10 @@ src, out, prev = sys.argv[1], sys.argv[2], sys.argv[3]
 
 t = os.path.join(src, "table.png")
 if os.path.exists(t):
-    im = Image.open(t).convert("RGBA").resize((1024, 512), Image.LANCZOS)
-    W, H = 1024, 512
+    im = Image.open(t).convert("RGBA").resize((2048, 1024), Image.LANCZOS)
+    W, H = 2048, 1024
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    cx, cy, ax, ay = W / 2, H / 2, 508, 250
+    cx, cy, ax, ay = W / 2, H / 2, 1016, 500
     dx = np.maximum(np.abs(xx - cx) - (ax - ay), 0)
     dist = np.sqrt(dx ** 2 + (yy - cy) ** 2) / ay
     alpha = np.clip(1 - (dist - 0.99) / 0.012, 0, 1)
@@ -31,6 +31,6 @@ if os.path.exists(r):
     else:
         h = int(im.width / target); y0 = (im.height - h) // 2
         im = im.crop((0, y0, im.width, y0 + h))
-    im = im.resize((1024, 512), Image.LANCZOS)
+    im = im.resize((2048, 1024), Image.LANCZOS)
     im.save(f"{out}/stone.tga"); im.save(f"{prev}/stone.png")
     print("room ok")

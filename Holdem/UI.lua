@@ -72,7 +72,7 @@ local function EditBox(parent, width, numeric)
     return e
 end
 
--- Big tinted action button drawn from Media\button.tga.
+-- Big action button: Media\btn_<colour>.tga, or the theme's own plates.
 local allButtons = {}
 local function ActionButton(parent, text, w, h, r, g, b, onClick, colorKey)
     local btn = CreateFrame("Button", nil, parent)
@@ -81,13 +81,12 @@ local function ActionButton(parent, text, w, h, r, g, b, onClick, colorKey)
     btn:SetSize(w, h)
     local bg = btn:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    bg:SetTexture(MEDIA .. "button.tga")
-    bg:SetVertexColor(r, g, b)
+    bg:SetTexture(MEDIA .. "btn_" .. btn.colorKey .. ".tga")
     btn.bg = bg
     local hl = btn:CreateTexture(nil, "HIGHLIGHT")
     btn.hl = hl
     hl:SetAllPoints()
-    hl:SetTexture(MEDIA .. "button.tga")
+    hl:SetTexture(MEDIA .. "btn_" .. btn.colorKey .. ".tga")
     hl:SetBlendMode("ADD")
     hl:SetVertexColor(0.25, 0.25, 0.25)
     btn.label = Text(btn, h >= 36 and 15 or 11, "OUTLINE")
@@ -99,10 +98,9 @@ local function ActionButton(parent, text, w, h, r, g, b, onClick, colorKey)
     function btn:SetLabel(t) self.label:SetText(t) end
     -- theme nil = the plain tinted button; otherwise that theme's painted plate.
     function btn:SetTheme(theme)
-        local tex = theme and (MEDIA .. "themes\\" .. theme .. "\\btn_" .. self.colorKey .. ".tga") or (MEDIA .. "button.tga")
+        local tex = theme and (MEDIA .. "themes\\" .. theme .. "\\btn_" .. self.colorKey .. ".tga") or (MEDIA .. "btn_" .. self.colorKey .. ".tga")
         self.bg:SetTexture(tex)
         self.hl:SetTexture(tex)
-        if theme then self.bg:SetVertexColor(1, 1, 1) else self.bg:SetVertexColor(self.tint[1], self.tint[2], self.tint[3]) end
     end
     return btn
 end
@@ -166,7 +164,7 @@ UI.Tween = Tween
 
 local SOUNDS = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Sounds\\"
 local function Sound(name, delay)
-    if not PlaySoundFile or (UI.db and UI.db.mute) then return end
+    if not PlaySoundFile or (UI.db and UI.db.sound == false) then return end
     local function play() PlaySoundFile(SOUNDS .. name .. ".ogg", "SFX") end
     if delay and delay > 0 then C_Timer.After(delay, play) else play() end
 end
@@ -190,7 +188,7 @@ local function CardCoords(card)
 end
 UI.CardCoords, UI.BackTexture = CardCoords, BackTexture
 
-local FLIP_HALF = 0.2   -- seconds for each half of a card turning over
+local FLIP_HALF = 0.24  -- seconds for each half of a card turning over
 
 local function CreateCard(parent, w, h)
     local c = CreateFrame("Frame", nil, parent)
@@ -400,12 +398,16 @@ function UI.Create(session, db)
     consoleArt:Hide()
     UI.consoleArt = consoleArt
 
-    local titleBg = CreateFrame("Frame", nil, f, BACKDROP)
-    titleBg:SetSize(240, 28)
-    titleBg:SetPoint("TOP", 0, -6)
-    SetBackdrop(titleBg, { 0.05, 0.05, 0.07, 0.85 })
-    f.title = Text(titleBg, 14, "", 1, 0.82, 0)
-    f.title:SetPoint("CENTER")
+    local titleBg = CreateFrame("Frame", nil, f)
+    titleBg:SetSize(320, 44)
+    titleBg:SetPoint("TOP", 0, -2)
+    local tt = titleBg:CreateTexture(nil, "ARTWORK")
+    tt:SetAllPoints()
+    tt:SetTexture(MEDIA .. "title.tga")
+    f.title = Text(titleBg, 16, "", 1, 0.84, 0.4)
+    f.title:SetFont("Fonts\\MORPHEUS.TTF", 17, "")
+    f.title:SetShadowOffset(1, -1)
+    f.title:SetPoint("CENTER", 0, 0)
     f.title:SetText("Hold'em")
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -4, -4)
@@ -426,26 +428,14 @@ function UI.Create(session, db)
     log:SetScript("OnMouseWheel", function(self, d) if d > 0 then self:ScrollUp() else self:ScrollDown() end end)
     UI.loggedCount = 0
 
-    -- Change table: cycles through the themes. At a table the style is
-    -- shared, so the change goes through the host to everybody seated.
-    local themeBtn = Button(f, "Change table", 110, function()
-        local cur = 1
-        for i, t in ipairs(UI.THEMES) do if t.id == UI.themeId then cur = i end end
-        local nxt = UI.THEMES[(cur % #UI.THEMES) + 1]
-        if session.host then
-            session:SetTheme(nxt.id)
-        else
-            UI.ApplyTheme(nxt.id)
-            print("|cff33cc66Hold'em:|r table: " .. nxt.name)
-        end
-    end)
-    themeBtn:SetPoint("TOPLEFT", 14, -10)
-    UI.themeBtn = themeBtn
+    UI.CreateChrome(f)
     UI.ApplyTheme(db.theme or "tavern")
+    UI.SetScale(db.scale or 1)
+    UI.CreateMinimapButton()
 
     f:SetScript("OnUpdate", function(_, elapsed)
         UI.tick = (UI.tick or 0) + elapsed
-        if UI.tick > 0.25 then UI.tick = 0 UI.UpdateTimer() end
+        if UI.tick > 0.1 then UI.tick = 0 UI.UpdateTimer() end
     end)
     f:SetScript("OnShow", function()
         if not session.host then session:FindTables() end
@@ -491,10 +481,15 @@ local LOBBY = MEDIA .. "lobby\\"
 local HEADING_FONT = "Fonts\\MORPHEUS.TTF"
 local ICON = { chips = 1, small = 2, big = 3, chair = 4, timer = 5, cards = 6, refresh = 7, close = 8 }
 
+-- UI icons (Media\lobby\uiicons.tga, same 4 x 2 layout as the lobby icons).
+local UICON = { sound = 1, mute = 2, swap = 3, leave = 4, pause = 5, rebuy = 6, guild = 7, party = 8 }
+
 local function LobbyIcon(parent, which, size)
     local t = parent:CreateTexture(nil, "ARTWORK")
-    t:SetTexture(LOBBY .. "icons.tga")
-    local i = ICON[which] - 1
+    local file, i = "icons.tga", ICON[which]
+    if not i then file, i = "uiicons.tga", UICON[which] end
+    t:SetTexture(LOBBY .. file)
+    i = i - 1
     local col, row = i % 4, math.floor(i / 4)
     t:SetTexCoord(col * 0.25, (col + 1) * 0.25, row * 0.5, (row + 1) * 0.5)
     t:SetSize(size, size)
@@ -536,6 +531,12 @@ local function PlaqueButton(parent, text, w, h, size, icon, onClick)
     b:SetScript("OnMouseDown", function(self) if self:IsEnabled() then self.bg:SetVertexColor(0.75, 0.75, 0.75) end end)
     b:SetScript("OnMouseUp", function(self) self.bg:SetVertexColor(1, 1, 1) end)
     b:SetScript("OnClick", onClick)
+    -- selected: full colour; unselected: dimmed (for toggle pairs)
+    function b:SetSelected(on)
+        self.bg:SetVertexColor(on and 1 or 0.45, on and 1 or 0.45, on and 1 or 0.45)
+        self.label:SetTextColor(on and 1 or 0.7, on and 0.86 or 0.66, on and 0.45 or 0.55)
+        if self.icon then self.icon:SetDesaturated(not on) end
+    end
     function b:SetActive(on)
         self:SetEnabled(on)
         self.bg:SetDesaturated(not on)
@@ -569,6 +570,192 @@ local function Divider(parent, x1, x2, y)
     t:SetSize(x2 - x1, (x2 - x1) / 16)
     t:SetPoint("CENTER", parent, "TOPLEFT", (x1 + x2) / 2, -y)
     return t
+end
+
+---------------------------------------------------------------------------
+-- Window chrome: table style and sound buttons, winner banner, scale,
+-- minimap button.
+---------------------------------------------------------------------------
+
+function UI.CreateChrome(f)
+    local session = UI.session
+    -- Table style: cycles through the themes. At a table the style is
+    -- shared, so the change goes through the host to everybody seated.
+    local themeBtn = PlaqueButton(f, "Table style", 136, 32, 13, "swap", function()
+        local cur = 1
+        for i, t in ipairs(UI.THEMES) do if t.id == UI.themeId then cur = i end end
+        local nxt = UI.THEMES[(cur % #UI.THEMES) + 1]
+        if session.host then
+            session:SetTheme(nxt.id)
+        else
+            UI.ApplyTheme(nxt.id)
+            ns.Print("table style: " .. nxt.name)
+        end
+    end)
+    themeBtn:SetPoint("TOPLEFT", 14, -8)
+    themeBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+        GameTooltip:SetText("Table style")
+        GameTooltip:AddLine("Changes the table for everybody seated.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    themeBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    UI.themeBtn = themeBtn
+
+    local snd = CreateFrame("Button", nil, f)
+    snd:SetSize(32, 32)
+    snd:SetPoint("LEFT", themeBtn, "RIGHT", 6, 0)
+    snd.icon = LobbyIcon(snd, "sound", 28)
+    snd.icon:SetPoint("CENTER")
+    local hl = snd:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetTexture(MEDIA .. "circlemask.tga")
+    hl:SetAllPoints()
+    hl:SetBlendMode("ADD")
+    hl:SetVertexColor(1, 0.85, 0.4, 0.25)
+    snd:SetScript("OnClick", function() UI.SetSound(not UI.db.sound) end)
+    snd:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+        GameTooltip:SetText(UI.db.sound and "Sound on" or "Sound off")
+        GameTooltip:AddLine("Click to turn the table sounds " .. (UI.db.sound and "off." or "on."), 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    snd:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    UI.soundBtn = snd
+    UI.SetSound(UI.db.sound ~= false)
+end
+
+function UI.SetSound(on)
+    UI.db.sound = on and true or false
+    if UI.soundBtn then
+        local i = (on and UICON.sound or UICON.mute) - 1
+        local col, row = i % 4, math.floor(i / 4)
+        UI.soundBtn.icon:SetTexture(LOBBY .. "uiicons.tga")
+        UI.soundBtn.icon:SetTexCoord(col * 0.25, (col + 1) * 0.25, row * 0.5, (row + 1) * 0.5)
+    end
+end
+
+function UI.SetScale(v)
+    v = math.max(0.6, math.min(1.5, tonumber(v) or 1))
+    UI.db.scale = v
+    if UI.frame then UI.frame:SetScale(v) end
+end
+
+-- Winner banner, over the pot while the chips slide to the winner.
+function UI.CreateBanner(felt)
+    local holder = CreateFrame("Frame", nil, felt)
+    holder:SetSize(1, 1)
+    holder:SetPoint("CENTER", felt, "CENTER", 0, 70)
+    local b = CreateFrame("Frame", nil, holder)
+    b:SetSize(360, 72)
+    b:SetPoint("CENTER")
+    b:SetFrameLevel(felt:GetFrameLevel() + 40)
+    local tex = b:CreateTexture(nil, "ARTWORK")
+    tex:SetAllPoints()
+    tex:SetTexture(MEDIA .. "banner.tga")
+    b.title = LobbyText(b, 20, 1, 0.88, 0.5, HEADING_FONT)
+    b.title:SetPoint("CENTER", 0, 8)
+    b.sub = LobbyText(b, 12, 1, 0.95, 0.85)
+    b.sub:SetPoint("CENTER", 0, -14)
+    b:Hide()
+    b.gen = 0
+    UI.banner = b
+end
+
+function UI.ShowBanner(title, sub, delay)
+    local b = UI.banner
+    if not b then return end
+    b.gen = b.gen + 1
+    local gen = b.gen
+    C_Timer.After(delay or 0, function()
+        if b.gen ~= gen then return end
+        b.title:SetText(title)
+        b.sub:SetText(sub or "")
+        b:SetAlpha(0)
+        b:Show()
+        UI.Tween(0.4, function(p)
+            if b.gen ~= gen then return end
+            b:SetAlpha(p)
+            b:SetScale(0.7 + 0.3 * p)
+        end, function()
+            C_Timer.After(UI.T.banner, function()
+                if b.gen ~= gen then return end
+                UI.Tween(0.6, function(p) if b.gen == gen then b:SetAlpha(1 - p) end end,
+                    function() if b.gen == gen then b:Hide() end end)
+            end)
+        end, 0, nil, "out")
+    end)
+end
+
+function UI.HideBanner()
+    if UI.banner then UI.banner.gen = UI.banner.gen + 1 UI.banner:Hide() end
+end
+
+-- Minimap button: click to open, drag to move around the minimap.
+function UI.CreateMinimapButton()
+    if not Minimap or UI.minimapBtn then return end
+    local b = CreateFrame("Button", "HoldemMinimapButton", Minimap)
+    b:SetSize(31, 31)
+    b:SetFrameStrata("MEDIUM")
+    b:SetFrameLevel(8)
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:RegisterForDrag("LeftButton")
+    local icon = b:CreateTexture(nil, "BACKGROUND")
+    icon:SetTexture(MEDIA .. "minimap.tga")
+    icon:SetSize(21, 21)
+    icon:SetPoint("CENTER", 0, 0)
+    local border = b:CreateTexture(nil, "OVERLAY")
+    border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    border:SetSize(53, 53)
+    border:SetPoint("TOPLEFT")
+    b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+    local function place()
+        local a = math.rad(UI.db.minimapAngle or 215)
+        local r = (Minimap:GetWidth() or 140) / 2 + 10
+        b:ClearAllPoints()
+        b:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r)
+    end
+    b:SetScript("OnDragStart", function(self)
+        self:SetScript("OnUpdate", function()
+            local mx, my = Minimap:GetCenter()
+            local cx, cy = GetCursorPosition()
+            local s = Minimap:GetEffectiveScale()
+            UI.db.minimapAngle = math.deg(math.atan2(cy / s - my, cx / s - mx))
+            place()
+        end)
+    end)
+    b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+    b:SetScript("OnClick", function(_, button)
+        if button == "RightButton" then
+            UI.SetSound(not UI.db.sound)
+            ns.Print("Sound effects " .. (UI.db.sound and "on." or "off."))
+        else
+            UI.Toggle()
+        end
+    end)
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText("Hold'em")
+        local s = UI.session
+        if s.host then
+            GameTooltip:AddLine("Seated at " .. s.host .. "'s table", 1, 1, 1)
+        else
+            local n = 0
+            for _ in pairs(s.tables) do n = n + 1 end
+            GameTooltip:AddLine(n > 0 and (n .. " open table" .. (n > 1 and "s" or "")) or "No open tables found", 1, 1, 1)
+        end
+        GameTooltip:AddLine("Left-click: open or close", 0.7, 0.7, 0.7)
+        GameTooltip:AddLine("Right-click: sound on or off", 0.7, 0.7, 0.7)
+        GameTooltip:AddLine("Drag: move this button", 0.7, 0.7, 0.7)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    UI.minimapBtn = b
+    place()
+    UI.UpdateMinimapButton()
+end
+
+function UI.UpdateMinimapButton()
+    if UI.minimapBtn then UI.minimapBtn:SetShown(not UI.db.minimapHidden) end
 end
 
 function UI.CreateLobby(f)
@@ -612,7 +799,7 @@ function UI.CreateLobby(f)
     }
     UI.hostFields = {}
     for i, fd in ipairs(fields) do
-        local y = 158 + (i - 1) * 57
+        local y = 150 + (i - 1) * 50
         local ic = LobbyIcon(l, fd.icon, 46)
         At(ic, 64, y)
         local lab = LobbyText(l, 15, 1, 0.93, 0.8)
@@ -622,9 +809,23 @@ function UI.CreateLobby(f)
         At(e, 282, y)
         e:SetText(tostring(db[fd.key]))
         UI.hostFields[fd.key] = e
-        if i < #fields then Divider(l, 48, 324, y + 28) end
+        if i < #fields then Divider(l, 48, 324, y + 25) end
     end
-    local open = PlaqueButton(l, "Open table", 272, 76, 22, "cards", function()
+
+    -- Where to open it: your party or raid, or the whole guild.
+    UI.scopeBtns = {}
+    local function scopeBtn(scope, label, icon, x)
+        local b = PlaqueButton(l, label, 132, 38, 14, icon, function()
+            db.scope = scope
+            UI.RefreshLobby()
+        end)
+        At(b, x, 404)
+        b.scope = scope
+        UI.scopeBtns[#UI.scopeBtns + 1] = b
+    end
+    scopeBtn("group", "Party / Raid", "party", 118)
+    scopeBtn("guild", "Guild", "guild", 256)
+    local open = PlaqueButton(l, "Open table", 262, 66, 21, "cards", function()
         local opts = {}
         for key, e in pairs(UI.hostFields) do opts[key] = tonumber(e:GetText()) or db[key] end
         opts.maxSeats = math.max(2, math.min(6, opts.maxSeats))
@@ -633,8 +834,13 @@ function UI.CreateLobby(f)
         opts.sb = math.max(1, opts.sb)
         opts.bb = math.max(opts.sb, opts.bb)
         for k, v in pairs(opts) do db[k] = v end
-        if not ns.Net.GroupChannel() then
-            UI.session:Log("|cffff8040Join a party or raid first: only group members can sit at your table.|r")
+        opts.scope = db.scope == "guild" and "guild" or "group"
+        if opts.scope == "guild" and not ns.Net.InGuild() then
+            UI.session:Log("|cffff8040You're not in a guild. Pick Party / Raid instead.|r")
+            UI.Refresh()
+            return
+        elseif opts.scope == "group" and not ns.Net.GroupChannel() then
+            UI.session:Log("|cffff8040Join a party or raid first, or pick Guild to open the table to your guild.|r")
             UI.Refresh()
             return
         end
@@ -642,12 +848,12 @@ function UI.CreateLobby(f)
         UI.session:OpenTable(opts)
         UI.Refresh()
     end)
-    At(open, 186, 464)
+    At(open, 186, 470)
     UI.openBtn = open
 
     -- Tables in your group
     local h2 = LobbyText(l, 22, 1, 0.82, 0.35, HEADING_FONT)
-    h2:SetText("Tables in your group")
+    h2:SetText("Open tables")
     At(h2, 538, 107)
     local refresh = PlaqueButton(l, "Refresh", 128, 44, 16, "refresh", function() UI.session:FindTables() end)
     At(refresh, 782, 107)
@@ -682,7 +888,7 @@ function UI.CreateLobby(f)
         UI.tableRows[i] = row
     end
     UI.noTables = LobbyText(l, 15, 0.85, 0.85, 0.8)
-    UI.noTables:SetText("No tables found yet.\n\nAsk a friend in your group to open one,\nor open your own.")
+    UI.noTables:SetText("No tables found yet.\n\nAsk a friend in your group or guild to open one,\nor open your own.")
     UI.noTables:SetWidth(420)
     UI.noTables:SetJustifyH("CENTER")
     At(UI.noTables, 606, 290)
@@ -692,7 +898,7 @@ function UI.CreateLobby(f)
     At(UI.lobbyStatus, 606, 500)
 
     local note = LobbyText(l, 13, 0.95, 0.88, 0.7)
-    note:SetText("Everyone needs the Hold'em addon and must be in your party or raid.\nChips are pretend: no gold ever changes hands.")
+    note:SetText("Everyone needs the Hold'em addon and must be in your party, raid or guild.\nChips are pretend: no gold ever changes hands.")
     note:SetWidth(700)
     note:SetJustifyH("CENTER")
     At(note, 440, 578)
@@ -708,14 +914,14 @@ function UI.RefreshLobby()
         if t then
             row.host = t.host
             row.name:SetText(t.host .. "'s table")
-            row.info:SetText(string.format("Blinds %s/%s  ·  %d/%d seats  ·  %s chips",
-                Comma(t.sb), Comma(t.bb), t.count, t.maxSeats or 6, Comma(t.stack)))
-            local unit = UI.UnitFor and UI.UnitFor(t.host)
-            if unit and SetPortraitTexture then
-                SetPortraitTexture(row.portrait, unit)
+            if t.scope == "guild" then
+                row.info:SetText(string.format("|cff7fe07fGuild table|r  ·  Blinds %s/%s  ·  %d/%d seats",
+                    Comma(t.sb), Comma(t.bb), t.count or 0, t.maxSeats or 6))
             else
-                row.portrait:SetTexture("Interface\\CharacterFrame\\TempPortrait")
+                row.info:SetText(string.format("Blinds %s/%s  ·  %d/%d seats  ·  %s chips",
+                    Comma(t.sb), Comma(t.bb), t.count or 0, t.maxSeats or 6, Comma(t.stack)))
             end
+            UI.SetPortrait(row.portrait, t.host)
             local pending = s.pendingHost == t.host
             row.join:SetText(pending and "..." or "Join")
             row.join:SetActive(not pending and t.count < (t.maxSeats or 6))
@@ -725,6 +931,7 @@ function UI.RefreshLobby()
         end
     end
     UI.noTables:SetShown(#list == 0)
+    for _, b in ipairs(UI.scopeBtns) do b:SetActive(true) b:SetSelected(b.scope == (UI.db.scope or "group")) end
     local last = s.log[#s.log]
     UI.lobbyStatus:SetText(last or "")
 end
@@ -770,16 +977,36 @@ local function UnitFor(name)
 end
 UI.UnitFor = UnitFor
 
+-- Portrait for a player: their live character portrait when they're in
+-- your group, otherwise their class crest from the guild roster.
+function UI.SetPortrait(tex, name)
+    local unit = UnitFor(name)
+    if unit and SetPortraitTexture then
+        SetPortraitTexture(tex, unit)
+        tex:SetTexCoord(0, 1, 0, 1)
+        return
+    end
+    local m = ns.Net.GuildMember and ns.Net.GuildMember(name)
+    local coords = m and m.class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[m.class]
+    if coords then
+        tex:SetTexture("Interface\\TargetingFrame\\UI-Classes-Circles")
+        tex:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
+    else
+        tex:SetTexture("Interface\\CharacterFrame\\TempPortrait")
+        tex:SetTexCoord(0, 1, 0, 1)
+    end
+end
+
 local function CreateSeat(parent, slot)
     local s = CreateFrame("Frame", nil, parent)
     s:SetSize(150, 120)
     s.slot = slot
 
     s.glow = s:CreateTexture(nil, "BACKGROUND")
-    s.glow:SetTexture(MEDIA .. "circlemask.tga")
-    s.glow:SetSize(76, 76)
+    s.glow:SetTexture(MEDIA .. "glow.tga")
+    s.glow:SetSize(104, 104)
     s.glow:SetPoint("CENTER", 0, 24)
-    s.glow:SetVertexColor(1, 0.8, 0.1, 0.55)
+    s.glow:SetVertexColor(1, 0.9, 0.5, 1)
     s.glow:SetBlendMode("ADD")
     s.glow:Hide()
 
@@ -789,7 +1016,7 @@ local function CreateSeat(parent, slot)
     CircleMask(s, s.portrait)
     s.ring = s:CreateTexture(nil, "OVERLAY")
     s.ring:SetTexture(MEDIA .. "ring.tga")
-    s.ring:SetSize(58, 58)
+    s.ring:SetSize(74, 74)
     s.ring:SetPoint("CENTER", s.portrait, "CENTER")
 
     s.plate = CreateFrame("Frame", nil, s)
@@ -800,20 +1027,20 @@ local function CreateSeat(parent, slot)
     pt:SetTexture(MEDIA .. "plate.tga")
     s.plate.hl = s.plate:CreateTexture(nil, "OVERLAY")
     s.plate.hl:SetAllPoints()
-    s.plate.hl:SetTexture(MEDIA .. "button.tga")
+    s.plate.hl:SetTexture(MEDIA .. "plate.tga")
     s.plate.hl:SetBlendMode("ADD")
     s.plate.hl:SetVertexColor(0.35, 0.28, 0)
     s.plate.hl:Hide()
     s.name = Text(s.plate, 11, "", 1, 1, 1)
     s.name:SetPoint("CENTER", 0, 7)
-    s.name:SetWidth(126)
+    s.name:SetWidth(110)
     s.name:SetWordWrap(false)
     s.chips = Text(s.plate, 11, "", 1, 0.82, 0)
     s.chips:SetPoint("CENTER", 0, -7)
 
     s.tag = CreateFrame("Frame", nil, s)
-    s.tag:SetSize(124, 15)
-    s.tag:SetPoint("CENTER", 0, -45)
+    s.tag:SetSize(128, 17)
+    s.tag:SetPoint("CENTER", 0, -46)
     s.tag.tex = s.tag:CreateTexture(nil, "ARTWORK")
     s.tag.tex:SetAllPoints()
     s.tag.tex:SetTexture(MEDIA .. "tag.tga")
@@ -824,8 +1051,20 @@ local function CreateSeat(parent, slot)
         self.tag:Show()
         self.tag.tex:SetVertexColor(r, g, b)
         self.tag.text:SetText(text)
+        self.tag.text:SetFont(FONT, 9, dark and "" or "OUTLINE")
         if dark then self.tag.text:SetTextColor(0.15, 0.1, 0) else self.tag.text:SetTextColor(1, 1, 1) end
     end
+
+    -- Turn timer: a thin bar under the tag that runs down, gold to red.
+    s.timer = CreateFrame("StatusBar", nil, s)
+    s.timer:SetSize(118, 4)
+    s.timer:SetPoint("CENTER", 0, -57)
+    s.timer:SetStatusBarTexture(WHITE)
+    s.timer:SetMinMaxValues(0, 1)
+    local tbg = s.timer:CreateTexture(nil, "BACKGROUND")
+    tbg:SetAllPoints()
+    tbg:SetColorTexture(0, 0, 0, 0.6)
+    s.timer:Hide()
 
     -- Cards: small backs beside the portrait for others, big faces for you.
     local mine = slot == 1
@@ -850,6 +1089,7 @@ function UI.CreateTable(f)
 
     local felt = CreateFrame("Frame", nil, t)
     UI.felt = felt
+    C_Timer.After(0, function() UI.CreateBanner(felt) end)
     felt:SetSize(780, 390)
     felt:SetPoint("TOP", 0, -67)
     local tt = felt:CreateTexture(nil, "BACKGROUND")
@@ -896,7 +1136,7 @@ function UI.CreateTable(f)
     end
     UI.dealer = felt:CreateTexture(nil, "OVERLAY")
     UI.dealer:SetTexture(MEDIA .. "dealer.tga")
-    UI.dealer:SetSize(24, 24)
+    UI.dealer:SetSize(28, 28)
     UI.dealer:Hide()
 
     -- Console: presets, amount, and the big action buttons.
@@ -910,8 +1150,8 @@ function UI.CreateTable(f)
     local function clampRaise(o, v)
         return math.max(o.minTo, math.min(o.maxTo, math.floor(v)))
     end
-    UI.raiseBox = EditBox(bar, 86, true)
-    UI.raiseBox:SetPoint("TOPRIGHT", -16, -12)
+    UI.raiseBox = GoldBox(bar, 100, 30)
+    UI.raiseBox:SetPoint("TOPRIGHT", -16, -9)
     UI.raiseBox:SetScript("OnTextChanged", function() UI.UpdateRaiseLabel() end)
     local function preset(label, w, fn)
         return ActionButton(bar, label, w, 24, 0.32, 0.32, 0.36, function()
@@ -949,7 +1189,7 @@ function UI.CreateTable(f)
     UI.raiseWidgets = { UI.raiseBtn, UI.raiseBox, UI.minBtn, UI.halfBtn, UI.potBtn, UI.allinBtn }
 
     -- Table controls, small, beside the log.
-    UI.dealBtn = Button(bar, "Deal", 80, function()
+    UI.dealBtn = PlaqueButton(bar, "Deal", 110, 25, 12, "pause", function()
         local sess = s()
         local h = sess.engine and sess.engine.hand
         local running = h and h.street < Engine.DONE
@@ -958,10 +1198,10 @@ function UI.CreateTable(f)
         else sess:StartHand() end
         UI.Refresh()
     end)
-    UI.dealBtn:SetPoint("TOPLEFT", bar, "TOPLEFT", 326, -10)
-    UI.leaveBtn = Button(bar, "Leave", 80, function() s():Leave() UI.Refresh() end)
-    UI.leaveBtn:SetPoint("TOPLEFT", UI.dealBtn, "BOTTOMLEFT", 0, -4)
-    UI.rebuyBtn = Button(bar, "Rebuy", 80, function() s():Rebuy() end)
+    UI.dealBtn:SetPoint("TOPLEFT", bar, "TOPLEFT", 330, -8)
+    UI.leaveBtn = PlaqueButton(bar, "Leave", 110, 25, 12, "leave", function() s():Leave() UI.Refresh() end)
+    UI.leaveBtn:SetPoint("TOPLEFT", UI.dealBtn, "BOTTOMLEFT", 0, -3)
+    UI.rebuyBtn = PlaqueButton(bar, "Rebuy", 98, 25, 12, "rebuy", function() s():Rebuy() end)
     UI.rebuyBtn:SetPoint("TOPLEFT", UI.dealBtn, "TOPRIGHT", 6, 0)
     UI.waitText = Text(bar, 13, "", 0.75, 0.75, 0.8)
     UI.waitText:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 470, 36)
@@ -987,20 +1227,22 @@ local anim = { handNo = -1, street = -1, bets = {}, board = "", paid = false }
 
 -- Timing, in seconds. Slow enough to follow, with a beat of build-up.
 local T = {
-    shuffle = 0.8,      -- pause while the deck is riffled before the deal
-    dealGap = 0.26,     -- between cards going out
-    dealFly = 0.45,
-    myFlip = 0.45,      -- your cards lie face down this long before turning
-    betWindup = 0.3,    -- chips lifted and drawn back before the throw
-    betFly = 0.5,
-    sweepWait = 0.45,   -- pause after the last action before the rake
-    sweepFly = 0.6,
-    sweepGap = 0.12,
-    boardWait = 0.5,    -- new board cards lie face down before turning
-    boardGap = 0.45,    -- between flop cards turning
-    showWait = 0.7,     -- before showdown cards turn
-    payWait = 1.4,      -- before the pot slides to the winner
-    payFly = 0.85,
+    shuffle = 1.0,      -- pause while the deck is riffled before the deal
+    dealGap = 0.32,     -- between cards going out
+    dealFly = 0.55,
+    myFlip = 0.55,      -- your cards lie face down this long before turning
+    betWindup = 0.36,   -- chips lifted and drawn back before the throw
+    betFly = 0.62,
+    sweepWait = 0.55,   -- pause after the last action before the rake
+    sweepFly = 0.72,
+    sweepGap = 0.15,
+    boardFly = 0.42,    -- board cards sliding out from the deck
+    boardWait = 0.6,    -- new board cards lie face down before turning
+    boardGap = 0.55,    -- between flop cards turning
+    showWait = 0.85,    -- before showdown cards turn
+    payWait = 1.7,      -- before the pot slides to the winner
+    payFly = 1.0,
+    banner = 3.2,       -- how long the winner banner stays up
 }
 UI.T = T
 
@@ -1015,10 +1257,10 @@ local function Hold(slot, secs)
     C_Timer.After(secs + 0.02, function() UI.Refresh() end)
 end
 
-local function ThrowBet(felt, slot, delay)
+local function ThrowBet(felt, slot, delay, landSound)
     local x, y = SeatXY(slot, 0, 22)
     local t = Fly(felt, "chip", x, y, BETS[slot][1] + 14, BETS[slot][2], {
-        windup = T.betWindup, dur = T.betFly, arc = 26, delay = delay, land = "chip_throw",
+        windup = T.betWindup, dur = T.betFly, arc = 26, delay = delay, land = landSound or "chip_throw",
     })
     Hold(slot, (delay or 0) + t - 0.12)
     return (delay or 0) + t
@@ -1035,7 +1277,9 @@ local function Animate(v, handInfo, slotOf)
         -- a time around the table, twice.
         anim.handNo, anim.street, anim.bets, anim.board, anim.paid = v.handNo, v.street, {}, "", false
         anim.boardReady = 0
+        anim.last = {}
         UI.betHold = {}
+        if UI.HideBanner then UI.HideBanner() end
         for _, c in ipairs(UI.board) do c:Reset() end
         for _, seat in ipairs(UI.seats) do for _, c in ipairs(seat.cards) do c:Reset() end end
         Sound("shuffle")
@@ -1069,8 +1313,28 @@ local function Animate(v, handInfo, slotOf)
         local bet = done and 0 or p.bet
         local prev = anim.bets[p.name] or 0
         if slot and bet > prev and not streetOver then
-            lastLand = math.max(lastLand, ThrowBet(felt, slot, base))
+            lastLand = math.max(lastLand, ThrowBet(felt, slot, base, p.last == "allin" and "allin" or nil))
         end
+    end
+    -- Checks knock on the rail; folds toss the cards into the muck.
+    anim.last = anim.last or {}
+    for _, p in ipairs(v.players) do
+        local slot = slotOf[p.name]
+        local was = anim.last[p.name]
+        if slot and p.last ~= was then
+            if p.last == "check" then
+                Sound("check", base)
+            elseif p.last == "fold" then
+                local seat = UI.seats[slot]
+                for k = 0, 1 do
+                    Fly(felt, "card", SLOTS[slot][1] + seat.cardX, SLOTS[slot][2] + seat.cardY,
+                        DECK_XY[1] + (k - 0.5) * 10, DECK_XY[2] + 6, {
+                            dur = 0.5, arc = 18, delay = base + k * 0.08, launch = k == 0 and "fold" or nil,
+                        })
+                end
+            end
+        end
+        anim.last[p.name] = p.last
     end
     -- Street over: the call that closed it is thrown first, then after a
     -- beat every bet is raked into the pot.
@@ -1134,6 +1398,17 @@ local function PayWinners(v, handInfo, slotOf)
         end
     end
     UI.potHoldUntil = now + wait + T.payFly
+    if UI.ShowBanner then
+        local w = handInfo.winners[1]
+        local title = #handInfo.winners > 1 and "Split pot" or (w.name .. " wins " .. Comma(w.amount))
+        local sub = w.hand
+        if #handInfo.winners > 1 then
+            local names = {}
+            for _, x in ipairs(handInfo.winners) do names[#names + 1] = x.name end
+            sub = table.concat(names, " & ") .. (w.hand and ("  ·  " .. w.hand) or "")
+        end
+        UI.ShowBanner(title, sub, wait)
+    end
 end
 
 function UI.RefreshTable()
@@ -1189,12 +1464,12 @@ function UI.RefreshTable()
         if boardCards[i] then
             if c.target ~= boardCards[i] then
                 -- slid out face down after the rake, a beat, then turned one by one
-                local land = boardAt + newIdx * 0.2 + 0.35
+                local land = boardAt + newIdx * 0.24 + T.boardFly
                 if c.shown == nil then
                     Fly(UI.felt, "card", DECK_XY[1], DECK_XY[2], (i - 3) * 62, -8,
-                        { dur = 0.35, arc = 12, delay = land - 0.35, launch = "card_deal" })
+                        { dur = T.boardFly, arc = 12, delay = land - T.boardFly, launch = "card_deal" })
                 end
-                c:FlipTo(boardCards[i], land, T.boardWait + newIdx * (T.boardGap - 0.2))
+                c:FlipTo(boardCards[i], land, T.boardWait + newIdx * (T.boardGap - 0.24))
                 newIdx = newIdx + 1
             end
         else
@@ -1202,7 +1477,7 @@ function UI.RefreshTable()
         end
     end
     if newIdx > 0 then
-        anim.revealDone = now + boardAt + 0.35 + T.boardWait + newIdx * T.boardGap + 2 * FLIP_HALF
+        anim.revealDone = now + boardAt + T.boardFly + T.boardWait + newIdx * T.boardGap + 2 * FLIP_HALF
     end
     PayWinners(v, handInfo, slotOf)
 
@@ -1242,13 +1517,7 @@ function UI.RefreshTable()
         seat:Show()
         seat.name:SetText(s.name)
         seat.chips:SetText(Comma(s.chips))
-        local unit = UnitFor(s.name)
-        if unit and SetPortraitTexture then
-            SetPortraitTexture(seat.portrait, unit)
-            seat.portrait:SetTexCoord(0, 1, 0, 1)
-        else
-            seat.portrait:SetTexture("Interface\\CharacterFrame\\TempPortrait")
-        end
+        UI.SetPortrait(seat.portrait, s.name)
         local p = inHand and players[s.name]
         local toAct = v.toAct == s.name and not done
         seat.glow:SetShown(toAct)
@@ -1326,9 +1595,7 @@ function UI.RefreshTable()
         if UI.lastPrompt ~= key then
             UI.lastPrompt = key
             UI.raiseBox:SetText(tostring(o.minTo))
-            if PlaySound and SOUNDKIT and SOUNDKIT.IG_PLAYER_INVITE then
-                PlaySound(SOUNDKIT.IG_PLAYER_INVITE, "Master")
-            end
+            Sound("your_turn")
         end
         UI.UpdateRaiseLabel()
         UI.waitText:SetText("")
@@ -1352,17 +1619,29 @@ end
 function UI.UpdateTimer()
     local sess = UI.session
     local v = sess and sess.view
+    if UI.seats then for _, seat in ipairs(UI.seats) do seat.timer:Hide() end end
     if not v or not v.toAct or not v.timeLeft or not UI.slotOf then return end
     if v.street and v.street >= Engine.DONE then return end
     local slot = UI.slotOf[v.toAct]
     if not slot then return end
-    local left = math.max(0, math.floor(v.timeLeft - (GetTime() - v.receivedAt)))
+    local key = v.handNo .. ":" .. v.toAct .. ":" .. (v.street or "") .. ":" .. (v.currentBet or "")
+    if UI.timerKey ~= key then UI.timerKey, UI.timerTotal = key, math.max(1, v.timeLeft) end
+    local leftF = math.max(0, v.timeLeft - (GetTime() - v.receivedAt))
+    local left = math.floor(leftF + 0.5)
     local seat = UI.seats[slot]
     if v.toAct == sess.me then
         seat:SetTag("YOUR TURN  " .. left .. "s", 1, 0.82, 0, true)
+        if left <= 5 and left > 0 and UI.lastTick ~= key .. left then
+            UI.lastTick = key .. left
+            Sound("tick")
+        end
     else
         seat:SetTag(left .. "s", 1, 0.82, 0, true)
     end
+    local frac = math.min(1, leftF / UI.timerTotal)
+    seat.timer:SetValue(frac)
+    seat.timer:SetStatusBarColor(1, 0.25 + 0.6 * frac, 0.1 * frac)
+    seat.timer:Show()
 end
 
 function UI.Refresh()

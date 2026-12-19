@@ -1,14 +1,18 @@
--- Hold'em: Texas Hold'em with friends in your party or raid.
+-- Hold'em: Texas Hold'em with friends in your party, raid or guild.
 -- Chips are pretend. No gold is ever moved, tracked or owed.
 
 local ADDON_NAME, ns = ...
 local Net, Session, UI = ns.Net, ns.Session, ns.UI
 
-local DEFAULTS = { stack = 1000, sb = 10, bb = 20, maxSeats = 6, turnTime = 45 }
+local DEFAULTS = {
+    stack = 1000, sb = 10, bb = 20, maxSeats = 6, turnTime = 45,
+    scope = "group", scale = 1, sound = true, notify = true,
+}
 
 local function Print(msg)
     print("|cff33cc66Hold'em:|r " .. msg)
 end
+ns.Print = Print
 
 -- Random hex from several entropy sources, mixed through SHA-256.
 local counter = 0
@@ -34,9 +38,15 @@ local function OnLoad()
         now = GetTime,
         after = function(sec, fn) C_Timer.After(sec, fn) end,
         random = RandomHex,
-        onChange = function(s, what)
+        onChange = function(s, what, data)
             if what == "table" or what == "state" then
                 HoldemDB.lastHost = (not s.isHost) and s.host or nil
+                HoldemDB.lastScope = s.scope
+            end
+            if what == "newtable" and data and HoldemDB.notify then
+                Print(("%s opened a %s table (blinds %s/%s). Type |cffffd100/holdem|r to join.")
+                    :format(data.host, data.scope == "guild" and "guild" or "group", data.sb or "?", data.bb or "?"))
+                UI.Sound("notify")
             end
             if what == "state" and s.view and s.view.toAct == s.me and UI.frame and not UI.frame:IsShown() then
                 UI.frame:Show()      -- it's your turn: pop the table up
@@ -47,52 +57,99 @@ local function OnLoad()
     ns.session = session
     Net.Init(function(body, sender, isWhisper) session:OnMessage(body, sender, isWhisper) end)
     UI.Create(session, HoldemDB)
+    if GuildRoster then pcall(GuildRoster) elseif C_GuildInfo and C_GuildInfo.GuildRoster then pcall(C_GuildInfo.GuildRoster) end
 
     -- After a /reload, ask to be dealt back in at the table we were sitting at.
     if HoldemDB.lastHost then
-        local host = HoldemDB.lastHost
+        local host, scope = HoldemDB.lastHost, HoldemDB.lastScope
         C_Timer.After(3, function()
-            if not session.host and Net.InGroupWith(host) then session:Join(host) end
+            if not session.host and Net.Reachable(host, scope) then
+                session.tables[host] = session.tables[host] or { host = host, scope = scope, seen = GetTime(), count = 0 }
+                session:Join(host)
+            end
         end)
+    end
+end
+
+-- The roster changed: drop players who left (host), or leave a table whose
+-- host we can no longer reach (player).
+local function RosterChanged()
+    if not session then return end
+    if session.isHost then
+        session:CheckRoster()
+    elseif session.host and not session:Reachable(session.host) then
+        local guild = session.scope == "guild"
+        session:ResetTable()
+        session:Log(guild and "The host went offline, so the table closed." or "The host left your group, so the table closed.")
+        HoldemDB.lastHost = nil
+        UI.Refresh()
     end
 end
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("GROUP_ROSTER_UPDATE")
+events:RegisterEvent("GUILD_ROSTER_UPDATE")
 events:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
         OnLoad()
-    elseif event == "GROUP_ROSTER_UPDATE" and session then
-        if session.isHost then
-            session:CheckRoster()
-        elseif session.host and not session.isHost and not Net.InGroupWith(session.host) then
-            session:ResetTable()
-            session:Log("The host left your group, so the table closed.")
-            HoldemDB.lastHost = nil
-            UI.Refresh()
-        end
+    elseif event == "GUILD_ROSTER_UPDATE" then
+        Net.RefreshGuild()
+        RosterChanged()
+    elseif event == "GROUP_ROSTER_UPDATE" then
+        RosterChanged()
     end
 end)
+
+local HELP = {
+    "|cffffd100/holdem|r opens the window (also |cffffd100/poker|r).",
+    "|cffffd100/holdem leave|r leaves your table, or closes it if you're the host.",
+    "|cffffd100/holdem find|r looks for tables in your group and guild.",
+    "|cffffd100/holdem table|r changes the table style for everyone at your table.",
+    "|cffffd100/holdem sound|r turns the sound effects on or off.",
+    "|cffffd100/holdem scale 0.9|r sets the window size (0.6 to 1.5).",
+    "|cffffd100/holdem minimap|r shows or hides the minimap button.",
+    "|cffffd100/holdem notify|r turns the \"table opened\" chat notice on or off.",
+    "|cffffd100/holdem debug|r prints every addon message.",
+}
 
 SLASH_HOLDEM1 = "/holdem"
 SLASH_HOLDEM2 = "/poker"
 SlashCmdList.HOLDEM = function(msg)
     msg = (msg or ""):lower():match("^%s*(.-)%s*$")
-    if msg == "" or msg == "show" then
+    local cmd, arg = msg:match("^(%S*)%s*(.-)$")
+    if cmd == "" or cmd == "show" then
         UI.Toggle()
-    elseif msg == "leave" or msg == "close" then
+    elseif cmd == "leave" or cmd == "close" then
         session:Leave()
         UI.Refresh()
-    elseif msg == "table" or msg == "theme" then
+    elseif cmd == "table" or cmd == "theme" then
         UI.themeBtn:Click()
-    elseif msg == "debug" then
+    elseif cmd == "sound" or cmd == "mute" then
+        UI.SetSound(not HoldemDB.sound)
+        Print("Sound effects " .. (HoldemDB.sound and "on." or "off."))
+    elseif cmd == "scale" then
+        local v = tonumber(arg)
+        if v then
+            UI.SetScale(v)
+            Print(("Window scale %.2f."):format(HoldemDB.scale))
+        else
+            Print(("Window scale is %.2f. Use /holdem scale 0.9 to change it."):format(HoldemDB.scale))
+        end
+    elseif cmd == "minimap" then
+        HoldemDB.minimapHidden = not HoldemDB.minimapHidden
+        UI.UpdateMinimapButton()
+        Print("Minimap button " .. (HoldemDB.minimapHidden and "hidden." or "shown."))
+    elseif cmd == "notify" then
+        HoldemDB.notify = not HoldemDB.notify
+        Print("Table-opened notices " .. (HoldemDB.notify and "on." or "off."))
+    elseif cmd == "debug" then
         Net.debug = not Net.debug
         Print("Debug messages " .. (Net.debug and "on." or "off."))
-    elseif msg == "find" then
+    elseif cmd == "find" then
         session:FindTables()
         UI.frame:Show()
     else
-        Print("/holdem opens the table window. /holdem leave leaves (or closes) your table. /holdem find looks for tables in your group. /holdem table changes the table style. /holdem debug shows addon messages.")
+        for _, line in ipairs(HELP) do Print(line) end
     end
 end

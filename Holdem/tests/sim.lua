@@ -52,12 +52,14 @@ local function tick(dt)
 end
 
 local host = mk("Alice"); local bob = mk("Bob"); local cat = mk("Cat"); local dan = mk("Dan")
-host:OpenTable{sb=10, bb=20, stack=500, maxSeats=6, turnTime=30}
+host:OpenTable{sb=10, bb=20, stack=500, maxSeats=6, turnTime=30, scope = arg[2] == "guild" and "guild" or nil}
 pump()
 bob:FindTables(); pump()
 assert(bob.tables["Alice Ash"] and bob.tables["Alice Ash"].count == 1, "table discovered")
 bob:Join("Alice Ash"); pump()
 assert(bob.host == "Alice Ash" and bob.me == "Bob Birch", tostring(bob.host).." "..tostring(bob.me))
+local want = arg[2] == "guild" and "guild" or "group"
+assert(bob.tables["Alice Ash"].scope == want and bob.scope == want, "table scope " .. tostring(bob.scope))
 cat:Join("Alice Ash"); pump()
 dan:Join("Alice Ash"); pump()
 assert(#host.engine.seats == 4)

@@ -1,7 +1,10 @@
-"""Synthesizes the Hold'em sound effects (original, made from noise and
-decaying resonances) and encodes them to Ogg Vorbis with ffmpeg.
+"""Synthesizes the Hold'em sound effects and encodes them to Ogg Vorbis.
 
-    python3 tools/sounds.py        # writes Sounds/*.ogg
+Every sound is original: built from filtered noise and decaying resonances,
+placed in a little stereo space and given a short room reverb so they sit
+together like one card room.
+
+    python3 tools/sounds.py        # writes Sounds/*.ogg (needs numpy + ffmpeg)
 """
 import os
 import subprocess
@@ -10,151 +13,268 @@ import wave
 
 import numpy as np
 
-SR = 44100
+SR = 48000
 OUT = os.path.join(os.path.dirname(__file__), "..", "Sounds")
-rng = np.random.default_rng(7)
+rng = np.random.default_rng(11)
 
 
-def band(x, lo, hi):
-    """Band-pass by zeroing FFT bins (no scipy needed)."""
+# ---------------------------------------------------------------- helpers
+
+def secs(n):
+    return np.arange(int(n * SR)) / SR
+
+
+def band(x, lo, hi, soft=0.15):
+    """Band-pass through the FFT with soft edges (no scipy needed)."""
     spec = np.fft.rfft(x)
     f = np.fft.rfftfreq(len(x), 1 / SR)
-    spec[(f < lo) | (f > hi)] = 0
-    return np.fft.irfft(spec, len(x))
+    lo_w = 1 / (1 + np.exp(-(f - lo) / (lo * soft + 1)))
+    hi_w = 1 / (1 + np.exp((f - hi) / (hi * soft + 1)))
+    return np.fft.irfft(spec * lo_w * hi_w, len(x))
 
 
-def clack(strength=1.0, pitch=1.0):
-    """One clay chip striking another: a few short inharmonic modes plus a click."""
-    n = int(0.06 * SR)
-    t = np.arange(n) / SR
-    out = np.zeros(n)
-    for f, d, a in ((2650, 0.010, 1.0), (4300, 0.007, 0.7), (6100, 0.005, 0.5), (8400, 0.004, 0.3)):
-        f = f * pitch * rng.uniform(0.96, 1.04)
+def norm(x):
+    return x / (np.abs(x).max() + 1e-9)
+
+
+class Mix:
+    """A stereo buffer that events are placed into at a time and pan."""
+
+    def __init__(self, dur):
+        self.buf = np.zeros((int(dur * SR), 2))
+
+    def put(self, sig, at, gain=1.0, pan=0.0):
+        i = int(at * SR)
+        j = min(len(self.buf), i + len(sig))
+        if j <= i:
+            return
+        left, right = np.cos((pan + 1) * np.pi / 4), np.sin((pan + 1) * np.pi / 4)
+        self.buf[i:j, 0] += sig[: j - i] * gain * left * 1.41
+        self.buf[i:j, 1] += sig[: j - i] * gain * right * 1.41
+
+
+def room(stereo, wet=0.14, decay=0.11, length=0.45):
+    """Short, warm room reverb: convolution with decaying filtered noise."""
+    t = secs(length)
+    out = stereo.copy()
+    pad = len(stereo) + len(t)
+    for ch in range(2):
+        ir = band(rng.standard_normal(len(t)), 200, 5000) * np.exp(-t / decay)
+        ir[: int(0.008 * SR)] *= np.linspace(0, 1, int(0.008 * SR))   # pre-delay ramp
+        ir = ir / np.sqrt((ir ** 2).sum())
+        wetsig = np.fft.irfft(np.fft.rfft(stereo[:, ch], pad) * np.fft.rfft(ir, pad), pad)[: len(stereo)]
+        out[:, ch] += wet * wetsig
+    return out
+
+
+# ---------------------------------------------------------------- sources
+
+def clack(pitch=1.0, bright=1.0):
+    """Two clay chips striking: short inharmonic modes plus a contact click."""
+    t = secs(0.07)
+    out = np.zeros(len(t))
+    modes = ((1150, 0.006, 0.35), (2650, 0.011, 1.0), (4300, 0.008, 0.75),
+             (6100, 0.005, 0.5 * bright), (8600, 0.0035, 0.3 * bright))
+    for f, d, a in modes:
+        f *= pitch * rng.uniform(0.97, 1.03)
         out += a * np.sin(2 * np.pi * f * t + rng.uniform(0, 6.28)) * np.exp(-t / d)
-    click = band(rng.standard_normal(n), 1500, 12000) * np.exp(-t / 0.0015)
-    out += 0.8 * click / (np.abs(click).max() + 1e-9)
-    return strength * out
+    click = band(rng.standard_normal(len(t)), 1800, 12000) * np.exp(-t / 0.0012)
+    return norm(out + 0.7 * norm(click))
 
 
-def put(buf, sig, at):
-    i = int(at * SR)
-    j = min(len(buf), i + len(sig))
-    buf[i:j] += sig[: j - i]
+def felt_thud(weight=1.0):
+    """Something landing on the padded felt."""
+    t = secs(0.09)
+    body = band(rng.standard_normal(len(t)), 70, 450) * np.exp(-t / (0.018 * weight))
+    tone = np.sin(2 * np.pi * 120 * t) * np.exp(-t / 0.02)
+    return norm(norm(body) + 0.5 * tone)
 
+
+def rustle(dur, lo=1800, hi=8000):
+    t = secs(dur)
+    env = np.sin(np.pi * np.clip(t / dur, 0, 1)) ** 1.3
+    return norm(band(rng.standard_normal(len(t)), lo, hi)) * env
+
+
+def swish(dur=0.16, lo=(900, 3500), hi=(3500, 9000)):
+    """Card sliding over felt: the band rises as it speeds up, then fades."""
+    t = secs(dur)
+    noise = rng.standard_normal(len(t))
+    a, b = norm(band(noise, *lo)), norm(band(noise, *hi))
+    mix = np.clip(t / dur, 0, 1)
+    env = np.clip(t / (dur * 0.2), 0, 1) * np.exp(-np.clip(t - dur * 0.2, 0, None) / (dur * 0.3))
+    return (a * (1 - mix) + b * mix) * env
+
+
+def bell(freq, dur=1.2, bright=1.0):
+    """A soft struck bell (inharmonic partials, the high ones die first)."""
+    t = secs(dur)
+    out = np.zeros(len(t))
+    for ratio, a, d in ((1.0, 1.0, 0.9), (2.0, 0.45, 0.5), (2.76, 0.3 * bright, 0.32),
+                        (5.4, 0.12 * bright, 0.14), (8.93, 0.05 * bright, 0.07)):
+        out += a * np.sin(2 * np.pi * freq * ratio * t) * np.exp(-t / (d * dur))
+    attack = np.clip(t / 0.004, 0, 1)
+    return norm(out * attack)
+
+
+def knock():
+    """A knuckle rap on the padded wooden rail."""
+    t = secs(0.12)
+    body = (np.sin(2 * np.pi * 170 * t) + 0.5 * np.sin(2 * np.pi * 340 * t)) * np.exp(-t / 0.028)
+    wood = band(rng.standard_normal(len(t)), 500, 2600) * np.exp(-t / 0.007)
+    return norm(norm(body) + 0.6 * norm(wood))
+
+
+# ---------------------------------------------------------------- sounds
 
 def chip_throw():
-    """A small stack tossed onto the felt: a soft thud, then chips clattering."""
-    buf = np.zeros(int(0.45 * SR))
-    thud_t = np.arange(int(0.05 * SR)) / SR
-    put(buf, 0.35 * np.sin(2 * np.pi * 140 * thud_t) * np.exp(-thud_t / 0.012), 0.0)
-    times = sorted([0.0] + list(rng.uniform(0.005, 0.16, 7)))
+    m = Mix(0.6)
+    m.put(felt_thud(0.8), 0.0, 0.5)
+    times = sorted([0.0] + list(rng.uniform(0.006, 0.17, 7)))
     for i, at in enumerate(times):
-        put(buf, clack(rng.uniform(0.5, 1.0) * (1 - i * 0.07), rng.uniform(0.92, 1.1)), at)
-    # a last chip settling
-    put(buf, clack(0.35, 1.05), 0.21)
-    put(buf, clack(0.18, 1.08), 0.25)
-    return buf
-
-
-def chip_single():
-    buf = np.zeros(int(0.15 * SR))
-    put(buf, clack(1.0), 0.0)
-    put(buf, clack(0.4, 1.06), 0.035)
-    return buf
+        m.put(clack(rng.uniform(0.93, 1.08)), at, rng.uniform(0.5, 1.0) * (1 - i * 0.07), rng.uniform(-0.3, 0.3))
+    m.put(clack(1.04, 0.7), 0.215, 0.32, 0.1)
+    m.put(clack(1.07, 0.6), 0.26, 0.16, -0.1)
+    return m.buf
 
 
 def chip_sweep():
-    """Chips raked into the pot: a sliding rustle with clicks."""
-    n = int(0.6 * SR)
-    t = np.arange(n) / SR
-    env = np.sin(np.pi * np.clip(t / 0.5, 0, 1)) ** 1.5
-    buf = 0.25 * band(rng.standard_normal(n), 2000, 9000) * env
-    for at in rng.uniform(0.03, 0.5, 14):
-        put(buf, clack(rng.uniform(0.2, 0.6), rng.uniform(0.9, 1.15)), at)
-    return buf
+    m = Mix(0.9)
+    m.put(rustle(0.65), 0.02, 0.35)
+    for at in rng.uniform(0.03, 0.6, 16):
+        m.put(clack(rng.uniform(0.9, 1.12), 0.7), at, rng.uniform(0.15, 0.5), rng.uniform(-0.5, 0.5))
+    return m.buf
+
+
+def allin():
+    """A whole stack shoved in: long slide, clatter and a heavy thud."""
+    m = Mix(1.1)
+    m.put(rustle(0.55, 900, 6000), 0.0, 0.5, -0.1)
+    for at in sorted(rng.uniform(0.05, 0.55, 22)):
+        m.put(clack(rng.uniform(0.88, 1.1)), at, rng.uniform(0.3, 0.8), rng.uniform(-0.4, 0.4))
+    m.put(felt_thud(1.6), 0.5, 0.9)
+    return m.buf
 
 
 def pot_win():
-    """A big pile pushed to the winner: long clatter."""
-    buf = np.zeros(int(1.0 * SR))
-    n = int(0.8 * SR)
-    t = np.arange(n) / SR
-    env = np.sin(np.pi * np.clip(t / 0.75, 0, 1))
-    put(buf, 0.3 * band(rng.standard_normal(n), 1800, 9000) * env, 0.0)
-    for at in sorted(rng.uniform(0.0, 0.75, 30)):
-        put(buf, clack(rng.uniform(0.3, 0.9), rng.uniform(0.88, 1.15)), at)
-    return buf
+    m = Mix(1.9)
+    m.put(rustle(0.9), 0.0, 0.35)
+    for at in sorted(rng.uniform(0.0, 0.85, 34)):
+        m.put(clack(rng.uniform(0.88, 1.15)), at, rng.uniform(0.25, 0.8), rng.uniform(-0.6, 0.6))
+    # a little sparkle on top: a rising major arpeggio of soft bells
+    for k, f in enumerate((1047, 1319, 1568, 2093)):
+        m.put(bell(f, 0.9, 0.6), 0.55 + k * 0.09, 0.22, -0.4 + k * 0.27)
+    return m.buf
 
 
 def card_deal():
-    """A card sliding across felt: short swish with a rising then falling band."""
-    n = int(0.16 * SR)
-    t = np.arange(n) / SR
-    noise = rng.standard_normal(n)
-    a = band(noise, 900, 3500)
-    b = band(noise, 3500, 9000)
-    mix = np.clip(t / 0.16, 0, 1)
-    sig = a * (1 - mix) + b * mix
-    env = (t / 0.03).clip(0, 1) * np.exp(-np.clip(t - 0.03, 0, None) / 0.04)
-    sig = sig * env
-    tap = band(rng.standard_normal(int(0.02 * SR)), 300, 2500) * np.exp(-np.arange(int(0.02 * SR)) / SR / 0.004)
-    buf = np.zeros(n + int(0.05 * SR))
-    put(buf, sig / np.abs(sig).max(), 0)
-    put(buf, 0.6 * tap / np.abs(tap).max(), 0.115)
-    return buf
+    m = Mix(0.28)
+    m.put(swish(0.16), 0.0, 1.0, 0.1)
+    t = secs(0.03)
+    tap = band(rng.standard_normal(len(t)), 300, 2800) * np.exp(-t / 0.004)
+    m.put(norm(tap), 0.12, 0.55)
+    return m.buf
 
 
 def card_flip():
-    """A card turned face up: a papery snap."""
-    n = int(0.09 * SR)
-    t = np.arange(n) / SR
-    snap = band(rng.standard_normal(n), 1200, 10000) * np.exp(-t / 0.006)
-    flap = band(rng.standard_normal(n), 500, 3000) * np.exp(-np.clip(t - 0.02, 0, None) / 0.015) * (t > 0.02)
-    sig = snap / np.abs(snap).max() + 0.5 * flap / (np.abs(flap).max() + 1e-9)
-    return sig
+    m = Mix(0.16)
+    t = secs(0.1)
+    snap = norm(band(rng.standard_normal(len(t)), 1300, 10000) * np.exp(-t / 0.005))
+    flap = norm(band(rng.standard_normal(len(t)), 450, 3000) * np.exp(-t / 0.014))
+    m.put(snap, 0.0, 0.9)
+    m.put(flap, 0.022, 0.5)
+    return m.buf
+
+
+def fold():
+    """Cards tossed face down towards the muck."""
+    m = Mix(0.42)
+    m.put(swish(0.22, (700, 2800), (2800, 7000)), 0.0, 0.9)
+    t = secs(0.05)
+    slap = norm(band(rng.standard_normal(len(t)), 250, 2200) * np.exp(-t / 0.008))
+    m.put(slap, 0.19, 0.5)
+    m.put(slap, 0.215, 0.3, 0.2)
+    return m.buf
+
+
+def check():
+    m = Mix(0.4)
+    m.put(knock(), 0.0, 1.0, -0.05)
+    m.put(knock(), 0.13, 0.85, 0.05)
+    return m.buf
 
 
 def shuffle():
-    """A riffle: dozens of card edges ticking together, speeding up."""
-    dur = 0.9
-    buf = np.zeros(int(dur * SR))
+    """A riffle: card edges ticking together, speeding up, then the bridge."""
+    m = Mix(1.15)
     k = np.linspace(0, 1, 52)
-    times = 0.05 + 0.7 * (1 - (1 - k) ** 1.4)
-    for at in times:
-        m = int(0.012 * SR)
-        tt = np.arange(m) / SR
-        tick = band(rng.standard_normal(m), 1500, 8000) * np.exp(-tt / 0.002)
-        put(buf, rng.uniform(0.3, 0.6) * tick / np.abs(tick).max(), at + rng.uniform(-0.003, 0.003))
-    n = int(0.12 * SR)
-    tt = np.arange(n) / SR
-    put(buf, 0.5 * band(rng.standard_normal(n), 300, 3000) * np.exp(-tt / 0.03), 0.78)
-    return buf
+    times = 0.05 + 0.72 * (1 - (1 - k) ** 1.4)
+    t = secs(0.012)
+    for i, at in enumerate(times):
+        tick = norm(band(rng.standard_normal(len(t)), 1500, 8000) * np.exp(-t / 0.002))
+        pan = -0.35 + 0.7 * (i % 2)          # the two halves of the deck
+        m.put(tick, at + rng.uniform(-0.003, 0.003), rng.uniform(0.3, 0.6), pan)
+    m.put(rustle(0.25, 600, 5000), 0.78, 0.45)
+    m.put(felt_thud(0.6), 1.0, 0.4)
+    return m.buf
 
 
-def write(name, sig, gain_db=-3.0):
-    sig = sig / (np.abs(sig).max() + 1e-9) * 10 ** (gain_db / 20)
-    fade = int(0.005 * SR)
-    sig[-fade:] *= np.linspace(1, 0, fade)
+def your_turn():
+    m = Mix(1.4)
+    m.put(bell(784, 1.1), 0.0, 0.55, -0.15)
+    m.put(bell(1175, 1.2), 0.13, 0.6, 0.15)
+    return m.buf
+
+
+def notify():
+    m = Mix(1.2)
+    m.put(bell(988, 1.0, 0.8), 0.0, 0.5)
+    m.put(bell(1319, 1.1, 0.8), 0.11, 0.45)
+    return m.buf
+
+
+def tick():
+    m = Mix(0.12)
+    t = secs(0.05)
+    sig = np.sin(2 * np.pi * 1800 * t) * np.exp(-t / 0.006) + 0.4 * norm(band(rng.standard_normal(len(t)), 2000, 7000)) * np.exp(-t / 0.002)
+    m.put(norm(sig), 0.0, 0.7)
+    return m.buf
+
+
+# ---------------------------------------------------------------- output
+
+def write(name, stereo, peak_db=-3.0, wet=0.14):
+    sig = room(stereo, wet)
+    sig = sig / (np.abs(sig).max() + 1e-9) * 10 ** (peak_db / 20)
+    fade = int(0.01 * SR)
+    sig[-fade:] *= np.linspace(1, 0, fade)[:, None]
     pcm = (sig * 32767).astype("<i2")
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
         tmp = f.name
     with wave.open(tmp, "wb") as w:
-        w.setnchannels(1)
+        w.setnchannels(2)
         w.setsampwidth(2)
         w.setframerate(SR)
         w.writeframes(pcm.tobytes())
     os.makedirs(OUT, exist_ok=True)
     dst = os.path.join(OUT, name + ".ogg")
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", tmp, "-c:a", "libvorbis", "-q:a", "5", dst], check=True)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", tmp, "-c:a", "libvorbis", "-q:a", "6", dst], check=True)
     os.remove(tmp)
     print("wrote", dst)
 
 
 if __name__ == "__main__":
-    write("chip_throw", chip_throw())
-    write("chip_single", chip_single(), -5)
-    write("chip_sweep", chip_sweep(), -4)
-    write("pot_win", pot_win())
-    write("card_deal", card_deal(), -6)
-    write("card_flip", card_flip(), -6)
-    write("shuffle", shuffle(), -4)
+    # Peak levels are set by ear-relative loudness: busy sounds lower, single
+    # events higher, so nothing jumps out of the mix.
+    write("chip_throw", chip_throw(), -4)
+    write("chip_sweep", chip_sweep(), -6)
+    write("allin", allin(), -4)
+    write("pot_win", pot_win(), -4)
+    write("card_deal", card_deal(), -8)
+    write("card_flip", card_flip(), -8)
+    write("fold", fold(), -8)
+    write("check", check(), -6)
+    write("shuffle", shuffle(), -6)
+    write("your_turn", your_turn(), -11, wet=0.2)
+    write("notify", notify(), -12, wet=0.2)
+    write("tick", tick(), -14, wet=0.05)

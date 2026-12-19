@@ -7,7 +7,10 @@
 --
 -- Messages (fields joined with "^"):
 --   Q                      anyone -> group     who is hosting?
---   T^sb^bb^stack^max^n    host   -> group     a table is open
+--   T^sb^bb^stack^max^n^scope  host -> group/guild  a table is open
+--
+-- A table is either a group table (party or raid channel) or a guild table
+-- (guild channel). Whispers carry everything private either way.
 --   J / L / B              player -> host      join / leave / rebuy
 --   K^hand^seed            player -> host      my random seed for this hand
 --   A^hand^kind^amount     player -> host      fold / check / call / raise
@@ -72,11 +75,12 @@ function Session:ResetTable()
     self.hand = nil          -- my view of the current hand
     self.lastHand = nil      -- the finished hand, kept for display
     self.paused = false
+    self.scope = "group"     -- "group" or "guild"
     self.me = self.env.net.Me()   -- the host may tell us how it spells our name
 end
 
-function Session:Changed(what)
-    if self.env.onChange then self.env.onChange(self, what) end
+function Session:Changed(what, data)
+    if self.env.onChange then self.env.onChange(self, what, data) end
 end
 
 function Session:Log(text)
@@ -91,7 +95,7 @@ end
 ---------------------------------------------------------------------------
 
 function Session:HostBroadcast(msg)
-    self.env.net.Broadcast(msg)
+    self.env.net.Broadcast(msg, self.scope)
     self:OnPlayerMessage(msg, self.me)       -- loopback for the host's own seat
 end
 
@@ -146,6 +150,7 @@ function Session:OpenTable(opts)
     self.isHost, self.host = true, self.me
     self.turnTime = opts.turnTime or 45
     self.theme = opts.theme or "tavern"
+    self.scope = opts.scope == "guild" and "guild" or "group"
     self:AdvertiseTable()
     self:BroadcastState(self.me .. " opened a table.")
     return true
@@ -153,13 +158,13 @@ end
 
 function Session:AdvertiseTable(target)
     local e = self.engine
-    local msg = join("T", e.sb, e.bb, e.stack, e.maxSeats, #e.seats)
-    if target then self.env.net.Whisper(target, msg) else self.env.net.Broadcast(msg) end
+    local msg = join("T", e.sb, e.bb, e.stack, e.maxSeats, #e.seats, self.scope)
+    if target then self.env.net.Whisper(target, msg) else self.env.net.Broadcast(msg, self.scope) end
 end
 
 function Session:CloseTable()
     if not self.isHost then return end
-    self.env.net.Broadcast("X")
+    self.env.net.Broadcast("X", self.scope)
     self:ResetTable()
     self:Log("You closed the table.")
     self:Changed("table")
@@ -183,7 +188,7 @@ function Session:EncodeState(event)
     return join("U", st.handNo, st.sb, st.bb, self.engine.stack, st.button, st.street,
         st.board, st.pot, st.currentBet, st.minRaise, st.toAct, timeLeft,
         table.concat(seats, ";"), table.concat(players, ";"), event,
-        self.engine.maxSeats, self.paused and "p" or "", self.theme or "")
+        self.engine.maxSeats, self.paused and "p" or "", self.theme or "", self.scope)
 end
 
 function Session:BroadcastState(event)
@@ -386,15 +391,23 @@ function Session:RemovePlayer(name, event)
     self:AfterChange(event)
 end
 
--- Host: drop seated players who are no longer in the group.
+function Session:Reachable(name)
+    local net = self.env.net
+    if net.Reachable then return net.Reachable(name, self.scope) end
+    if net.InGroupWith then return net.InGroupWith(name) end
+    return true
+end
+
+-- Host: drop seated players who left the group (or, at a guild table,
+-- went offline).
 function Session:CheckRoster()
-    if not self.isHost or not self.env.net.InGroupWith then return end
+    if not self.isHost then return end
     local gone = {}
     for _, s in ipairs(self.engine.seats) do
-        if not self.env.net.InGroupWith(s.name) then gone[#gone + 1] = s.name end
+        if not self:Reachable(s.name) then gone[#gone + 1] = s.name end
     end
     for _, name in ipairs(gone) do
-        self:RemovePlayer(name, name .. " left the group.")
+        self:RemovePlayer(name, name .. (self.scope == "guild" and " went offline." or " left the group."))
     end
 end
 
@@ -407,12 +420,16 @@ function Session:FindTables()
     for host, t in pairs(self.tables) do
         if now - t.seen > Session.TABLE_TTL then self.tables[host] = nil end
     end
-    self.env.net.Broadcast("Q")
+    self.lastQuery = now
+    self.env.net.Broadcast("Q", "group")
+    self.env.net.Broadcast("Q", "guild")
 end
 
 function Session:Join(host)
     if self.host then return false, "You are already at a table." end
     self.pendingHost = host
+    local t = self.tables[host]
+    self.scope = t and t.scope or self.scope or "group"
     self:SendToHost("J")
     return true
 end
@@ -442,6 +459,7 @@ local function decodeState(f)
         toAct = f[12] ~= "" and f[12] or nil, timeLeft = tonumber(f[13]),
         seats = {}, players = {}, event = f[16], maxSeats = tonumber(f[17]) or 6, paused = f[18] == "p",
         theme = f[19] ~= "" and f[19] or nil,
+        scope = f[20] == "guild" and "guild" or "group",
     }
     for entry in (f[14] or ""):gmatch("[^;]+") do
         local p = split(entry, ":")
@@ -464,10 +482,17 @@ function Session:OnPlayerMessage(body, sender)
     local kind = f[1]
 
     if kind == "T" then
+        local now = self.env.now()
+        local isNew = not self.tables[sender]
         self.tables[sender] = {
             host = sender, sb = tonumber(f[2]), bb = tonumber(f[3]), stack = tonumber(f[4]),
-            maxSeats = tonumber(f[5]), count = tonumber(f[6]) or 0, seen = self.env.now(),
+            maxSeats = tonumber(f[5]), count = tonumber(f[6]) or 0, seen = now,
+            scope = f[7] == "guild" and "guild" or "group",
         }
+        -- A table that showed up without us asking: someone just opened one.
+        if isNew and not self.host and now - (self.lastQuery or -100) > 5 then
+            self:Changed("newtable", self.tables[sender])
+        end
         self:Changed("tables")
         return
     end
@@ -505,6 +530,7 @@ function Session:OnPlayerMessage(body, sender)
             self:Log("You joined " .. sender .. "'s table.")
         end
         v.receivedAt = self.env.now()
+        if not self.isHost then self.scope = v.scope end
         self.view = v
         if v.event and v.event ~= "" then self:Log(v.event) end
         if self.hand and self.hand.no == v.handNo and v.street and v.street >= 0 then

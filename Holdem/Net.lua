@@ -64,6 +64,46 @@ function Net.GroupChannel()
     if GetNumGroupMembers and GetNumGroupMembers() > 0 then return "PARTY" end
 end
 
+function Net.InGuild()
+    return IsInGuild and IsInGuild() and true or false
+end
+
+-- Guild roster cache: canonical name -> { online = bool, class = "WARRIOR" }.
+local guildRoster, guildStamp = {}, 0
+function Net.RefreshGuild()
+    if not Net.InGuild() or not GetNumGuildMembers then guildRoster = {} return end
+    local roster = {}
+    for i = 1, GetNumGuildMembers() do
+        local name, _, _, _, _, _, _, _, online, _, class = GetGuildRosterInfo(i)
+        if name then
+            roster[Net.Canon(Net.ShortName(name))] = { online = online and true or false, class = class, full = name }
+        end
+    end
+    guildRoster, guildStamp = roster, GetTime()
+end
+
+-- Returns the roster entry for a guild member (or nil when unknown).
+function Net.GuildMember(name)
+    if not name then return nil end
+    local key = Net.Canon(Net.ShortName(name))
+    if guildRoster[key] then return guildRoster[key] end
+    for k, entry in pairs(guildRoster) do
+        if Net.SameName(k, key) then return entry end
+    end
+end
+
+-- Can we still reach this player at a table of the given scope?
+-- For guild tables an unknown name counts as reachable: the roster can lag.
+function Net.Reachable(name, scope)
+    if scope == "guild" then
+        if Net.IsMe(name) then return true end
+        if not Net.InGuild() then return false end
+        local m = Net.GuildMember(name)
+        return m == nil or m.online
+    end
+    return Net.InGroupWith(name)
+end
+
 function Net.InGroupWith(name)
     if not name then return false end
     if Net.IsMe(name) then return true end
@@ -142,9 +182,15 @@ local function sendSplit(msg, channel, target)
     end
 end
 
--- Sends to the whole party or raid. Returns false when not in a group.
-function Net.Broadcast(msg)
-    local channel = Net.GroupChannel()
+-- Sends to the whole party or raid, or with scope "guild" to the guild.
+-- Returns false when there is nobody to send to.
+function Net.Broadcast(msg, scope)
+    local channel
+    if scope == "guild" then
+        channel = Net.InGuild() and "GUILD" or nil
+    else
+        channel = Net.GroupChannel()
+    end
     if not channel then return false end
     sendSplit(msg, channel)
     return true

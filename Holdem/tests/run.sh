@@ -9,4 +9,5 @@ lua5.1 tests/engine.lua
 lua5.1 tests/sim.lua 1 | head -1
 lua5.1 tests/sim.lua 2 afk | head -1
 lua5.1 tests/sim.lua 3 cheat | head -1
+lua5.1 tests/sim.lua 4 guild | grep "hands:"
 lua5.1 tests/addon_load.lua > /tmp/holdem_load.txt && grep "ADDON LOAD TEST OK" /tmp/holdem_load.txt

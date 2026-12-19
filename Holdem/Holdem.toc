@@ -1,8 +1,9 @@
 ## Interface: 16001
 ## Title: Hold'em
-## Notes: Texas Hold'em with friends in your party or raid. Pretend chips only, no gold changes hands.
+## Notes: Texas Hold'em with friends in your party, raid or guild. Pretend chips only, no gold changes hands.
+## IconTexture: Interface\AddOns\Holdem\Media\minimap
 ## Author: Tsuda
-## Version: 1.5.0
+## Version: 1.6.0
 ## SavedVariables: HoldemDB
 
 Sha256.lua
