@@ -7,7 +7,8 @@
 --
 -- Messages (fields joined with "^"):
 --   Q                      anyone -> group     who is hosting?
---   T^sb^bb^stack^max^n^scope  host -> group/guild  a table is open
+--   T^sb^bb^stack^max^n^scope^rebuys  host -> group/guild  a table is open
+--     (rebuys: -1 unlimited, 0 off, N per player)
 --
 -- A table is either a group table (party or raid channel) or a guild table
 -- (guild channel). Whispers carry everything private either way.
@@ -75,6 +76,7 @@ function Session:ResetTable()
     self.hand = nil          -- my view of the current hand
     self.lastHand = nil      -- the finished hand, kept for display
     self.paused = false
+    self.nextHandPending = nil
     self.scope = "group"     -- "group" or "guild"
     self.me = self.env.net.Me()   -- the host may tell us how it spells our name
 end
@@ -158,7 +160,7 @@ end
 
 function Session:AdvertiseTable(target)
     local e = self.engine
-    local msg = join("T", e.sb, e.bb, e.stack, e.maxSeats, #e.seats, self.scope)
+    local msg = join("T", e.sb, e.bb, e.stack, e.maxSeats, #e.seats, self.scope, e.rebuys)
     if target then self.env.net.Whisper(target, msg) else self.env.net.Broadcast(msg, self.scope) end
 end
 
@@ -174,7 +176,7 @@ function Session:EncodeState(event)
     local st = self.engine:PublicState()
     local seats = {}
     for _, s in ipairs(self.engine.seats) do
-        seats[#seats + 1] = s.name .. ":" .. s.chips .. (s.rebuy and ":r" or "")
+        seats[#seats + 1] = s.name .. ":" .. s.chips .. ":" .. (s.rebuys or 0)
     end
     local players = {}
     for _, p in ipairs(st.players or {}) do
@@ -188,7 +190,7 @@ function Session:EncodeState(event)
     return join("U", st.handNo, st.sb, st.bb, self.engine.stack, st.button, st.street,
         st.board, st.pot, st.currentBet, st.minRaise, st.toAct, timeLeft,
         table.concat(seats, ";"), table.concat(players, ";"), event,
-        self.engine.maxSeats, self.paused and "p" or "", self.theme or "", self.scope)
+        self.engine.maxSeats, self.paused and "p" or "", self.theme or "", self.scope, self.engine.rebuys)
 end
 
 function Session:BroadcastState(event)
@@ -276,7 +278,9 @@ function Session:AfterChange(event)
         self:HostBroadcast(join("R", h.no, h.secret, table.concat(winners, ";"),
             table.concat(h.results.shown, ",")))
         local no = h.no
+        self.nextHandPending = true
         self.env.after(Session.NEXT_HAND, function()
+            self.nextHandPending = nil
             if not self.isHost or self.paused then return end
             local cur = self.engine.hand
             if cur and cur.no ~= no then return end
@@ -339,10 +343,14 @@ function Session:OnHostMessage(body, sender)
     elseif kind == "L" then
         self:RemovePlayer(sender, sender .. " left the table.")
     elseif kind == "B" then
-        if e:Rebuy(sender) then
-            self:BroadcastState(sender .. " rebought for " .. e.stack .. " (next hand).")
-            local h = e.hand
-            if (not h or h.street == Engine.DONE) and not self.paused and e:CanStart() then
+        local ok, err = e:Rebuy(sender)
+        if not ok then
+            self:HostSendTo(sender, join("M", err))
+        else
+            self:BroadcastState(sender .. " rebought for " .. e.stack .. ".")
+            -- If the game was stalled for lack of players, deal again soon;
+            -- otherwise the usual between-hands timer deals the next hand.
+            if not self.nextHandPending and not self.paused and e:CanStart() then
                 self.env.after(2, function()
                     local cur = e.hand
                     if self.isHost and (not cur or cur.street == Engine.DONE) and e:CanStart() then self:StartHand() end
@@ -468,10 +476,11 @@ local function decodeState(f)
         seats = {}, players = {}, event = f[16], maxSeats = tonumber(f[17]) or 6, paused = f[18] == "p",
         theme = f[19] ~= "" and f[19] or nil,
         scope = f[20] == "guild" and "guild" or "group",
+        rebuys = tonumber(f[21]) or -1,
     }
     for entry in (f[14] or ""):gmatch("[^;]+") do
         local p = split(entry, ":")
-        v.seats[#v.seats + 1] = { name = p[1], chips = tonumber(p[2]) or 0, rebuy = p[3] == "r" }
+        v.seats[#v.seats + 1] = { name = p[1], chips = tonumber(p[2]) or 0, rebuys = tonumber(p[3]) or 0 }
     end
     for entry in (f[15] or ""):gmatch("[^;]+") do
         local p = split(entry, ":")
@@ -496,6 +505,7 @@ function Session:OnPlayerMessage(body, sender)
             host = sender, sb = tonumber(f[2]), bb = tonumber(f[3]), stack = tonumber(f[4]),
             maxSeats = tonumber(f[5]), count = tonumber(f[6]) or 0, seen = now,
             scope = f[7] == "guild" and "guild" or "group",
+            rebuys = tonumber(f[8]) or -1,
         }
         -- A table that showed up without us asking: someone just opened one.
         if isNew and not self.host and now - (self.lastQuery or -100) > 5 then

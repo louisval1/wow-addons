@@ -5,7 +5,7 @@ local ADDON_NAME, ns = ...
 local Net, Session, UI = ns.Net, ns.Session, ns.UI
 
 local DEFAULTS = {
-    stack = 1000, sb = 10, bb = 20, maxSeats = 6, turnTime = 45,
+    stack = 1000, sb = 10, bb = 20, maxSeats = 6, turnTime = 45, rebuys = -1,
     scope = "group", scale = 1, sound = true, notify = true,
 }
 

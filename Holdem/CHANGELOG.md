@@ -2,7 +2,10 @@
 
 ## Unreleased (dev builds since 1.6.3)
 
-- Nothing yet.
+- Rebuys only work between hands. While a hand is running, the button reads "Rebuy after this hand".
+- New host setting "Rebuys per player" when opening a table: Unlimited, Off, 1, 2, 3 or 5. The button shows how many rebuys you have left, and the table list shows each table's rule.
+- New auto actions you can pick before your turn: Check / Fold (checks when free, folds to a bet, for the whole hand), Check (once, cancelled if someone bets) and Call any (once).
+- Each table style now has its own matching room around the table: orc war tent, royal marble hall, Moonglade grove, dwarven forge hall and jungle hut. The tavern keeps its room.
 
 ## 1.6.3 (production, 2026-12-20)
 

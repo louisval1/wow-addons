@@ -115,4 +115,25 @@ for game=1,300 do
   end
 end
 print("fuzz hands:", hands)
+
+-- Rebuy rules: between hands only, and capped by the table's limit.
+do
+  local e = E.New{sb=5,bb=10,stack=100,rebuys=1}
+  e:AddPlayer("A"); e:AddPlayer("B"); e:AddPlayer("C")
+  e.seats[1].chips = 0
+  start(e, "rb1")
+  local ok, err = e:Rebuy("A")
+  assert(not ok and err:find("hand is over"), "rebuy mid-hand must fail")
+  e.hand.street = E.DONE
+  assert(e:Rebuy("A"), "rebuy between hands")
+  assert(e.seats[1].chips == 100 and e.seats[1].rebuys == 1)
+  e.seats[1].chips = 0
+  ok, err = e:Rebuy("A")
+  assert(not ok and err:find("no rebuys left"), "limit")
+  local off = E.New{stack=100, rebuys=0}
+  off:AddPlayer("A"); off.seats[1].chips = 0
+  ok, err = off:Rebuy("A")
+  assert(not ok and err:find("off"), "rebuys off")
+  print("rebuy rules ok")
+end
 print("engine ok")

@@ -1,4 +1,4 @@
-Hold'em 1.6.3 for World of Warcraft: Forever
+Hold'em 1.6.4-dev1 for World of Warcraft: Forever
 ============================================
 
 No-Limit Texas Hold'em with friends in your party, raid or guild.
@@ -26,7 +26,7 @@ Play
    Check/Call, or type an amount and press Raise to (Min, 1/2 pot, Pot and
    All-in fill the box for you). If the turn timer runs out you check if
    you can, otherwise you fold.
-6. Out of chips? Click Rebuy for a fresh stack next hand.
+6. Out of chips? Click Rebuy between hands for a fresh stack (if the host allows rebuys).
 
 Commands: /holdem (or /poker) opens the window, /holdem leave leaves your
 table (or closes it if you're the host), /holdem find looks for tables,

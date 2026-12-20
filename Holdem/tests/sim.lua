@@ -92,7 +92,7 @@ for step = 1, 20000 do
     end
     if s.view then
       for _, seat in ipairs(s.view.seats) do
-        if seat.name == s.me and seat.chips == 0 and not seat.rebuy and math.random() < 0.05 then s:Rebuy(); pump() end
+        if seat.name == s.me and seat.chips == 0 and math.random() < 0.05 then s:Rebuy(); pump() end
       end
     end
   end

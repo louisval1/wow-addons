@@ -19,7 +19,9 @@ function Engine.New(opts)
     e.bb = opts.bb or 20
     e.stack = opts.stack or 1000
     e.maxSeats = opts.maxSeats or 6
-    e.seats = {}        -- { name=, chips=, rebuy=bool }
+    -- Rebuys each player may take: -1 unlimited, 0 off, N a set number.
+    e.rebuys = tonumber(opts.rebuys) or -1
+    e.seats = {}        -- { name=, chips=, rebuys=used }
     e.button = 0        -- index into seats
     e.handNo = 0
     e.hand = nil
@@ -39,7 +41,7 @@ end
 function Engine:AddPlayer(name)
     if self:FindSeat(name) then return true end
     if #self.seats >= self.maxSeats then return false, "The table is full." end
-    table.insert(self.seats, { name = name, chips = self.stack })
+    table.insert(self.seats, { name = name, chips = self.stack, rebuys = 0 })
     return true
 end
 
@@ -63,11 +65,26 @@ function Engine:RemovePlayer(name)
     if self.button >= i then self.button = self.button - 1 end
 end
 
--- Busted players can ask for a fresh stack; it applies before the next hand.
+-- Rebuys left for a seat: nil means unlimited.
+function Engine:RebuysLeft(s)
+    if self.rebuys < 0 then return nil end
+    return math.max(0, self.rebuys - (s.rebuys or 0))
+end
+
+-- A busted player can take a fresh stack, but only between hands.
 function Engine:Rebuy(name)
     local _, s = self:FindSeat(name)
-    if s and s.chips == 0 then s.rebuy = true return true end
-    return false
+    if not s then return false, "You're not at this table." end
+    if s.chips > 0 then return false, "You still have chips." end
+    if self.hand and self.hand.street < Engine.DONE then
+        return false, "You can rebuy once this hand is over."
+    end
+    if self.rebuys == 0 then return false, "Rebuys are off at this table." end
+    local left = self:RebuysLeft(s)
+    if left and left <= 0 then return false, "You have no rebuys left." end
+    s.chips = self.stack
+    s.rebuys = (s.rebuys or 0) + 1
+    return true
 end
 
 function Engine:InHand(name)
@@ -85,7 +102,7 @@ function Engine:CanStart()
     if self.hand and self.hand.street < Engine.DONE then return false, "A hand is in progress." end
     local n = 0
     for _, s in ipairs(self.seats) do
-        if s.chips > 0 or s.rebuy then n = n + 1 end
+        if s.chips > 0 then n = n + 1 end
     end
     if n < 2 then return false, "Need at least 2 players with chips." end
     return true
@@ -95,9 +112,6 @@ end
 function Engine:BeginHand(secret)
     local ok, err = self:CanStart()
     if not ok then return nil, err end
-    for _, s in ipairs(self.seats) do
-        if s.rebuy then s.chips, s.rebuy = self.stack, nil end
-    end
     -- Move the button to the next seat that has chips.
     local n = #self.seats
     for step = 1, n do

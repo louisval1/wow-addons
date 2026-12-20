@@ -473,6 +473,9 @@ function UI.ApplyTheme(id, shared)
     if UI.tableTex then
         UI.tableTex:SetTexture(art and (MEDIA .. "themes\\" .. art .. "\\table.tga") or (MEDIA .. "table.tga"))
     end
+    if UI.wood then
+        UI.wood:SetTexture(art and (MEDIA .. "themes\\" .. art .. "\\room.tga") or (MEDIA .. "stone.tga"))
+    end
     if art then
         UI.consoleArt:SetTexture(MEDIA .. "themes\\" .. art .. "\\console.tga")
         UI.consoleArt:Show()
@@ -544,6 +547,7 @@ local function PlaqueButton(parent, text, w, h, size, icon, onClick)
         b.icon:SetPoint("LEFT", inset, 0)
         b.label:SetPoint("CENTER", h * 0.31, 0)
     else
+        b.icon = false
         b.label:SetPoint("CENTER")
     end
     b.label:SetText(text)
@@ -852,6 +856,18 @@ function UI.UpdateMinimapButton()
     if UI.minimapBtn then UI.minimapBtn:SetShown(not UI.db.minimapHidden) end
 end
 
+UI.REBUY_CHOICES = { -1, 0, 1, 2, 3, 5 }
+function UI.RebuyLabel(n)
+    n = tonumber(n) or -1
+    if n < 0 then return "Unlimited" elseif n == 0 then return "Off" end
+    return tostring(n)
+end
+local function RebuyInfo(n)
+    n = tonumber(n) or -1
+    if n < 0 then return "Unlimited rebuys" elseif n == 0 then return "No rebuys" end
+    return n == 1 and "1 rebuy" or (n .. " rebuys")
+end
+
 function UI.CreateLobby(f)
     local l = CreateFrame("Frame", nil, f)
     UI.lobby = l
@@ -890,20 +906,38 @@ function UI.CreateLobby(f)
         { key = "bb", label = "Big blind", icon = "big" },
         { key = "maxSeats", label = "Seats (2-6)", icon = "chair" },
         { key = "turnTime", label = "Turn timer (sec)", icon = "timer" },
+        { key = "rebuys", label = "Rebuys per player", icon = "rebuy" },
     }
     UI.hostFields = {}
     for i, fd in ipairs(fields) do
-        local y = 150 + (i - 1) * 50
-        local ic = LobbyIcon(l, fd.icon, 46)
+        local y = 146 + (i - 1) * 44
+        local ic = LobbyIcon(l, fd.icon, 40)
         At(ic, 64, y)
         local lab = LobbyText(l, 15, 1, 0.93, 0.8)
         lab:SetText(fd.label)
         At(lab, 94, y, "LEFT")
-        local e = GoldBox(l, 88, 36)
-        At(e, 282, y)
-        e:SetText(tostring(db[fd.key]))
-        UI.hostFields[fd.key] = e
-        if i < #fields then Divider(l, 48, 324, y + 25) end
+        if fd.key == "rebuys" then
+            -- Cycles Unlimited, Off, 1, 2, 3, 5. Right-click goes back.
+            local b
+            b = PlaqueButton(l, "", 104, 34, 13, nil, function(_, button)
+                local i0 = 1
+                for k, v in ipairs(UI.REBUY_CHOICES) do if v == db.rebuys then i0 = k end end
+                local n = #UI.REBUY_CHOICES
+                i0 = button == "RightButton" and ((i0 - 2) % n + 1) or (i0 % n + 1)
+                db.rebuys = UI.REBUY_CHOICES[i0]
+                b:SetText(UI.RebuyLabel(db.rebuys))
+            end)
+            b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            At(b, 280, y)
+            b:SetText(UI.RebuyLabel(db.rebuys))
+            UI.rebuyChoice = b
+        else
+            local e = GoldBox(l, 88, 32)
+            At(e, 282, y)
+            e:SetText(tostring(db[fd.key]))
+            UI.hostFields[fd.key] = e
+        end
+        if i < #fields then Divider(l, 48, 324, y + 22) end
     end
 
     -- Where to open it: your party or raid, or the whole guild.
@@ -913,7 +947,7 @@ function UI.CreateLobby(f)
             db.scope = scope
             UI.RefreshLobby()
         end)
-        At(b, x, 404)
+        At(b, x, 414)
         b.scope = scope
         UI.scopeBtns[#UI.scopeBtns + 1] = b
     end
@@ -928,6 +962,7 @@ function UI.CreateLobby(f)
         opts.sb = math.max(1, opts.sb)
         opts.bb = math.max(opts.sb, opts.bb)
         for k, v in pairs(opts) do db[k] = v end
+        opts.rebuys = db.rebuys or -1
         opts.scope = db.scope == "guild" and "guild" or "group"
         if opts.scope == "guild" and not ns.Net.InGuild() then
             UI.session:Log("|cffff8040You're not in a guild. Pick Party / Raid instead.|r")
@@ -942,7 +977,7 @@ function UI.CreateLobby(f)
         UI.session:OpenTable(opts)
         UI.Refresh()
     end)
-    At(open, 186, 470)
+    At(open, 186, 474)
     UI.openBtn = open
 
     -- Tables in your group
@@ -969,7 +1004,9 @@ function UI.CreateLobby(f)
         row.name = LobbyText(row, 18, 1, 0.9, 0.7, HEADING_FONT)
         row.name:SetPoint("LEFT", 88, 12)
         row.info = LobbyText(row, 13, 0.85, 0.85, 0.8)
-        row.info:SetPoint("LEFT", 88, -13)
+        row.info:SetPoint("LEFT", 88, -10)
+        row.rebuys = LobbyText(row, 11, 0.75, 0.72, 0.62)
+        row.rebuys:SetPoint("LEFT", 88, -28)
         row.join = PlaqueButton(row, "Join", 118, 46, 18, nil, function()
             if row.host then UI.session:Join(row.host) end
         end)
@@ -1015,6 +1052,7 @@ function UI.RefreshLobby()
                 row.info:SetText(string.format("Blinds %s/%s  ·  %d/%d seats  ·  %s chips",
                     Comma(t.sb), Comma(t.bb), t.count or 0, t.maxSeats or 6, Comma(t.stack)))
             end
+            row.rebuys:SetText(RebuyInfo(t.rebuys) .. " per player")
             UI.SetPortrait(row.portrait, t.host)
             local pending = s.pendingHost == t.host
             row.join:SetText(pending and "..." or "Join")
@@ -1312,6 +1350,55 @@ function UI.CreateTable(f)
     UI.rebuyBtn:SetPoint("BOTTOM", bar, "BOTTOMLEFT", 590, 20)
     UI.waitText = Text(bar, 13, "OUTLINE", 0.9, 0.9, 0.95)
     UI.waitText:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 470, 36)
+
+    -- Auto actions, picked before your turn (like online poker rooms):
+    --   Check/Fold  checks when it's free, folds to a bet; lasts the hand.
+    --   Check       checks once; cancelled if someone bets.
+    --   Call any    calls whatever the bet is, once.
+    UI.autoBtns = {}
+    local prev
+    for _, a in ipairs({ { "checkfold", "Check / Fold", 168 }, { "check", "Check", 128 }, { "callany", "Call any", 148 } }) do
+        local b = PlaqueButton(bar, a[2], a[3], 40, 15, nil, function(self)
+            UI.autoAct = UI.autoAct ~= self.mode and self.mode or nil
+            UI.autoBet = UI.session.view and UI.session.view.currentBet
+            UI.UpdateAutoButtons()
+        end)
+        b.mode = a[1]
+        if prev then b:SetPoint("LEFT", prev, "RIGHT", 10, 0)
+        else b:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 360, 22) end
+        prev = b
+        b:Hide()
+        UI.autoBtns[#UI.autoBtns + 1] = b
+    end
+end
+
+function UI.UpdateAutoButtons()
+    for _, b in ipairs(UI.autoBtns or {}) do b:SetSelected(UI.autoAct == b.mode) end
+end
+
+-- Runs the picked auto action when your turn comes. Returns true if it acted.
+function UI.RunAutoAction(o, v)
+    local mode = UI.autoAct
+    if not mode then return false end
+    local act
+    if mode == "checkfold" then
+        act = o.check and "check" or "fold"
+    elseif mode == "check" then
+        if o.check then act = "check" end
+        UI.autoAct = nil
+    elseif mode == "callany" then
+        act = o.check and "check" or "call"
+        UI.autoAct = nil
+    end
+    UI.UpdateAutoButtons()
+    if not act then return false end
+    local no = v.handNo
+    C_Timer.After(0.5, function()
+        local sess = UI.session
+        local now = sess and sess:MyOptions()
+        if now and sess.view and sess.view.handNo == no then sess:Act(act) end
+    end)
+    return true
 end
 
 function UI.UpdateRaiseLabel()
@@ -1557,6 +1644,7 @@ function UI.RefreshTable()
         UI.UpdatePills()
         UI.dealer:Hide()
         for _, w in ipairs(UI.actionWidgets) do w:Hide() end
+        for _, b in ipairs(UI.autoBtns) do b:Hide() end
         return
     end
 
@@ -1666,10 +1754,8 @@ function UI.RefreshTable()
                 seat:SetTag(tg[1], tg[2], tg[3], tg[4])
             elseif inHand and not done and not p then
                 seat:SetTag("SITTING OUT", 0.3, 0.3, 0.32)
-            elseif s.chips == 0 and not s.rebuy then
+            elseif s.chips == 0 then
                 seat:SetTag("OUT OF CHIPS", 0.3, 0.3, 0.32)
-            elseif s.rebuy then
-                seat:SetTag("REBUY NEXT HAND", 0.3, 0.3, 0.32)
             else
                 seat:SetTag(nil)
             end
@@ -1724,13 +1810,23 @@ function UI.RefreshTable()
         if UI.lastPrompt ~= key then
             UI.lastPrompt = key
             UI.raiseBox:SetText(tostring(o.minTo))
-            Sound("your_turn")
+            if not UI.RunAutoAction(o, v) then Sound("your_turn") end
         end
         UI.UpdateRaiseLabel()
         UI.waitText:SetText("")
     else
         UI.waitText:SetText(v.toAct and not done and (v.toAct .. " is thinking...") or "")
     end
+    -- Auto action boxes: only while you're still in a running hand and
+    -- it isn't your turn.
+    if UI.autoHand ~= v.handNo then UI.autoHand, UI.autoAct = v.handNo, nil end
+    local meP
+    for _, p in ipairs(v.players or {}) do if p.name == sess.me then meP = p end end
+    local showAuto = not o and inHand and not done and meP and not meP.folded and not meP.allin and true or false
+    if UI.autoAct == "check" and UI.autoBet and v.currentBet > UI.autoBet then UI.autoAct = nil end
+    for _, b in ipairs(UI.autoBtns) do b:SetShown(showAuto) end
+    if showAuto then UI.UpdateAutoButtons() end
+    if showAuto then UI.waitText:SetText("") end
 
     -- Host / player controls
     UI.leaveBtn:SetText(sess.isHost and "Close table" or "Leave")
@@ -1742,7 +1838,22 @@ function UI.RefreshTable()
     end
     local mySeat
     for _, seat in ipairs(v.seats) do if seat.name == sess.me then mySeat = seat end end
-    UI.rebuyBtn:SetShown(mySeat and mySeat.chips == 0 and not mySeat.rebuy and true or false)
+    -- Rebuy: only when you're out of chips, the table allows it, and you
+    -- have rebuys left. It works between hands only.
+    local limit = v.rebuys or -1
+    local left = mySeat and limit >= 0 and math.max(0, limit - (mySeat.rebuys or 0)) or nil
+    local myInHand = meP and inHand and not done
+    local canShow = mySeat and mySeat.chips == 0 and limit ~= 0 and (left == nil or left > 0) and not myInHand
+    UI.rebuyBtn:SetShown(canShow and true or false)
+    if canShow then
+        local between = not inHand or done
+        UI.rebuyBtn:SetActive(between and true or false)
+        if not between then
+            UI.rebuyBtn:SetText("Rebuy after this hand")
+        else
+            UI.rebuyBtn:SetText(left and string.format("Rebuy (%d left)", left) or "Rebuy")
+        end
+    end
 end
 
 -- Sizes the dark plaques behind the table text, hiding empty ones.

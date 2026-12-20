@@ -45,6 +45,7 @@ local function newObj(kind)
     elseif k == "IsShown" then f = function(self) return self._shown end
     elseif k == "SetScript" then f = function(self, n, fn) self._scripts[n] = fn end
     elseif k == "GetScript" then f = function(self, n) return self._scripts[n] end
+    elseif k == "Click" then f = function(self, b) local s = self._scripts.OnClick if s then s(self, b or "LeftButton") end end
     elseif k == "SetText" then f = function(self, v) self._text = v end
     elseif k == "GetText" then f = function(self) return self._text end
     elseif k == "GetFrameLevel" then f = function() return 1 end

@@ -56,10 +56,22 @@ ns.UI.ShowBanner = function(t, s, d) banners = banners + 1 print("   BANNER", t,
 bob:OpenTable{sb=10, bb=20, stack=1000, maxSeats=6, turnTime=30}
 pump()
 alice:Join("Bob") pump()
+-- Alice sometimes leaves it to an auto action picked before her turn.
+local autoActs, autoMode = 0, nil
+local origRun = ns.UI.RunAutoAction
+ns.UI.RunAutoAction = function(...) local r = origRun(...) if r then autoActs = autoActs + 1 end return r end
+local shownSteps = 0
 for step = 1, 1200 do
   advance(0.1); pump()
   local o = alice:MyOptions()
-  if o and math.random() < 0.05 then
+  local vb = ns.UI.autoBtns and ns.UI.autoBtns[1]
+  if vb and vb:IsShown() then shownSteps = shownSteps + 1 end
+  if not o and vb and vb:IsShown() and not ns.UI.autoAct and math.random() < 0.1 then
+    local modes = { "checkfold", "check", "callany" }
+    ns.UI.autoBtns[math.random(3)]:Click()
+  end
+  autoMode = ns.UI.autoAct
+  if o and not autoMode and math.random() < 0.05 then
     local r = math.random()
     if r < 0.1 then alice:Act("fold") elseif r < 0.7 then alice:Act(o.check and "check" or "call")
     elseif o.canRaise then alice:Act("raise", math.min(o.maxTo, o.minTo * 2)) else alice:Act("call") end
@@ -74,6 +86,7 @@ for step = 1, 1200 do
   end
 end
 
-print("showcases", showcases, "banners", banners)
+print("showcases", showcases, "banners", banners, "auto actions", autoActs, "auto shown", shownSteps)
 assert(showcases > 0 and banners > 0)
+assert(autoActs > 0, "auto actions never fired")
 print("ANIM CHECK OK")
