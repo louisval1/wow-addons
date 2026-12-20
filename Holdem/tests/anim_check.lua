@@ -1,0 +1,79 @@
+dofile("tests/wowmock.lua")
+math.randomseed(tonumber(arg[1]) or 1)
+local ns = {}
+local inbox = {}
+C_ChatInfo.SendAddonMessage = function(p, text, ch, target)
+  if ch == "WHISPER" and target == "Bob" or ch == "PARTY" then inbox[#inbox+1] = {to="Bob", raw=text, ch=ch} end
+  return 0
+end
+for _, f in ipairs{"Sha256","Cards","Engine","Net","Session","UI","Holdem"} do
+  loadfile("./"..f..".lua")("Holdem", ns)
+end
+local function fire(ev, ...)
+  for _, f in ipairs(allFrames) do local h = f._scripts.OnEvent; if h then h(f, ev, ...) end end
+end
+fire("ADDON_LOADED", "Holdem")
+local alice = ns.session
+SlashCmdList.HOLDEM("")
+ns.UI.frame._scripts.OnShow()
+-- Bob hosts in-process
+local bobNet = {
+  Me = function() return "Bob" end, IsMe = function(n) return n == "Bob" end,
+  SameName = ns.Net.SameName,
+  Broadcast = function(msg) inbox[#inbox+1] = {to="Alice", msg=msg, ch="PARTY"} return true end,
+  Whisper = function(to, msg) inbox[#inbox+1] = {to="Alice", msg=msg, ch="WHISPER"} end,
+  InGroupWith = function() return true end,
+}
+local bob = ns.Session.New{ net = bobNet, now = GetTime, after = function(s, fn) C_Timer.After(s, fn) end,
+  random = function() return string.format("%08x", math.random(0, 0x7fffffff)) end }
+local partial = ""
+local function pump()
+  while #inbox > 0 do
+    local m = table.remove(inbox, 1)
+    if m.to == "Alice" then
+      fire("CHAT_MSG_ADDON", "HOLDEM1", "!" .. m.msg, m.ch, "Bob")
+    else
+      local flag, body = m.raw:sub(1,1), m.raw:sub(2)
+      if flag == "<" then partial = partial .. body
+      else if flag == ">" then body = partial .. body partial = "" end
+        bob:OnMessage(body, "Alice", m.ch == "WHISPER") end
+    end
+  end
+end
+-- log chip throws with the current event
+local lastEvent = ""
+local origPSF = PlaySoundFile
+PlaySoundFile = function(p, ch)
+  local n = p:match("([%w_]+)%.ogg$")
+  if n == "chip_throw" or n == "allin" or n == "chip_sweep" then print(string.format("  %6.2f THROW(%s)  after: %s", GetTime(), n, lastEvent)) end
+end
+local origLog = alice.Log
+alice.Log = function(self, t) lastEvent = t or lastEvent print(string.format("%6.2f %s", GetTime(), t or "")) return origLog(self, t) end
+local SS, SB = ns.UI.ShowShowcase, ns.UI.ShowBanner
+local showcases, banners = 0, 0
+ns.UI.ShowShowcase = function(hole, best, hand, title, d) showcases = showcases + 1 print("   SHOWCASE", table.concat(hole, " "), "|", table.concat(best, " "), hand, title) return SS(hole, best, hand, title, d) end
+ns.UI.ShowBanner = function(t, s, d) banners = banners + 1 print("   BANNER", t, s) return SB(t, s, d) end
+bob:OpenTable{sb=10, bb=20, stack=1000, maxSeats=6, turnTime=30}
+pump()
+alice:Join("Bob") pump()
+for step = 1, 1200 do
+  advance(0.1); pump()
+  local o = alice:MyOptions()
+  if o and math.random() < 0.05 then
+    local r = math.random()
+    if r < 0.1 then alice:Act("fold") elseif r < 0.7 then alice:Act(o.check and "check" or "call")
+    elseif o.canRaise then alice:Act("raise", math.min(o.maxTo, o.minTo * 2)) else alice:Act("call") end
+    pump()
+  end
+  local bo = bob:MyOptions()
+  if bo and math.random() < 0.05 then
+    local r = math.random()
+    if r < 0.1 then bob:Act("fold") elseif r < 0.7 then bob:Act(bo.check and "check" or "call")
+    elseif bo.canRaise then bob:Act("raise", math.min(bo.maxTo, bo.minTo * 2)) else bob:Act("call") end
+    pump()
+  end
+end
+
+print("showcases", showcases, "banners", banners)
+assert(showcases > 0 and banners > 0)
+print("ANIM CHECK OK")

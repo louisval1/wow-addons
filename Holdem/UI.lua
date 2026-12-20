@@ -90,6 +90,8 @@ local function ActionButton(parent, text, w, h, r, g, b, onClick, colorKey)
     hl:SetBlendMode("ADD")
     hl:SetVertexColor(0.25, 0.25, 0.25)
     btn.label = Text(btn, h >= 36 and 15 or 11, "OUTLINE")
+    btn.label:SetShadowOffset(1, -1)
+    btn.label:SetShadowColor(0, 0, 0, 1)
     btn.label:SetPoint("CENTER", 0, 1)
     btn.label:SetText(text)
     btn:SetScript("OnMouseDown", function() btn.label:SetPoint("CENTER", 1, 0) end)
@@ -255,6 +257,7 @@ local function CreateCard(parent, w, h)
     c.gen = 0
     function c:Reset()
         self.gen = self.gen + 1
+        self:SetAlpha(1)
         self.target, self.shown = nil, nil
         self:SetWidth(self.w)
         self:Hide()
@@ -300,6 +303,15 @@ local function Fly(parent, kind, x1, y1, x2, y2, opts)
     local bw, bh = SIZES[kind][1], SIZES[kind][2]
     sp.busy = true
     sp:Hide()
+    -- Everything thrown belongs to one hand: when the next hand starts
+    -- (UI.animGen goes up) anything still waiting or in the air is dropped.
+    local gen = UI.animGen or 0
+    local function stale()
+        if (UI.animGen or 0) == gen then return false end
+        sp:Hide()
+        sp.busy = false
+        return true
+    end
     local function place(x, y, scale)
         sp:ClearAllPoints()
         sp:SetSize(bw * scale, bh * scale)
@@ -311,6 +323,7 @@ local function Fly(parent, kind, x1, y1, x2, y2, opts)
     local len = math.max(1, math.sqrt(dx * dx + dy * dy))
     local bx, by = x1 - dx / len * 10, y1 - dy / len * 10 + 8
     local function finish()
+        if stale() then return end
         if opts.land then Sound(opts.land) end
         -- a small settle on landing
         Tween(0.12, function(p) place(x2, y2, 1 + 0.12 * (1 - p)) end, function()
@@ -320,6 +333,7 @@ local function Fly(parent, kind, x1, y1, x2, y2, opts)
         end)
     end
     local function throw(sx, sy, s0)
+        if stale() then return end
         if opts.launch then Sound(opts.launch) end
         Tween(dur, function(p)
             local x = sx + (x2 - sx) * p
@@ -328,6 +342,7 @@ local function Fly(parent, kind, x1, y1, x2, y2, opts)
         end, finish, 0, nil, "inOut")
     end
     local function begin()
+        if stale() then return end
         sp:Show()
         if windup > 0 then
             Tween(windup, function(p)
@@ -419,6 +434,10 @@ function UI.Create(session, db)
     local log = CreateFrame("ScrollingMessageFrame", nil, f)
     UI.logFrame = log
     log:SetPoint("BOTTOMLEFT", 20, 16)
+    local logBg = log:CreateTexture(nil, "BACKGROUND")
+    logBg:SetPoint("TOPLEFT", -6, 4)
+    logBg:SetPoint("BOTTOMRIGHT", 6, -4)
+    logBg:SetColorTexture(0, 0, 0, 0.55)
     log:SetSize(270, 108)
     log:SetFontObject(GameFontHighlightSmall)
     log:SetJustifyH("LEFT")
@@ -688,6 +707,80 @@ end
 
 function UI.HideBanner()
     if UI.banner then UI.banner.gen = UI.banner.gen + 1 UI.banner:Hide() end
+end
+
+-- Showdown showcase: the winner's two cards, big, in the middle of the
+-- table, with the hand they made and its five cards.
+function UI.CreateShowcase(felt)
+    local f = CreateFrame("Frame", nil, felt)
+    f:SetSize(440, 168)
+    f:SetPoint("CENTER", felt, "CENTER", 0, -6)
+    f:SetFrameLevel(felt:GetFrameLevel() + 45)
+    local bg = f:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetTexture(LOBBY .. "input.tga")
+    bg:SetVertexColor(1, 1, 1, 0.96)
+    local ribbon = f:CreateTexture(nil, "ARTWORK")
+    ribbon:SetTexture(MEDIA .. "banner.tga")
+    ribbon:SetSize(400, 64)
+    ribbon:SetPoint("BOTTOM", f, "TOP", 0, -18)
+    f.title = LobbyText(f, 18, 1, 0.88, 0.5, HEADING_FONT)
+    f.title:SetPoint("CENTER", ribbon, "CENTER", 0, 4)
+    f.hole = { CreateCard(f, 80, 112), CreateCard(f, 80, 112) }
+    for i, c in ipairs(f.hole) do
+        c:SetPoint("LEFT", f, "LEFT", 18 + (i - 1) * 86, -8)
+        c:SetFrameLevel(f:GetFrameLevel() + 2)
+    end
+    f.hand = LobbyText(f, 22, 1, 0.84, 0.3, HEADING_FONT)
+    f.hand:SetPoint("TOPLEFT", f, "TOPLEFT", 208, -40)
+    f.five = {}
+    for i = 1, 5 do
+        local c = CreateCard(f, 40, 56)
+        c:SetPoint("TOPLEFT", f, "TOPLEFT", 208 + (i - 1) * 44, -82)
+        c:SetFrameLevel(f:GetFrameLevel() + 2)
+        f.five[i] = c
+    end
+    f:Hide()
+    f.gen = 0
+    UI.showcase = f
+end
+
+function UI.ShowShowcase(hole, best, handName, title, delay)
+    local f = UI.showcase
+    if not f then return end
+    f.gen = f.gen + 1
+    local gen = f.gen
+    C_Timer.After(math.max(0, delay or 0), function()
+        if f.gen ~= gen then return end
+        f.title:SetText(title)
+        f.hand:SetText(handName or "")
+        for i, c in ipairs(f.hole) do c:Reset() c:SetFace(hole[i]) end
+        for i, c in ipairs(f.five) do c:Reset() c:SetFace(best[i]) end
+        -- dim the board cards that aren't part of the winning hand
+        local inBest = {}
+        for _, card in ipairs(best) do inBest[card] = true end
+        for _, c in ipairs(UI.board or {}) do
+            if c.shown and c.shown ~= "back" then c:SetAlpha(inBest[c.shown] and 1 or 0.4) end
+        end
+        f:SetAlpha(0)
+        f:Show()
+        Sound("card_flip")
+        UI.Tween(0.45, function(p)
+            if f.gen ~= gen then return end
+            f:SetAlpha(p)
+            f:SetScale(0.75 + 0.25 * p)
+        end, function()
+            C_Timer.After(UI.T.banner + 1.2, function()
+                if f.gen ~= gen then return end
+                UI.Tween(0.6, function(p) if f.gen == gen then f:SetAlpha(1 - p) end end,
+                    function() if f.gen == gen then f:Hide() end end)
+            end)
+        end, 0, nil, "out")
+    end)
+end
+
+function UI.HideShowcase()
+    if UI.showcase then UI.showcase.gen = UI.showcase.gen + 1 UI.showcase:Hide() end
 end
 
 -- Minimap button: click to open, drag to move around the minimap.
@@ -1031,11 +1124,11 @@ local function CreateSeat(parent, slot)
     s.plate.hl:SetBlendMode("ADD")
     s.plate.hl:SetVertexColor(0.35, 0.28, 0)
     s.plate.hl:Hide()
-    s.name = Text(s.plate, 11, "", 1, 1, 1)
+    s.name = Text(s.plate, 12, "OUTLINE", 1, 1, 1)
     s.name:SetPoint("CENTER", 0, 7)
     s.name:SetWidth(110)
     s.name:SetWordWrap(false)
-    s.chips = Text(s.plate, 11, "", 1, 0.82, 0)
+    s.chips = Text(s.plate, 12, "OUTLINE", 1, 0.84, 0.2)
     s.chips:SetPoint("CENTER", 0, -7)
 
     s.tag = CreateFrame("Frame", nil, s)
@@ -1044,14 +1137,14 @@ local function CreateSeat(parent, slot)
     s.tag.tex = s.tag:CreateTexture(nil, "ARTWORK")
     s.tag.tex:SetAllPoints()
     s.tag.tex:SetTexture(MEDIA .. "tag.tga")
-    s.tag.text = Text(s.tag, 9, "", 1, 1, 1)
+    s.tag.text = Text(s.tag, 10, "OUTLINE", 1, 1, 1)
     s.tag.text:SetPoint("CENTER", 0, 0)
     function s:SetTag(text, r, g, b, dark)
         if not text then self.tag:Hide() return end
         self.tag:Show()
         self.tag.tex:SetVertexColor(r, g, b)
         self.tag.text:SetText(text)
-        self.tag.text:SetFont(FONT, 9, dark and "" or "OUTLINE")
+        self.tag.text:SetFont(FONT, 10, dark and "" or "OUTLINE")
         if dark then self.tag.text:SetTextColor(0.15, 0.1, 0) else self.tag.text:SetTextColor(1, 1, 1) end
     end
 
@@ -1089,7 +1182,7 @@ function UI.CreateTable(f)
 
     local felt = CreateFrame("Frame", nil, t)
     UI.felt = felt
-    C_Timer.After(0, function() UI.CreateBanner(felt) end)
+    C_Timer.After(0, function() UI.CreateBanner(felt) UI.CreateShowcase(felt) end)
     felt:SetSize(780, 390)
     felt:SetPoint("TOP", 0, -67)
     local tt = felt:CreateTexture(nil, "BACKGROUND")
@@ -1107,14 +1200,24 @@ function UI.CreateTable(f)
     UI.potChips:SetTexture(MEDIA .. "chip_pile.tga")
     UI.potChips:SetSize(46, 46)
     UI.potChips:SetPoint("CENTER", felt, "CENTER", POT_XY[1], POT_XY[2])
-    UI.pot = Text(felt, 15, "OUTLINE")
+    -- Table text sits on small dark plaques so it reads on every felt colour.
+    UI.pot = Text(felt, 15, "OUTLINE", 1, 0.93, 0.75)
     UI.pot:SetPoint("CENTER", felt, "CENTER", 0, POT_XY[2])
-    UI.street = Text(felt, 10, "", 0.85, 0.9, 1)
-    UI.street:SetPoint("CENTER", felt, "CENTER", 62, 82)
-    UI.verify = Text(felt, 10, "", 0.35, 1, 0.45)
-    UI.verify:SetPoint("CENTER", felt, "CENTER", 0, -56)
-    UI.handName = Text(felt, 12, "OUTLINE")
+    UI.street = Text(felt, 11, "OUTLINE", 1, 0.86, 0.55)
+    UI.street:SetPoint("CENTER", felt, "CENTER", 0, -55)
+    UI.verify = Text(felt, 11, "OUTLINE", 0.45, 1, 0.5)
+    UI.verify:SetPoint("CENTER", felt, "CENTER", 0, -73)
+    UI.handName = Text(felt, 13, "OUTLINE", 1, 0.95, 0.8)
     UI.handName:SetPoint("LEFT", felt, "CENTER", -205, -190)
+    UI.pills = {}
+    for _, fs in ipairs({ UI.pot, UI.street, UI.verify, UI.handName }) do
+        local p = felt:CreateTexture(nil, "BORDER")
+        p:SetTexture(MEDIA .. "lobby\\input.tga")
+        p:SetVertexColor(1, 1, 1, 0.92)
+        p:SetPoint("CENTER", fs, "CENTER", 0, 0)
+        p.fs = fs
+        UI.pills[#UI.pills + 1] = p
+    end
 
     UI.seats, UI.bets = {}, {}
     for i = 1, 6 do
@@ -1203,7 +1306,7 @@ function UI.CreateTable(f)
     UI.leaveBtn:SetPoint("TOPLEFT", UI.dealBtn, "BOTTOMLEFT", 0, -3)
     UI.rebuyBtn = PlaqueButton(bar, "Rebuy", 98, 25, 12, "rebuy", function() s():Rebuy() end)
     UI.rebuyBtn:SetPoint("TOPLEFT", UI.dealBtn, "TOPRIGHT", 6, 0)
-    UI.waitText = Text(bar, 13, "", 0.75, 0.75, 0.8)
+    UI.waitText = Text(bar, 13, "OUTLINE", 0.9, 0.9, 0.95)
     UI.waitText:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 470, 36)
 end
 
@@ -1278,8 +1381,10 @@ local function Animate(v, handInfo, slotOf)
         anim.handNo, anim.street, anim.bets, anim.board, anim.paid = v.handNo, v.street, {}, "", false
         anim.boardReady = 0
         anim.last = {}
+        UI.animGen = (UI.animGen or 0) + 1
         UI.betHold = {}
         if UI.HideBanner then UI.HideBanner() end
+        if UI.HideShowcase then UI.HideShowcase() end
         for _, c in ipairs(UI.board) do c:Reset() end
         for _, seat in ipairs(UI.seats) do for _, c in ipairs(seat.cards) do c:Reset() end end
         Sound("shuffle")
@@ -1302,11 +1407,13 @@ local function Animate(v, handInfo, slotOf)
         anim.busyUntil = now + dealt
     end
     if not inHand or v.handNo ~= anim.handNo then return end
-    -- Anything new waits for the deal to finish.
-    local base = math.max(0, (anim.busyUntil or 0) - now)
+    -- Anything new waits for the deal or the rake to finish, but never
+    -- queues up behind other throws: animation must not lag the game.
+    local base = math.min(2.5, math.max(0, (anim.busyUntil or 0) - now))
 
-    -- Bets going in: each new bet is wound up and thrown.
-    local streetOver = v.street ~= anim.street or done
+    -- Bets going in: each new bet is wound up and thrown. The street-over
+    -- step (and the hand-over step) runs once, when the street changes.
+    local streetOver = v.street ~= anim.street
     local lastLand = base
     for _, p in ipairs(v.players) do
         local slot = slotOf[p.name]
@@ -1355,7 +1462,7 @@ local function Animate(v, handInfo, slotOf)
                 if p.bet > 0 and (anim.bets[p.name] or 0) == 0 then anim.bets[p.name] = p.bet end
             end
         end
-        local i, start = 0, math.max(base, closing) + T.sweepWait
+        local i, start = 0, math.max(base, closing, (anim.throwsUntil or 0) - now) + T.sweepWait
         for name, amt in pairs(anim.bets) do
             local slot = slotOf[name]
             if slot and amt > 0 then
@@ -1373,7 +1480,7 @@ local function Animate(v, handInfo, slotOf)
         anim.boardAt = now + swept      -- new board cards come out after the rake
     end
     for _, p in ipairs(v.players) do anim.bets[p.name] = (done and 0) or p.bet end
-    anim.busyUntil = math.max(anim.busyUntil or 0, now + lastLand)
+    anim.throwsUntil = math.max(anim.throwsUntil or 0, now + lastLand)
 
 end
 
@@ -1398,7 +1505,23 @@ local function PayWinners(v, handInfo, slotOf)
         end
     end
     UI.potHoldUntil = now + wait + T.payFly
-    if UI.ShowBanner then
+    -- At a showdown (the hand was called, so the cards were paid to be seen)
+    -- the winner's cards go up big in the middle with the hand they made.
+    -- A pot won because everyone folded shows only the banner.
+    local w1 = handInfo.winners[1]
+    local holes = handInfo.revealedHoles and handInfo.revealedHoles[w1.name]
+    local showdown = handInfo.shown and #handInfo.shown > 1 and holes and handInfo.fullBoard
+    if showdown and UI.ShowShowcase then
+        local cards = Cards.Split(holes .. handInfo.fullBoard)
+        local _, _, best = Cards.Best(cards)
+        local title = #handInfo.winners > 1 and "Split pot" or (w1.name .. " wins " .. Comma(w1.amount))
+        if #handInfo.winners > 1 then
+            local names = {}
+            for _, x in ipairs(handInfo.winners) do names[#names + 1] = x.name end
+            title = "Split pot: " .. table.concat(names, " & ")
+        end
+        UI.ShowShowcase(Cards.Split(holes), best or {}, w1.hand or Cards.HandName(cards), title, wait - 0.4)
+    elseif UI.ShowBanner then
         local w = handInfo.winners[1]
         local title = #handInfo.winners > 1 and "Split pot" or (w.name .. " wins " .. Comma(w.amount))
         local sub = w.hand
@@ -1427,6 +1550,7 @@ function UI.RefreshTable()
         UI.street:SetText("")
         UI.verify:SetText("")
         UI.handName:SetText("")
+        UI.UpdatePills()
         UI.dealer:Hide()
         for _, w in ipairs(UI.actionWidgets) do w:Hide() end
         return
@@ -1494,7 +1618,7 @@ function UI.RefreshTable()
     if handInfo and handInfo.verified ~= nil then
         UI.verify:SetText(handInfo.verified and "Deck verified" or "|cffff4040Deck check failed!|r")
     else
-        UI.verify:SetText(inHand and "|cffaaaaaaDeck sealed|r" or "")
+        UI.verify:SetText(inHand and "|cffd8d8d8Deck sealed|r" or "")
     end
 
     -- Seats
@@ -1584,6 +1708,7 @@ function UI.RefreshTable()
         if #mine >= 5 then status = "You have: " .. Cards.HandName(mine) end
     end
     UI.handName:SetText(status)
+    UI.UpdatePills()
 
     -- Action controls
     local o = sess:MyOptions()
@@ -1614,6 +1739,20 @@ function UI.RefreshTable()
     local mySeat
     for _, seat in ipairs(v.seats) do if seat.name == sess.me then mySeat = seat end end
     UI.rebuyBtn:SetShown(mySeat and mySeat.chips == 0 and not mySeat.rebuy and true or false)
+end
+
+-- Sizes the dark plaques behind the table text, hiding empty ones.
+function UI.UpdatePills()
+    for _, p in ipairs(UI.pills or {}) do
+        local t = p.fs:GetText()
+        local w = (p.fs.GetStringWidth and p.fs:GetStringWidth()) or 0
+        if t and t ~= "" and w > 0 then
+            p:SetSize(w + 28, (p.fs == UI.pot and 26) or 21)
+            p:Show()
+        else
+            p:Hide()
+        end
+    end
 end
 
 function UI.UpdateTimer()

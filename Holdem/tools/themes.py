@@ -32,6 +32,7 @@ for t in THEMES:
     lum = arr[..., :3].mean(axis=2, keepdims=True) / 255
     for name, c in COLORS.items():
         a = arr.copy()
-        a[..., :3] = arr[..., :3] * 0.35 + lum * np.array(c) * 255 * 0.9
+        # deep, saturated plates so the white button text stays readable
+        a[..., :3] = (arr[..., :3] * 0.2 + lum * np.array(c) * 255 * 0.8) * 0.7
         Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGBA").save(os.path.join(out, f"btn_{name}.tga"))
     print("theme", t)
