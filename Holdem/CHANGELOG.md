@@ -1,5 +1,9 @@
 # Hold'em changelog
 
+## Unreleased (dev builds since 1.6.4)
+
+- Nothing yet.
+
 ## 1.6.4 (production, 2026-12-20)
 
 - Rebuys only work between hands. While a hand is running, the button reads "Rebuy after this hand".
