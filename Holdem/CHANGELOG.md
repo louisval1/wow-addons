@@ -9,6 +9,7 @@
 - The event log now fits inside the log panel on every table style, instead of spilling onto the frame art.
 - "You have: ..." now grows to the left of your seat, so long hand names never cover your portrait.
 - Portraits are slightly bigger so they fill the gold ring evenly.
+- New lobby background: a royal hall of white marble and gold with deep blue velvet panels.
 
 ## 1.6.3 (production, 2026-12-20)
 

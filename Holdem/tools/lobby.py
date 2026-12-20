@@ -30,7 +30,7 @@ def save(im, name):
 
 
 # Background: shown at 880x640, stored 2048x1024 (stretched back by the UI).
-save(load("lobby_b_bg").resize((2048, 1024), Image.LANCZOS), "bg")
+save(load("lobby_bg_alliance").resize((2048, 1024), Image.LANCZOS), "bg")
 
 # Icons: 4 x 2 sheet -> 512x256 atlas of 128px cells, each trimmed and centred.
 sheet = clean(load("lobby_b_icons"), 40)
