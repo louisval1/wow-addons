@@ -1,4 +1,4 @@
-Hold'em 1.6.4-dev4 for World of Warcraft: Forever
+Hold'em 1.6.4-dev5 for World of Warcraft: Forever
 ============================================
 
 No-Limit Texas Hold'em with friends in your party, raid or guild.

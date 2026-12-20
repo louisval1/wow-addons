@@ -73,7 +73,7 @@ local function EditBox(parent, width, numeric)
     return e
 end
 
--- Big action button: Media\btn_<colour>.tga, or the theme's own plates.
+-- Big action button: Media\btn_<colour>.blp, or the theme's own plates.
 local allButtons = {}
 local function ActionButton(parent, text, w, h, r, g, b, onClick, colorKey)
     local btn = CreateFrame("Button", nil, parent)
@@ -82,12 +82,12 @@ local function ActionButton(parent, text, w, h, r, g, b, onClick, colorKey)
     btn:SetSize(w, h)
     local bg = btn:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    bg:SetTexture(MEDIA .. "btn_" .. btn.colorKey .. ".tga")
+    bg:SetTexture(MEDIA .. "btn_" .. btn.colorKey .. ".blp")
     btn.bg = bg
     local hl = btn:CreateTexture(nil, "HIGHLIGHT")
     btn.hl = hl
     hl:SetAllPoints()
-    hl:SetTexture(MEDIA .. "btn_" .. btn.colorKey .. ".tga")
+    hl:SetTexture(MEDIA .. "btn_" .. btn.colorKey .. ".blp")
     hl:SetBlendMode("ADD")
     hl:SetVertexColor(0.25, 0.25, 0.25)
     btn.label = Text(btn, h >= 36 and 15 or 11, "OUTLINE")
@@ -101,7 +101,7 @@ local function ActionButton(parent, text, w, h, r, g, b, onClick, colorKey)
     function btn:SetLabel(t) self.label:SetText(t) end
     -- theme nil = the plain tinted button; otherwise that theme's painted plate.
     function btn:SetTheme(theme)
-        local tex = theme and (MEDIA .. "themes\\" .. theme .. "\\btn_" .. self.colorKey .. ".tga") or (MEDIA .. "btn_" .. self.colorKey .. ".tga")
+        local tex = theme and (MEDIA .. "themes\\" .. theme .. "\\btn_" .. self.colorKey .. ".blp") or (MEDIA .. "btn_" .. self.colorKey .. ".blp")
         self.bg:SetTexture(tex)
         self.hl:SetTexture(tex)
     end
@@ -112,7 +112,7 @@ local function CircleMask(parent, tex)
     if not parent.CreateMaskTexture then return end
     local ok = pcall(function()
         local m = parent:CreateMaskTexture()
-        m:SetTexture(MEDIA .. "circlemask.tga", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        m:SetTexture(MEDIA .. "circlemask.blp", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         m:SetAllPoints(tex)
         tex:AddMaskTexture(m)
     end)
@@ -177,11 +177,11 @@ UI.Sound = Sound
 -- Cards
 ---------------------------------------------------------------------------
 
--- Card art lives in Media: cards.tga is a 13 x 4 atlas of 156x220 cells
+-- Card art lives in Media: cards.blp is a 13 x 4 atlas of 156x220 cells
 -- (ranks across, suits s h d c down); the backs are faction themed.
 local function BackTexture()
     local faction = UnitFactionGroup and UnitFactionGroup("player")
-    return MEDIA .. (faction == "Horde" and "cardback_horde.tga" or "cardback_alliance.tga")
+    return MEDIA .. (faction == "Horde" and "cardback_horde.blp" or "cardback_alliance.blp")
 end
 
 local function CardCoords(card)
@@ -209,7 +209,7 @@ local function CreateCard(parent, w, h)
             self.tex:SetTexture(BackTexture())
             self.tex:SetTexCoord(0, 234 / 256, 0, 330 / 512)
         else
-            self.tex:SetTexture(MEDIA .. "cards.tga")
+            self.tex:SetTexture(MEDIA .. "cards.blp")
             self.tex:SetTexCoord(CardCoords(card))
         end
     end
@@ -294,7 +294,7 @@ local function Fly(parent, kind, x1, y1, x2, y2, opts)
         sp.tex = sp:CreateTexture(nil, "OVERLAY")
         sp.tex:SetAllPoints()
         if kind == "chip" then
-            sp.tex:SetTexture(MEDIA .. "chip_stack.tga")
+            sp.tex:SetTexture(MEDIA .. "chip_stack.blp")
         else
             sp.tex:SetTexture(BackTexture())
             sp.tex:SetTexCoord(0, 234 / 256, 0, 330 / 512)
@@ -394,7 +394,7 @@ function UI.Create(session, db)
 
     -- Wood room behind the table.
     local wood = f:CreateTexture(nil, "BACKGROUND", nil, 1)
-    wood:SetTexture(MEDIA .. "stone.tga")
+    wood:SetTexture(MEDIA .. "stone.blp")
     wood:SetPoint("TOPLEFT", 8, -8)
     wood:SetPoint("BOTTOMRIGHT", -8, 134)
     UI.wood = wood
@@ -419,7 +419,7 @@ function UI.Create(session, db)
     titleBg:SetPoint("TOP", 0, -2)
     local tt = titleBg:CreateTexture(nil, "ARTWORK")
     tt:SetAllPoints()
-    tt:SetTexture(MEDIA .. "title.tga")
+    tt:SetTexture(MEDIA .. "title.blp")
     f.title = Text(titleBg, 16, "", 1, 0.84, 0.4)
     f.title:SetFont("Fonts\\MORPHEUS.TTF", 17, "")
     f.title:SetShadowOffset(1, -1)
@@ -472,13 +472,13 @@ function UI.ApplyTheme(id, shared)
     if not shared then UI.db.theme = theme.id end
     local art = theme.id ~= "tavern" and theme.id or nil
     if UI.tableTex then
-        UI.tableTex:SetTexture(art and (MEDIA .. "themes\\" .. art .. "\\table.tga") or (MEDIA .. "table.tga"))
+        UI.tableTex:SetTexture(art and (MEDIA .. "themes\\" .. art .. "\\table.blp") or (MEDIA .. "table.blp"))
     end
     if UI.wood then
-        UI.wood:SetTexture(art and (MEDIA .. "themes\\" .. art .. "\\room.tga") or (MEDIA .. "stone.tga"))
+        UI.wood:SetTexture(art and (MEDIA .. "themes\\" .. art .. "\\room.blp") or (MEDIA .. "stone.blp"))
     end
     if art then
-        UI.consoleArt:SetTexture(MEDIA .. "themes\\" .. art .. "\\console.tga")
+        UI.consoleArt:SetTexture(MEDIA .. "themes\\" .. art .. "\\console.blp")
         UI.consoleArt:Show()
     else
         UI.consoleArt:Hide()
@@ -504,13 +504,13 @@ local LOBBY = MEDIA .. "lobby\\"
 local HEADING_FONT = "Fonts\\MORPHEUS.TTF"
 local ICON = { chips = 1, small = 2, big = 3, chair = 4, timer = 5, cards = 6, refresh = 7, close = 8 }
 
--- UI icons (Media\lobby\uiicons.tga, same 4 x 2 layout as the lobby icons).
+-- UI icons (Media\lobby\uiicons.blp, same 4 x 2 layout as the lobby icons).
 local UICON = { sound = 1, mute = 2, swap = 3, leave = 4, pause = 5, rebuy = 6, guild = 7, party = 8 }
 
 local function LobbyIcon(parent, which, size)
     local t = parent:CreateTexture(nil, "ARTWORK")
-    local file, i = "icons.tga", ICON[which]
-    if not i then file, i = "uiicons.tga", UICON[which] end
+    local file, i = "icons.blp", ICON[which]
+    if not i then file, i = "uiicons.blp", UICON[which] end
     t:SetTexture(LOBBY .. file)
     i = i - 1
     local col, row = i % 4, math.floor(i / 4)
@@ -534,11 +534,11 @@ local function PlaqueButton(parent, text, w, h, size, icon, onClick)
     b:SetSize(w, h)
     local n = b:CreateTexture(nil, "BACKGROUND")
     n:SetAllPoints()
-    n:SetTexture(LOBBY .. "button.tga")
+    n:SetTexture(LOBBY .. "button.blp")
     b.bg = n
     local hl = b:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
-    hl:SetTexture(LOBBY .. "button.tga")
+    hl:SetTexture(LOBBY .. "button.blp")
     hl:SetBlendMode("ADD")
     hl:SetAlpha(0.25)
     b.label = LobbyText(b, size, 1, 0.86, 0.45, HEADING_FONT)
@@ -582,7 +582,7 @@ local function GoldBox(parent, w, h)
     e:SetTextInsets(6, 6, 0, 0)
     local bg = e:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    bg:SetTexture(LOBBY .. "input.tga")
+    bg:SetTexture(LOBBY .. "input.blp")
     e:SetScript("OnEscapePressed", e.ClearFocus)
     e:SetScript("OnEnterPressed", e.ClearFocus)
     e:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
@@ -591,7 +591,7 @@ end
 
 local function Divider(parent, x1, x2, y)
     local t = parent:CreateTexture(nil, "ARTWORK")
-    t:SetTexture(LOBBY .. "divider.tga")
+    t:SetTexture(LOBBY .. "divider.blp")
     t:SetSize(x2 - x1, (x2 - x1) / 16)
     t:SetPoint("CENTER", parent, "TOPLEFT", (x1 + x2) / 2, -y)
     return t
@@ -633,7 +633,7 @@ function UI.CreateChrome(f)
     snd.icon = LobbyIcon(snd, "sound", 28)
     snd.icon:SetPoint("CENTER")
     local hl = snd:CreateTexture(nil, "HIGHLIGHT")
-    hl:SetTexture(MEDIA .. "circlemask.tga")
+    hl:SetTexture(MEDIA .. "circlemask.blp")
     hl:SetAllPoints()
     hl:SetBlendMode("ADD")
     hl:SetVertexColor(1, 0.85, 0.4, 0.25)
@@ -654,7 +654,7 @@ function UI.SetSound(on)
     if UI.soundBtn then
         local i = (on and UICON.sound or UICON.mute) - 1
         local col, row = i % 4, math.floor(i / 4)
-        UI.soundBtn.icon:SetTexture(LOBBY .. "uiicons.tga")
+        UI.soundBtn.icon:SetTexture(LOBBY .. "uiicons.blp")
         UI.soundBtn.icon:SetTexCoord(col * 0.25, (col + 1) * 0.25, row * 0.5, (row + 1) * 0.5)
     end
 end
@@ -676,7 +676,7 @@ function UI.CreateBanner(felt)
     b:SetFrameLevel(felt:GetFrameLevel() + 40)
     local tex = b:CreateTexture(nil, "ARTWORK")
     tex:SetAllPoints()
-    tex:SetTexture(MEDIA .. "banner.tga")
+    tex:SetTexture(MEDIA .. "banner.blp")
     b.title = LobbyText(b, 20, 1, 0.88, 0.5, HEADING_FONT)
     b.title:SetPoint("CENTER", 0, 8)
     b.sub = LobbyText(b, 12, 1, 0.95, 0.85)
@@ -724,10 +724,10 @@ function UI.CreateShowcase(felt)
     f:SetFrameLevel(felt:GetFrameLevel() + 45)
     local bg = f:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    bg:SetTexture(LOBBY .. "input.tga")
+    bg:SetTexture(LOBBY .. "input.blp")
     bg:SetVertexColor(1, 1, 1, 0.96)
     local ribbon = f:CreateTexture(nil, "ARTWORK")
-    ribbon:SetTexture(MEDIA .. "banner.tga")
+    ribbon:SetTexture(MEDIA .. "banner.blp")
     ribbon:SetSize(400, 64)
     ribbon:SetPoint("BOTTOM", f, "TOP", 0, -18)
     f.title = LobbyText(f, 18, 1, 0.88, 0.5, HEADING_FONT)
@@ -799,7 +799,7 @@ function UI.CreateMinimapButton()
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b:RegisterForDrag("LeftButton")
     local icon = b:CreateTexture(nil, "BACKGROUND")
-    icon:SetTexture(MEDIA .. "minimap.tga")
+    icon:SetTexture(MEDIA .. "minimap.blp")
     icon:SetSize(21, 21)
     icon:SetPoint("CENTER", 0, 0)
     local border = b:CreateTexture(nil, "OVERLAY")
@@ -880,7 +880,7 @@ function UI.CreateLobby(f)
     l:SetScript("OnDragStop", function() f:GetScript("OnDragStop")(f) end)
     local bg = l:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    bg:SetTexture(LOBBY .. "bg.tga")
+    bg:SetTexture(LOBBY .. "bg.blp")
     local db = UI.db
     local function At(obj, x, y, point)
         obj:SetPoint(point or "CENTER", l, "TOPLEFT", x, -y)
@@ -999,7 +999,7 @@ function UI.CreateLobby(f)
         CircleMask(row, pt)
         row.portrait = pt
         local ring = row:CreateTexture(nil, "ARTWORK", nil, 2)
-        ring:SetTexture(LOBBY .. "ring.tga")
+        ring:SetTexture(LOBBY .. "ring.blp")
         ring:SetSize(70, 70)
         ring:SetPoint("CENTER", pt)
         row.name = LobbyText(row, 18, 1, 0.9, 0.7, HEADING_FONT)
@@ -1013,7 +1013,7 @@ function UI.CreateLobby(f)
         end)
         row.join:SetPoint("RIGHT", -6, 0)
         local d = row:CreateTexture(nil, "ARTWORK")
-        d:SetTexture(LOBBY .. "divider.tga")
+        d:SetTexture(LOBBY .. "divider.blp")
         d:SetSize(450, 28)
         d:SetPoint("CENTER", row, "BOTTOM", 0, -2)
         row:Hide()
@@ -1136,7 +1136,7 @@ local function CreateSeat(parent, slot)
     s.slot = slot
 
     s.glow = s:CreateTexture(nil, "BACKGROUND")
-    s.glow:SetTexture(MEDIA .. "glow.tga")
+    s.glow:SetTexture(MEDIA .. "glow.blp")
     s.glow:SetSize(104, 104)
     s.glow:SetPoint("CENTER", 0, 24)
     s.glow:SetVertexColor(1, 0.9, 0.5, 1)
@@ -1148,7 +1148,7 @@ local function CreateSeat(parent, slot)
     s.portrait:SetPoint("CENTER", 0, 24)
     CircleMask(s, s.portrait)
     s.ring = s:CreateTexture(nil, "OVERLAY")
-    s.ring:SetTexture(MEDIA .. "ring.tga")
+    s.ring:SetTexture(MEDIA .. "ring.blp")
     s.ring:SetSize(74, 74)
     s.ring:SetPoint("CENTER", s.portrait, "CENTER")
 
@@ -1157,10 +1157,10 @@ local function CreateSeat(parent, slot)
     s.plate:SetPoint("CENTER", 0, -20)
     local pt = s.plate:CreateTexture(nil, "BACKGROUND")
     pt:SetAllPoints()
-    pt:SetTexture(MEDIA .. "plate.tga")
+    pt:SetTexture(MEDIA .. "plate.blp")
     s.plate.hl = s.plate:CreateTexture(nil, "OVERLAY")
     s.plate.hl:SetAllPoints()
-    s.plate.hl:SetTexture(MEDIA .. "plate.tga")
+    s.plate.hl:SetTexture(MEDIA .. "plate.blp")
     s.plate.hl:SetBlendMode("ADD")
     s.plate.hl:SetVertexColor(0.35, 0.28, 0)
     s.plate.hl:Hide()
@@ -1176,7 +1176,7 @@ local function CreateSeat(parent, slot)
     s.tag:SetPoint("CENTER", 0, -46)
     s.tag.tex = s.tag:CreateTexture(nil, "ARTWORK")
     s.tag.tex:SetAllPoints()
-    s.tag.tex:SetTexture(MEDIA .. "tag.tga")
+    s.tag.tex:SetTexture(MEDIA .. "tag.blp")
     s.tag.text = Text(s.tag, 10, "OUTLINE", 1, 1, 1)
     s.tag.text:SetPoint("CENTER", 0, 0)
     function s:SetTag(text, r, g, b, dark)
@@ -1227,7 +1227,7 @@ function UI.CreateTable(f)
     felt:SetPoint("TOP", 0, -67)
     local tt = felt:CreateTexture(nil, "BACKGROUND")
     tt:SetAllPoints()
-    tt:SetTexture(MEDIA .. "table.tga")
+    tt:SetTexture(MEDIA .. "table.blp")
     UI.tableTex = tt
 
     UI.board = {}
@@ -1237,7 +1237,7 @@ function UI.CreateTable(f)
         UI.board[i] = c
     end
     UI.potChips = felt:CreateTexture(nil, "ARTWORK")
-    UI.potChips:SetTexture(MEDIA .. "chip_pile.tga")
+    UI.potChips:SetTexture(MEDIA .. "chip_pile.blp")
     UI.potChips:SetSize(46, 46)
     UI.potChips:SetPoint("CENTER", felt, "CENTER", POT_XY[1], POT_XY[2])
     -- Table text sits on small dark plaques so it reads on every felt colour.
@@ -1255,7 +1255,7 @@ function UI.CreateTable(f)
     UI.pills = {}
     for _, fs in ipairs({ UI.pot, UI.street, UI.verify, UI.handName }) do
         local p = felt:CreateTexture(nil, "BORDER")
-        p:SetTexture(MEDIA .. "lobby\\input.tga")
+        p:SetTexture(MEDIA .. "lobby\\input.blp")
         p:SetVertexColor(1, 1, 1, 0.92)
         p:SetPoint("CENTER", fs, "CENTER", 0, 0)
         p.fs = fs
@@ -1272,7 +1272,7 @@ function UI.CreateTable(f)
         b:SetSize(90, 24)
         b:SetPoint("CENTER", felt, "CENTER", BETS[i][1] + 27, BETS[i][2])
         b.chips = b:CreateTexture(nil, "ARTWORK")
-        b.chips:SetTexture(MEDIA .. "chip_stack.tga")
+        b.chips:SetTexture(MEDIA .. "chip_stack.blp")
         b.chips:SetSize(28, 28)
         b.chips:SetPoint("LEFT", 0, 0)
         b.text = Text(b, 12, "OUTLINE")
@@ -1281,7 +1281,7 @@ function UI.CreateTable(f)
         UI.bets[i] = b
     end
     UI.dealer = felt:CreateTexture(nil, "OVERLAY")
-    UI.dealer:SetTexture(MEDIA .. "dealer.tga")
+    UI.dealer:SetTexture(MEDIA .. "dealer.blp")
     UI.dealer:SetSize(28, 28)
     UI.dealer:Hide()
 
