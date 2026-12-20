@@ -540,8 +540,9 @@ local function PlaqueButton(parent, text, w, h, size, icon, onClick)
     b.label = LobbyText(b, size, 1, 0.86, 0.45, HEADING_FONT)
     if icon then
         b.icon = LobbyIcon(b, icon, h * 0.62)
-        b.icon:SetPoint("LEFT", h * 0.42, 0)
-        b.label:SetPoint("CENTER", h * 0.28, 0)
+        local inset = math.max(h * 0.42, w * 0.1 + 2)
+        b.icon:SetPoint("LEFT", inset, 0)
+        b.label:SetPoint("CENTER", h * 0.31, 0)
     else
         b.label:SetPoint("CENTER")
     end
@@ -1254,7 +1255,7 @@ function UI.CreateTable(f)
         return math.max(o.minTo, math.min(o.maxTo, math.floor(v)))
     end
     UI.raiseBox = GoldBox(bar, 100, 30)
-    UI.raiseBox:SetPoint("TOPRIGHT", -16, -9)
+    UI.raiseBox:SetPoint("TOPRIGHT", -46, -24)
     UI.raiseBox:SetScript("OnTextChanged", function() UI.UpdateRaiseLabel() end)
     local function preset(label, w, fn)
         return ActionButton(bar, label, w, 24, 0.32, 0.32, 0.36, function()
@@ -1291,8 +1292,9 @@ function UI.CreateTable(f)
     UI.actionWidgets = { UI.foldBtn, UI.callBtn, UI.raiseBtn, UI.raiseBox, UI.minBtn, UI.halfBtn, UI.potBtn, UI.allinBtn }
     UI.raiseWidgets = { UI.raiseBtn, UI.raiseBox, UI.minBtn, UI.halfBtn, UI.potBtn, UI.allinBtn }
 
-    -- Table controls, small, beside the log.
-    UI.dealBtn = PlaqueButton(bar, "Deal", 110, 25, 12, "pause", function()
+    -- Table controls live in the top-right corner, away from the action
+    -- buttons, so a mis-click can't fold or leave by accident.
+    UI.dealBtn = PlaqueButton(t, "Deal", 100, 30, 13, "pause", function()
         local sess = s()
         local h = sess.engine and sess.engine.hand
         local running = h and h.street < Engine.DONE
@@ -1301,11 +1303,13 @@ function UI.CreateTable(f)
         else sess:StartHand() end
         UI.Refresh()
     end)
-    UI.dealBtn:SetPoint("TOPLEFT", bar, "TOPLEFT", 330, -8)
-    UI.leaveBtn = PlaqueButton(bar, "Leave", 110, 25, 12, "leave", function() s():Leave() UI.Refresh() end)
-    UI.leaveBtn:SetPoint("TOPLEFT", UI.dealBtn, "BOTTOMLEFT", 0, -3)
-    UI.rebuyBtn = PlaqueButton(bar, "Rebuy", 98, 25, 12, "rebuy", function() s():Rebuy() end)
-    UI.rebuyBtn:SetPoint("TOPLEFT", UI.dealBtn, "TOPRIGHT", 6, 0)
+    UI.leaveBtn = PlaqueButton(t, "Leave", 118, 30, 13, "leave", function() s():Leave() UI.Refresh() end)
+    UI.leaveBtn:SetPoint("TOPRIGHT", t, "TOPRIGHT", -40, -9)
+    UI.dealBtn:SetPoint("RIGHT", UI.leaveBtn, "LEFT", -4, 0)
+    -- Rebuy only shows when you're out of chips, so it takes the place of
+    -- the action buttons in the middle of the bar.
+    UI.rebuyBtn = PlaqueButton(bar, "Rebuy", 200, 46, 18, "rebuy", function() s():Rebuy() end)
+    UI.rebuyBtn:SetPoint("BOTTOM", bar, "BOTTOMLEFT", 590, 20)
     UI.waitText = Text(bar, 13, "OUTLINE", 0.9, 0.9, 0.95)
     UI.waitText:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 470, 36)
 end
