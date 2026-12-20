@@ -1144,7 +1144,7 @@ local function CreateSeat(parent, slot)
     s.glow:Hide()
 
     s.portrait = s:CreateTexture(nil, "ARTWORK")
-    s.portrait:SetSize(54, 54)
+    s.portrait:SetSize(56, 56)
     s.portrait:SetPoint("CENTER", 0, 24)
     CircleMask(s, s.portrait)
     s.ring = s:CreateTexture(nil, "OVERLAY")
@@ -1248,7 +1248,10 @@ function UI.CreateTable(f)
     UI.verify = Text(felt, 11, "OUTLINE", 0.45, 1, 0.5)
     UI.verify:SetPoint("CENTER", felt, "CENTER", 0, -73)
     UI.handName = Text(felt, 13, "OUTLINE", 1, 0.95, 0.8)
-    UI.handName:SetPoint("LEFT", felt, "CENTER", -205, -190)
+    -- Pinned by its right edge just left of your seat, so a long hand name
+    -- grows into empty felt instead of over your portrait.
+    UI.handName:SetPoint("RIGHT", felt, "CENTER", -84, -190)
+    UI.handName:SetJustifyH("RIGHT")
     UI.pills = {}
     for _, fs in ipairs({ UI.pot, UI.street, UI.verify, UI.handName }) do
         local p = felt:CreateTexture(nil, "BORDER")

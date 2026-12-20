@@ -7,6 +7,8 @@
 - New auto actions you can pick before your turn: Check / Fold (checks when free, folds to a bet, for the whole hand), Check (once, cancelled if someone bets) and Call any (once).
 - Each table style now has its own matching room around the table: orc war tent, royal marble hall, Moonglade grove, dwarven forge hall and jungle hut. The tavern keeps its room.
 - The event log now fits inside the log panel on every table style, instead of spilling onto the frame art.
+- "You have: ..." now grows to the left of your seat, so long hand names never cover your portrait.
+- Portraits are slightly bigger so they fill the gold ring evenly.
 
 ## 1.6.3 (production, 2026-12-20)
 
