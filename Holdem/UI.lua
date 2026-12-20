@@ -13,14 +13,15 @@ local FONT = STANDARD_TEXT_FONT
 
 -- Table themes. "tavern" is the original look; the others use Codex art in
 -- Media\themes\<id>\ (table, control bar and pre-tinted buttons).
--- log = { left, bottom, height } of the event log inside that theme's bar.
+-- log = { left, bottom, height, width } of the event log, fitted inside the
+-- dark panel of that theme's console art.
 UI.THEMES = {
-    { id = "tavern",   name = "Tavern",            log = { 20, 16, 108 } },
-    { id = "horde",    name = "Orcish war table",  log = { 50, 22, 84 } },
-    { id = "alliance", name = "Royal human table", log = { 54, 20, 86 } },
-    { id = "nightelf", name = "Moonglade table",   log = { 64, 24, 80 } },
-    { id = "dwarf",    name = "Forge-hall table",  log = { 58, 22, 84 } },
-    { id = "troll",    name = "Jungle voodoo table", log = { 70, 18, 64 } },
+    { id = "tavern",   name = "Tavern",            log = { 20, 16, 108, 270 } },
+    { id = "horde",    name = "Orcish war table",  log = { 45, 24, 74, 227 } },
+    { id = "alliance", name = "Royal human table", log = { 49, 21, 94, 249 } },
+    { id = "nightelf", name = "Moonglade table",   log = { 91, 30, 65, 237 } },
+    { id = "dwarf",    name = "Forge-hall table",  log = { 55, 24, 85, 230 } },
+    { id = "troll",    name = "Jungle voodoo table", log = { 70, 33, 47, 243 } },
 }
 
 local function Comma(n)
@@ -486,7 +487,7 @@ function UI.ApplyTheme(id, shared)
     if UI.logFrame then
         UI.logFrame:ClearAllPoints()
         UI.logFrame:SetPoint("BOTTOMLEFT", UI.frame, "BOTTOMLEFT", theme.log[1], theme.log[2])
-        UI.logFrame:SetHeight(theme.log[3])
+        UI.logFrame:SetSize(theme.log[4], theme.log[3])
     end
 end
 
