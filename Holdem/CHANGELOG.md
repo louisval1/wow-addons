@@ -1,6 +1,6 @@
 # Hold'em changelog
 
-## Unreleased (dev builds since 1.6.3)
+## 1.6.4 (production, 2026-12-20)
 
 - Rebuys only work between hands. While a hand is running, the button reads "Rebuy after this hand".
 - New host setting "Rebuys per player" when opening a table: Unlimited, Off, 1, 2, 3 or 5. The button shows how many rebuys you have left, and the table list shows each table's rule.
