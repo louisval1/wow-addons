@@ -538,7 +538,7 @@ do
   end
   local no = h.engine.handNo
   if bs.chips == 0 then
-    run(12)
+    run(25)   -- a showdown rests longer, plus a second per card still to run out
     assert(h.engine.handNo > no and bs.rebuys == 1 and not bs.topup, "top-up given and the next hand dealt")
     assert(logHas(b, "Bob topped up to 500"))
   end
