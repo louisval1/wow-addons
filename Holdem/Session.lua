@@ -62,9 +62,12 @@ Session.INVITE_EVERY = 30    -- seconds between invite lines in chat
 -- release). Returns -1, 0 or 1; nil when either can't be read.
 function Session.CompareVersions(a, b)
     local function key(v)
-        local x, y, z, dev = tostring(v or ""):match("^(%d+)%.(%d+)%.(%d+)%-?d?e?v?(%d*)$")
+        local x, y, z, rest = tostring(v or ""):match("^(%d+)%.(%d+)%.(%d+)(.*)$")
         if not x then return end
-        return { tonumber(x), tonumber(y), tonumber(z), dev == "" and 1 or 0, tonumber(dev) or 0 }
+        -- any suffix (-dev2, -rc1) marks a build from before that release
+        local dev = rest:match("^%-%a+(%d*)$")
+        if rest ~= "" and not dev then return end
+        return { tonumber(x), tonumber(y), tonumber(z), rest == "" and 1 or 0, tonumber(dev) or 0 }
     end
     local ka, kb = key(a), key(b)
     if not ka or not kb then return end
@@ -266,13 +269,14 @@ function Session:SaveTable()
     for _, s in ipairs(e.seats) do
         seats[#seats + 1] = { name = s.name, chips = s.chips, rebuys = s.rebuys or 0, away = s.away, place = s.place, muck = s.muck }
     end
-    self.env.save({
+    self.lastSave = {
         at = self.env.clock and self.env.clock() or 0,
         opts = { sb = e.baseSb, bb = e.baseBb, stack = e.stack, maxSeats = e.maxSeats, rebuys = e.rebuys,
             tourney = e.tourney, turnTime = self.turnTime, theme = self.theme, scope = self.scope, pace = self.pace },
         seats = seats, button = e.button, handNo = e.handNo, level = e.level, paused = self.paused,
         levelElapsed = self.levelStart and (self.env.now() - self.levelStart) or nil,
-    })
+    }
+    self.env.save(self.lastSave)
 end
 
 -- Host, after a /reload: seat everyone again with the chips they had when
@@ -289,7 +293,10 @@ function Session:RestoreTable(save)
             away = s.away and true or nil, place = tonumber(s.place), muck = s.muck and true or nil }
     end
     e.button = math.max(0, math.min(#e.seats, tonumber(save.button) or 0))
-    e.handNo = (tonumber(save.handNo) or 0) + 1      -- skip the number of the hand that was cut off
+    -- Skip the number of a hand that was cut off. A table that hadn't dealt
+    -- yet stays at zero, so a tournament still counts as not started.
+    local played = tonumber(save.handNo) or 0
+    e.handNo = played > 0 and played + 1 or 0
     e:SetLevel(save.level or 1)
     self.engine, self.me = e, mine
     self.history, self.stats = {}, {}
@@ -698,6 +705,19 @@ function Session:RemovePlayer(name, event)
     if name == self.me then return end
     local sealing = e.hand and e.hand.street == -1
     e:RemovePlayer(name)
+    -- During a hand the saved table isn't rewritten, so take the leaver out
+    -- of it by hand: a reload mustn't bring their seat back.
+    local sv = self.lastSave
+    if sv and self.env.save and e.hand and e.hand.street < Engine.DONE then
+        for i, seat in ipairs(sv.seats) do
+            if seat.name == name then
+                table.remove(sv.seats, i)
+                if (sv.button or 0) >= i then sv.button = sv.button - 1 end
+                break
+            end
+        end
+        self.env.save(sv)
+    end
     -- Leaving a tournament can leave one player holding all the chips.
     local champ = e:Champion()
     if champ and self.champSaid ~= champ then

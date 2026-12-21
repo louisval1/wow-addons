@@ -505,4 +505,54 @@ do
   print("spectators ok")
   reset()
 end
+-- Regressions found in review of 1.6.7 --------------------------------------------
+do
+  local C = Session.CompareVersions
+  assert(C("1.6.7-rc1", "1.6.7") == -1 and C("1.6.7-rc2", "1.6.7-rc1") == 1 and C("1.6.7x", "1.6.7") == nil)
+  -- a tournament table reloaded before its first hand still lets players join
+  local saved
+  local function hostEnv() return { save = function(t) saved = t end, clock = function() return 1 end } end
+  local host = mk("Host", nil, hostEnv())
+  host:OpenTable{sb=10, bb=20, stack=500, turnTime=30, tourney = 5}; pump()
+  assert(saved and saved.handNo == 0)
+  sessions.Host = nil; dropTimers()
+  local host2 = mk("Host", nil, hostEnv()); local bob = mk("Bob")
+  assert(host2:RestoreTable(saved) and host2.engine.handNo == 0 and not host2.engine:Champion())
+  bob:Join("Host"); pump()
+  assert(#host2.engine.seats == 2, "joining still works after an early reload")
+  reset()
+  -- a top-up queued by a player who then busts heads-up is given, and play goes on
+  local h = mk("Host"); local b = mk("Bob")
+  h:OpenTable{sb=10, bb=20, stack=500, turnTime=30, pace = "fast", rebuys = 1}; pump()
+  b:Join("Host"); pump(); run(6)
+  local _, bs = h.engine:FindSeat("Bob")
+  local hp = h.engine:InHand("Bob")
+  b:TopUp(); pump(); assert(bs.topup)
+  -- Bob loses everything he has in this hand
+  local _, hs = h.engine:FindSeat("Host")
+  hs.chips = hs.chips + bs.chips; bs.chips = 0; hp.allin = true
+  for _ = 1, 40 do
+    for _, s in pairs(sessions) do local o = s:MyOptions() if o then s:Act(o.check and "check" or "call") pump() end end
+    tick(0.25)
+    if h.engine.hand.street == Engine.DONE then break end
+  end
+  local no = h.engine.handNo
+  if bs.chips == 0 then
+    run(12)
+    assert(h.engine.handNo > no and bs.rebuys == 1 and not bs.topup, "top-up given and the next hand dealt")
+    assert(logHas(b, "Bob topped up to 500"))
+  end
+  reset()
+  -- a player who leaves mid-hand is not in the saved table any more
+  saved = nil
+  local h3 = mk("Host", nil, hostEnv()); local b3 = mk("Bob"); local c3 = mk("Cat")
+  h3:OpenTable{sb=10, bb=20, stack=500, turnTime=30}; pump()
+  b3:Join("Host"); c3:Join("Host"); pump(); run(6)
+  assert(h3.engine.hand.street >= 0 and #saved.seats == 3)
+  c3:Leave(); pump()
+  assert(#saved.seats == 2, "leaver removed from the save")
+  for _, s in ipairs(saved.seats) do assert(s.name ~= "Cat") end
+  print("review fixes ok")
+  reset()
+end
 print("features ok")

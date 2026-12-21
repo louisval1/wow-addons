@@ -192,6 +192,13 @@ end
 
 function Engine:CanStart()
     if self.hand and self.hand.street < Engine.DONE then return false, "A hand is in progress." end
+    -- Top-ups asked for during the last hand are given out first: one of
+    -- them may be what lets the next hand start.
+    local given = self:ApplyTopUps()
+    if #given > 0 then
+        self.toppedUp = self.toppedUp or {}
+        for _, name in ipairs(given) do self.toppedUp[#self.toppedUp + 1] = name end
+    end
     local n = 0
     for _, s in ipairs(self.seats) do
         if Active(s, self) then n = n + 1 end
@@ -202,7 +209,6 @@ end
 
 -- secret: host's random secret string. Returns the commitment hash.
 function Engine:BeginHand(secret)
-    self.toppedUp = self:ApplyTopUps()
     local ok, err = self:CanStart()
     if not ok then return nil, err end
     -- Move the button to the next seat that has chips.
