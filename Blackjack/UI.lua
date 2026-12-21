@@ -1286,12 +1286,12 @@ local RESULT_TAGS = {
 -- and the shoe stay clear of each other), and the seat itself sits just
 -- outside the rim, with its name plate away from the table's middle.
 local SLOTS = {
-    { rim = { 279, -3 },    hand = { 178, 46 }, seat = { 362, -13 },   side = "right" },
-    { rim = { 191, -101 },  hand = { 120, -8 }, seat = { 288, -135 },  side = "right" },
+    { rim = { 279, -3 },    hand = { 192, 66 }, seat = { 362, -13 },   side = "right" },
+    { rim = { 191, -101 },  hand = { 132, -6 }, seat = { 288, -135 },  side = "right" },
     { rim = { 78, -151 },   hand = { 53, -33 }, seat = { 80, -193 },   side = "right" },
     { rim = { -78, -151 },  hand = { -53, -33 }, seat = { -80, -193 },  side = "left" },
-    { rim = { -191, -101 }, hand = { -120, -8 }, seat = { -288, -135 }, side = "left" },
-    { rim = { -279, -3 },   hand = { -178, 46 }, seat = { -362, -13 },  side = "left" },
+    { rim = { -191, -101 }, hand = { -132, -6 }, seat = { -288, -135 }, side = "left" },
+    { rim = { -279, -3 },   hand = { -192, 66 }, seat = { -362, -13 },  side = "left" },
 }
 for _, sl in ipairs(SLOTS) do
     local dx, dy = DEALER_SPOT[1] - sl.rim[1], DEALER_SPOT[2] - sl.rim[2]
