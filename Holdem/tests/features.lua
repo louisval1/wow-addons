@@ -405,8 +405,13 @@ do
     tick(0.5)
     maxLevel = math.max(maxLevel, host.engine.level)
   end
-  run(3)
   local champ = host.engine:Champion()
+  -- nothing names the champion while the last showdown is still being shown
+  run(3)
+  for name, s in pairs(sessions) do
+    assert(not logHas(s, "wins the tournament!") and not s.view.closing, name .. " isn't told too early")
+  end
+  run(19)
   assert(maxLevel > 1 or T.now() < 180, "blinds went up (unless it ended inside level 1)")
   for name, s in pairs(sessions) do
     local places = {}
@@ -418,7 +423,18 @@ do
     assert(st[1].name == champ and st[1].place == 1 and st[2].place == 2 and st[3].place == 3, "standings by place")
   end
   local hands = host.engine.handNo
-  run(40); assert(host.engine.handNo == hands, "no more hands after the tournament")
+  -- the table counts down 30 seconds for everyone, then closes
+  for name, s in pairs(sessions) do
+    local c = s.view.closing
+    assert(c and c.champ == champ, name .. " sees the countdown")
+    local left = c.at - T.now()
+    assert(left > 0 and left <= 30, name .. " countdown " .. left)
+    assert(logHas(s, "The table closes in 30 seconds"), name .. " told about closing")
+  end
+  assert(host.engine.handNo == hands, "no more hands after the tournament")
+  run(32)
+  for name, s in pairs(sessions) do assert(s.host == nil and s.view == nil, name .. " is back in the lobby") end
+  assert(logHas(host, "You closed the table"))
   print("tournament ok (" .. hands .. " hands, level " .. maxLevel .. ")")
   reset()
   -- blind clock: level 2 after 3 minutes, announced with the deal
@@ -566,6 +582,64 @@ do
   assert(#saved.seats == 2, "leaver removed from the save")
   for _, s in ipairs(saved.seats) do assert(s.name ~= "Cat") end
   print("review fixes ok")
+  reset()
+end
+do
+  -- last player standing: the winner is named, then the table closes after 30 seconds
+  local T = _G.T
+  local mk, pump, tick, run, reset, logHas = T.mk, T.pump, T.tick, T.run, T.reset, T.logHas
+  local Engine = T.ns.Engine
+  -- plays hands at a two-player cash table until Bob has lost everything
+  local function bust(rebuys)
+    for _ = 1, 30 do
+      reset()
+      local h = mk("Host"); local b = mk("Bob")
+      h:OpenTable{sb=10, bb=20, stack=500, turnTime=30, rebuys=rebuys}; pump()
+      b:Join("Host"); pump(); run(6)
+      assert(h.engine.hand and h.engine.hand.street >= 0)
+      local _, hs = h.engine:FindSeat("Host"); local _, bs = h.engine:FindSeat("Bob")
+      local hp = h.engine:InHand("Bob")
+      hs.chips = hs.chips + bs.chips; bs.chips = 0; hp.allin = true
+      for _ = 1, 40 do
+        for _, s in pairs(T.sessions()) do local o = s:MyOptions() if o then s:Act(o.check and "check" or "call") pump() end end
+        tick(0.25)
+        if h.engine.hand.street == Engine.DONE then break end
+      end
+      if bs.chips == 0 then return h, b end
+    end
+    error("Bob never went broke")
+  end
+  -- rebuys off: Host is the last one with chips
+  local h, b = bust(0)
+  run(2)
+  assert(not b.view.closing and not logHas(b, "wins the game"), "not said while the showdown is being shown")
+  run(20)
+  for name, s in pairs(T.sessions()) do
+    local c = s.view.closing
+    assert(c and c.champ == "Host", name .. " sees the countdown")
+    assert(c.at - T.now() > 0 and c.at - T.now() <= 30)
+    assert(logHas(s, "Host is the last player with chips and wins the game! The table closes in 30 seconds"))
+  end
+  run(32)
+  assert(h.host == nil and b.host == nil and b.view == nil, "table closed, everyone back in the lobby")
+  -- unlimited rebuys: Bob can come back, so the table stays
+  h, b = bust(-1)
+  run(60)
+  assert(h.host and b.host and not b.view.closing and not h.closing, "a table with rebuys left doesn't close")
+  -- closing early, then a new table: the old countdown must not close the new one
+  h, b = bust(0)
+  run(22); assert(b.view.closing)
+  h:CloseTable(); pump()
+  assert(h.host == nil and b.host == nil and h.closing == nil)
+  h:OpenTable{sb=10, bb=20, stack=500, turnTime=30}; pump()
+  b:Join("Host"); pump(); run(40)
+  assert(h.host and b.host and not b.view.closing, "new table untouched by the old countdown")
+  -- a late watcher gets the remaining seconds
+  h, b = bust(0)
+  run(30)
+  local w = mk("Wendy"); w:Watch("Host"); pump(); run(1)
+  assert(w.view and w.view.closing and w.view.closing.at - T.now() < 25, "watcher joins the countdown in progress")
+  print("last player standing ok")
   reset()
 end
 print("features ok")

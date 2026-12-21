@@ -51,6 +51,7 @@ Session.SHOWDOWN_WAIT = 14   -- after a showdown: time to see what won,
 Session.TABLE_TTL = 30       -- seconds a discovered table stays listed
 -- The host picks how long the table rests between hands:
 -- { after everyone folded, after a showdown }.
+Session.CLOSE_AFTER = 30     -- a finished game's table closes this long after the winner is named
 Session.PACES = { fast = { 4, 9 }, normal = { 7, 14 }, slow = { 10, 20 } }
 Session.PACE_ORDER = { "fast", "normal", "slow" }
 Session.AFK_TIMEOUTS = 2     -- turns missed in a row before you're sat out
@@ -122,6 +123,7 @@ function Session:ResetTable()
     self.versionTold = nil
     self.spectating = nil    -- watching a table without a seat
     self.champSaid = nil
+    self.closing = nil       -- { champ=, at= } once the game is won and the table is about to close
     self.timeouts = {}       -- host: turns each player has missed in a row
     self.versionSeen = {}    -- host: players already told about a version gap
     self.scope = "group"     -- "group" or "guild"
@@ -130,6 +132,15 @@ end
 
 function Session:Changed(what, data)
     if self.env.onChange then self.env.onChange(self, what, data) end
+end
+
+-- Writes the held "X wins" lines of a finished hand into the log, once.
+function Session:FlushWinLog(no)
+    local h = self.hand
+    if not h or (no and h.no ~= no) or not h.winLines then return end
+    local lines = h.winLines
+    h.winLines = nil
+    for _, l in ipairs(lines) do self:Log(l) end
 end
 
 function Session:Log(text)
@@ -246,7 +257,63 @@ function Session:EncodeState(event)
         st.board, st.pot, st.currentBet, st.minRaise, st.toAct, timeLeft,
         table.concat(seats, ";"), table.concat(players, ";"), event,
         self.engine.maxSeats, self.paused and "p" or "", self.theme or "", self.scope, self.engine.rebuys,
-        self:TourneyField())
+        self:TourneyField(), self:ClosingField())
+end
+
+-- "seconds left:winner" while a finished game counts down to closing.
+function Session:ClosingField()
+    local c = self.closing
+    if not c or not c.at then return "" end
+    return math.max(0, math.floor(c.at - self.env.now() + 0.5)) .. ":" .. c.champ
+end
+
+-- Host: the one player left with chips, when nobody else can come back in.
+-- A tournament has its champion; a cash game ends this way only when the
+-- others are out of chips and out of rebuys (never with unlimited rebuys).
+function Session:LastStanding()
+    local e = self.engine
+    if not e or e.handNo == 0 then return end
+    if e.hand and e.hand.street < Engine.DONE then return end
+    if e.tourney > 0 then return e:Champion() end
+    if e.rebuys < 0 or #e.seats < 2 then return end
+    local left
+    for _, s in ipairs(e.seats) do
+        if s.chips > 0 then
+            if left then return end
+            left = s
+        elseif e.rebuys > 0 and (s.rebuys or 0) < e.rebuys then
+            return
+        end
+    end
+    return left and left.name
+end
+
+-- Host: the game is won. After `hold` seconds (time for the last showdown
+-- to be seen) everyone is told, and the table closes CLOSE_AFTER later.
+function Session:StartClosing(name, hold, text)
+    if not self.isHost or self.closing then return end
+    local e = self.engine
+    local c = { champ = name }
+    self.closing = c
+    local function go()
+        if not self.isHost or self.engine ~= e or self.closing ~= c then return end
+        if self:LastStanding() ~= name then self.closing = nil return end
+        c.at = self.env.now() + Session.CLOSE_AFTER
+        local line = ("The table closes in %d seconds."):format(Session.CLOSE_AFTER)
+        if e.tourney <= 0 then line = name .. " is the last player with chips and wins the game! " .. line end
+        self:BroadcastState(((text and text ~= "") and (text .. " ") or "") .. line)
+        self.env.after(Session.CLOSE_AFTER, function()
+            if not self.isHost or self.engine ~= e or self.closing ~= c then return end
+            if self:LastStanding() ~= name then
+                -- someone new sat down in a cash game: play on
+                self.closing = nil
+                self:BroadcastState("")
+                return
+            end
+            self:CloseTable()
+        end)
+    end
+    if hold and hold > 0 then self.env.after(hold, go) else go() end
 end
 
 -- Tournament part of the state: "minutes:level:seconds left in the level".
@@ -309,6 +376,9 @@ function Session:RestoreTable(save)
     self.levelStart = save.levelElapsed and (self.env.now() - save.levelElapsed) or nil
     self:AdvertiseTable()
     self:BroadcastState(mine .. " is back, the table carries on. A hand cut off by the reload was called off and its bets returned.")
+    -- The game was already won before the reload: finish closing the table.
+    local last = self:LastStanding()
+    if last then self:StartClosing(last, 0, "") end
     self.env.after(4, function()
         local cur = e.hand
         if self.isHost and self.engine == e and not self.paused and (not cur or cur.street == Engine.DONE) and e:CanStart() then
@@ -463,7 +533,20 @@ function Session:AfterChange(event)
             self.champSaid = h.results.champion
             outs[#outs + 1] = h.results.champion .. " wins the tournament!"
         end
-        if #outs > 0 then self:BroadcastState(table.concat(outs, " ")) end
+        -- Said only once the showdown has been seen, so it doesn't give the
+        -- result away while the cards are still turning.
+        local text = table.concat(outs, " ")
+        local hold = showdown and math.max(0, math.min(wait - 1, 9 + runout)) or 3
+        local last = self:LastStanding()
+        if last then
+            self:StartClosing(last, hold, text)
+        elseif #outs > 0 then
+            if hold > 0 then
+                self.env.after(hold, function() if self.isHost then self:BroadcastState(text) end end)
+            else
+                self:BroadcastState(text)
+            end
+        end
         local no = h.no
         self.nextHandPending = true
         self.env.after(wait, function()
@@ -728,6 +811,8 @@ function Session:RemovePlayer(name, event)
         event = event .. " " .. champ .. " wins the tournament!"
     end
     self:AfterChange(event)
+    local last = self:LastStanding()
+    if last then self:StartClosing(last, 0, "") end
     -- They left between the seal and the deal: that hand was called off, so
     -- start a fresh one for whoever is still here.
     if sealing and not e.hand and not self.paused then
@@ -956,6 +1041,9 @@ function Session:OnPlayerMessage(body, sender)
             self:Log("You joined " .. sender .. "'s table.")
         end
         v.receivedAt = self.env.now()
+        -- the game is won and the table is counting down to closing
+        local secs, champ = (f[23] or ""):match("^(%d+):(.+)$")
+        if secs then v.closing = { champ = champ, at = v.receivedAt + tonumber(secs) } end
         if not self.isHost then self.scope = v.scope end
         self.view = v
         if v.event and v.event ~= "" then self:Log(v.event) end
@@ -1004,8 +1092,18 @@ function Session:OnPlayerMessage(body, sender)
         h.shown = (f[5] or "") ~= "" and split(f[5], ",") or {}
         h.showdown = f[7] == "s" or #h.shown > 1
         self:Verify(h)
+        -- The chat line that names the winner waits until the table has
+        -- shown the cards (the window says when; this timer is the backstop).
+        h.winLines = {}
         for _, w in ipairs(h.winners) do
-            self:Log(w.name .. " wins " .. w.amount .. (w.hand and (" with " .. w.hand) or "") .. ".")
+            h.winLines[#h.winLines + 1] = w.name .. " wins " .. w.amount .. (w.hand and (" with " .. w.hand) or "") .. "."
+        end
+        local wait = tonumber(f[6]) or (h.showdown and Session.SHOWDOWN_WAIT or Session.NEXT_HAND)
+        if self.env.holdWinLog then
+            local no = h.no
+            self.env.after(math.max(0, wait - 1), function() self:FlushWinLog(no) end)
+        else
+            self:FlushWinLog(h.no)
         end
         if h.verified == false then self:Log("|cffff4040Deck check FAILED: " .. h.verifyText .. "|r") end
         self:RecordHistory(h)

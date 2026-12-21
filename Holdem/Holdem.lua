@@ -45,6 +45,7 @@ local function OnLoad()
         save = function(t) HoldemDB.hostSave = t end,
         now = GetTime,
         after = function(sec, fn) C_Timer.After(sec, fn) end,
+        holdWinLog = true,      -- the table window says when "X wins" may be written
         random = RandomHex,
         onChange = function(s, what, data)
             if what == "table" or what == "state" then

@@ -86,3 +86,8 @@ for r in range(2):
         atlas.paste(sq.resize((cell - 4, cell - 4), Image.LANCZOS), (c * cell + 2, r * cell + 2))
 atlas.save(os.path.join(OUT, "emotes.tga"))
 print("wrote emotes", atlas.size)
+
+# Champion emblem (Codex champion.png): shown when a game is won.
+champ = Image.open(os.path.join(SRC, "champion.png")).convert("RGBA").resize((256, 256), Image.LANCZOS)
+champ.save(os.path.join(OUT, "..", "champion.tga"))
+print("wrote champion", champ.size)

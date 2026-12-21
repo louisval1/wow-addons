@@ -1073,6 +1073,7 @@ end
 
 function UI.RefreshStandings()
     if not UI.standRows then return end
+    if UI.winnerKnown == false then return end      -- not before the table has named the winner
     local sess = UI.session
     local list = sess and sess:Standings() or {}
     UI.standEmpty:SetShown(#list == 0)
@@ -1124,7 +1125,9 @@ function UI.OnHistory()
     local no = hist[1] and hist[1].no
     UI.histHoldNo = no
     UI.histScroll = 0
-    C_Timer.After(UI.T.showWait + UI.T.payWait + UI.T.payFly + 1.5, function()
+    -- Normally let go by the table the moment the winner is named; this
+    -- timer only covers a result the table never animated.
+    C_Timer.After(20, function()
         if UI.histHoldNo == no then UI.histHoldNo = nil end
         UI.RefreshHistory()
     end)
@@ -1204,11 +1207,12 @@ function UI.CreateBanner(felt)
     UI.banner = b
 end
 
-function UI.ShowBanner(title, sub, delay)
+function UI.ShowBanner(title, sub, delay, stay)
     local b = UI.banner
     if not b then return end
     b.gen = b.gen + 1
     local gen = b.gen
+    b.stay = nil
     C_Timer.After(delay or 0, function()
         if b.gen ~= gen then return end
         b.title:SetText(title)
@@ -1220,6 +1224,7 @@ function UI.ShowBanner(title, sub, delay)
             b:SetAlpha(p)
             b:SetScale(0.7 + 0.3 * p)
         end, function()
+            if stay then b.stay = true return end      -- up until hidden
             C_Timer.After(UI.T.banner, function()
                 if b.gen ~= gen then return end
                 UI.Tween(0.6, function(p) if b.gen == gen then b:SetAlpha(1 - p) end end,
@@ -1230,7 +1235,85 @@ function UI.ShowBanner(title, sub, delay)
 end
 
 function UI.HideBanner()
-    if UI.banner then UI.banner.gen = UI.banner.gen + 1 UI.banner:Hide() end
+    if UI.banner then UI.banner.gen = UI.banner.gen + 1 UI.banner.stay = nil UI.banner:Hide() end
+end
+
+-- The game is won: the winner's name stays up in the middle with the
+-- seconds left before the table closes, and chips rain on their seat.
+function UI.ClosingText(c)
+    local left = math.max(0, math.ceil(c.at - GetTime()))
+    return "Table closes in " .. left .. (left == 1 and " second" or " seconds")
+end
+
+function UI.CreateCelebration(felt)
+    local f = CreateFrame("Frame", nil, felt)
+    f:SetSize(460, 176)
+    f:SetPoint("CENTER", felt, "CENTER", 0, 0)
+    f:SetFrameLevel(felt:GetFrameLevel() + 50)
+    local bg = f:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetTexture(LOBBY .. "input.blp")
+    bg:SetVertexColor(1, 1, 1, 0.96)
+    -- emblem on the left, the name and the countdown in a column beside it
+    local emblem = f:CreateTexture(nil, "ARTWORK")
+    emblem:SetTexture(MEDIA .. "champion.blp")
+    emblem:SetSize(156, 156)
+    emblem:SetPoint("LEFT", f, "LEFT", 14, 0)
+    local ribbon = f:CreateTexture(nil, "ARTWORK")
+    ribbon:SetTexture(MEDIA .. "banner.blp")
+    ribbon:SetSize(280, 50)
+    ribbon:SetPoint("TOP", f, "TOPLEFT", 308, -26)
+    f.name = LobbyText(f, 18, 1, 0.88, 0.5, HEADING_FONT)
+    f.name:SetPoint("CENTER", ribbon, "CENTER", 0, 3)
+    f.name:SetWidth(196)
+    if f.name.SetWordWrap then f.name:SetWordWrap(false) end
+    f.what = LobbyText(f, 16, 1, 0.84, 0.3, HEADING_FONT)
+    f.what:SetPoint("TOP", f, "TOPLEFT", 308, -96)
+    f.count = LobbyText(f, 12, 0.92, 0.9, 0.82)
+    f.count:SetPoint("TOP", f, "TOPLEFT", 308, -128)
+    f:Hide()
+    UI.champFrame = f
+end
+
+function UI.Celebrate(c, tourney)
+    local f = UI.champFrame
+    if not f then return end
+    local key = c.champ .. ":" .. tostring(UI.session and UI.session.host)
+    if UI.celebrating == key then return end
+    UI.celebrating = key
+    if UI.HideShowcase then UI.HideShowcase() end
+    if UI.HideBanner then UI.HideBanner() end
+    for _, card in ipairs(UI.board or {}) do if type(card.shown) == "string" then card:SetAlpha(1) end end
+    f.name:SetText(c.champ)
+    f.what:SetText(tourney and "wins the tournament!" or "wins the game!")
+    f.count:SetText(UI.ClosingText(c))
+    f:SetAlpha(0)
+    f:Show()
+    UI.Tween(0.5, function(p)
+        if UI.celebrating ~= key then return end
+        f:SetAlpha(p)
+        f:SetScale(0.75 + 0.25 * p)
+    end, nil, 0, nil, "out")
+    Sound("pot_win")
+    local gen = UI.animGen
+    for burst = 0, 5 do
+        C_Timer.After(0.4 + burst * 1.3, function()
+            if UI.celebrating ~= key or UI.animGen ~= gen or not UI.felt:IsVisible() then return end
+            local slot = UI.slotOf and UI.slotOf[c.champ]
+            if not slot then return end
+            local x, y = UI.SeatXY(slot, 0, 22)
+            for k = 0, 4 do
+                Fly(UI.felt, "chip", (k - 2) * 46, 150, x, y,
+                    { dur = 0.9, arc = 40, delay = k * 0.09, land = k == 0 and "chip_throw" or nil })
+            end
+        end)
+    end
+end
+
+function UI.StopCelebration()
+    if not UI.celebrating then return end
+    UI.celebrating = nil
+    if UI.champFrame then UI.champFrame:Hide() end
 end
 
 -- Showdown showcase: the winner's two cards, big, in the middle of the
@@ -2061,7 +2144,7 @@ function UI.CreateTable(f)
 
     local felt = CreateFrame("Frame", nil, t)
     UI.felt = felt
-    C_Timer.After(0, function() UI.CreateBanner(felt) UI.CreateShowcase(felt) end)
+    C_Timer.After(0, function() UI.CreateBanner(felt) UI.CreateShowcase(felt) UI.CreateCelebration(felt) end)
     felt:SetSize(780, 390)
     felt:SetPoint("TOP", 0, -67)
     local tt = felt:CreateTexture(nil, "BACKGROUND")
@@ -2379,6 +2462,7 @@ local T = {
     boardWait = 0.6,    -- new board cards lie face down before turning
     boardGap = 0.55,    -- between flop cards turning
     showWait = 1.4,     -- before showdown cards turn
+    showHold = 2.4,     -- the turned cards are left to be read before the winner is named
     payWait = 1.7,      -- before the pot slides to the winner
     payFly = 1.0,
     banner = 3.2,       -- how long the winner banner stays up
@@ -2422,6 +2506,7 @@ local function Animate(v, handInfo, slotOf)
         UI.betHold = {}
         if UI.HideBanner then UI.HideBanner() end
         if UI.HideShowcase then UI.HideShowcase() end
+        UI.StopCelebration()
         for _, c in ipairs(UI.board) do c:Reset() end
         for _, seat in ipairs(UI.seats) do for _, c in ipairs(seat.cards) do c:Reset() end end
         Sound("shuffle")
@@ -2527,8 +2612,23 @@ local function PayWinners(v, handInfo, slotOf)
     if not (done and handInfo and handInfo.winners) or anim.paid or v.handNo ~= anim.handNo then return end
     anim.paid = true
     local now, felt = GetTime(), UI.felt
-    local wait = math.max(T.payWait, (anim.busyUntil or 0) - now + 0.4,
-        (anim.revealDone or 0) - now + T.showWait + 0.25 + 2 * FLIP_HALF + 0.6)
+    local wait = math.max(T.payWait, (anim.busyUntil or 0) - now + 0.4)
+    if handInfo.showdown then
+        -- Every hand at the showdown is turned over and left to be read
+        -- before anything on screen says who won.
+        wait = math.max(wait, T.showWait, (anim.revealDone or 0) - now + 0.3)
+            + 0.25 + 2 * FLIP_HALF + T.showHold
+    end
+    -- Nothing names the winner before this moment: no tag, no chips, no
+    -- chat line, no panel.
+    anim.winAt = now + wait
+    local hno = v.handNo
+    C_Timer.After(wait + 0.02, function()
+        local sess = UI.session
+        if sess and sess.FlushWinLog then sess:FlushWinLog(hno) end
+        UI.Refresh()
+        if UI.histHoldNo then UI.histHoldNo = nil UI.RefreshHistory() end
+    end)
     for i, w in ipairs(handInfo.winners) do
         local slot = slotOf[w.name]
         if slot then
@@ -2557,7 +2657,7 @@ local function PayWinners(v, handInfo, slotOf)
             for _, x in ipairs(handInfo.winners) do names[#names + 1] = x.name end
             title = "Split pot: " .. table.concat(names, " & ")
         end
-        UI.ShowShowcase(Cards.Split(holes), best or {}, w1.hand or Cards.HandName(cards), title, wait - 0.4,
+        UI.ShowShowcase(Cards.Split(holes), best or {}, w1.hand or Cards.HandName(cards), title, wait,
             Cards.Split(handInfo.fullBoard))
     elseif UI.ShowBanner then
         local w = handInfo.winners[1]
@@ -2586,6 +2686,7 @@ function UI.RefreshTable()
         -- away from a table: back to your own style
         local own = UI.db.theme or "tavern"
         if UI.themeId ~= own then UI.ApplyTheme(own, true) end
+        UI.StopCelebration()
         for _, seat in ipairs(UI.seats) do seat:Hide() end
         for _, b in ipairs(UI.bets) do b:Hide() end
         for _, c in ipairs(UI.board) do c:Reset() end
@@ -2687,6 +2788,9 @@ function UI.RefreshTable()
             if not shown[name] then shown[name], chose[name] = handInfo.revealedHoles[name], true end
         end
     end
+    -- Has the table been told who won yet? Not until the cards have turned.
+    local known = done and anim.paid and anim.handNo == v.handNo and GetTime() >= (anim.winAt or 0)
+    UI.winnerKnown = known or not done
     for _, seat in ipairs(UI.seats) do seat:Hide() end
     for _, b in ipairs(UI.bets) do b:Hide() end
     UI.dealer:Hide()
@@ -2695,26 +2799,33 @@ function UI.RefreshTable()
         local seat = UI.seats[slot]
         seat:Show()
         seat.name:SetText(s.name)
-        seat.chips:SetText(Comma(s.chips))
+        local chips = s.chips
+        if done and not known and winners[s.name] then
+            chips = math.max(0, chips - (winners[s.name].amount or 0))   -- the pot isn't theirs on screen yet
+        end
+        seat.chips:SetText(Comma(chips))
         UI.SetPortrait(seat.portrait, s.name)
         local p = inHand and players[s.name]
         local toAct = v.toAct == s.name and not done
         seat.glow:SetShown(toAct)
         seat.plate.hl:SetShown(toAct)
-        if winners[s.name] and done then
+        if v.closing and known and s.name == v.closing.champ then
+            seat:SetTag(v.tourney and "CHAMPION" or "WINNER", 0.92, 0.72, 0.15, true)
+            seat.ring:SetVertexColor(1, 0.85, 0.3)
+        elseif winners[s.name] and known then
             seat:SetTag("WINNER +" .. Comma(winners[s.name].amount), 0.92, 0.72, 0.15, true)
             seat.ring:SetVertexColor(0.5, 1, 0.5)
         else
             seat.ring:SetVertexColor(toAct and 1 or 0.8, toAct and 0.82 or 0.8, toAct and 0 or 0.8)
             if toAct then
                 seat:SetTag("...", 1, 0.82, 0, true)       -- countdown filled by UpdateTimer
-            elseif s.place and s.place > 1 and s.chips == 0 then
+            elseif s.place and s.place > 1 and s.chips == 0 and (known or not done) then
                 seat:SetTag("OUT  ·  " .. ns.Session.Ordinal(s.place):upper(), 0.3, 0.3, 0.32)
             elseif p and chose[s.name] then
                 seat:SetTag("SHOWS", 0.2, 0.45, 0.7)
             elseif p and p.folded then
                 seat:SetTag("FOLD", 0.42, 0.42, 0.42)
-            elseif p and done and handInfo and handInfo.showdown and not shown[s.name] then
+            elseif p and known and handInfo and handInfo.showdown and not shown[s.name] then
                 seat:SetTag("MUCK", 0.42, 0.42, 0.42)
             elseif p and p.allin then
                 seat:SetTag("ALL-IN", 0.8, 0.12, 0.14)
@@ -2723,7 +2834,7 @@ function UI.RefreshTable()
                 seat:SetTag(tg[1], tg[2], tg[3], tg[4])
             elseif inHand and not done and not p then
                 seat:SetTag("SITTING OUT", 0.3, 0.3, 0.32)
-            elseif s.chips == 0 then
+            elseif s.chips == 0 and (known or not done) then
                 seat:SetTag("OUT OF CHIPS", 0.3, 0.3, 0.32)
             elseif s.away then
                 seat:SetTag("SITTING OUT", 0.3, 0.3, 0.32)
@@ -2769,7 +2880,14 @@ function UI.RefreshTable()
     local status = ""
     if handInfo and handInfo.hole and inHand and not dealing then
         local mine = Cards.Split(handInfo.hole)
-        for _, c in ipairs(Cards.Split(boardStr)) do mine[#mine + 1] = c end
+        if done and not known then
+            -- only the table cards that have already been turned over
+            for _, c in ipairs(UI.board) do
+                if type(c.shown) == "string" and c.shown ~= "back" then mine[#mine + 1] = c.shown end
+            end
+        else
+            for _, c in ipairs(Cards.Split(boardStr)) do mine[#mine + 1] = c end
+        end
         if #mine >= 5 then status = "You have: " .. Cards.HandName(mine) end
     end
     UI.handName:SetText(status)
@@ -2830,7 +2948,7 @@ function UI.RefreshTable()
     -- Top up: a short stack back to the starting amount, at the cost of a
     -- rebuy. Queued during a hand, given out before the next deal.
     local canTop = mySeat and mySeat.chips > 0 and mySeat.chips < (v.stack or 0)
-        and limit ~= 0 and (left == nil or left > 0)
+        and limit ~= 0 and (left == nil or left > 0) and (known or not done)
     UI.topupBtn:SetShown(canTop and true or false)
     if canTop then
         UI.topupBtn:SetText(mySeat.topup and "Top up queued" or ("Top up to " .. Comma(v.stack)))
@@ -2840,7 +2958,7 @@ function UI.RefreshTable()
     UI.inviteBtn:SetShown(sess.isHost and #v.seats < (v.maxSeats or 6) and not started)
     -- Show my cards: the hand is over, I was dealt in, and they are still hidden.
     local canShowCards = done and handInfo and handInfo.done and handInfo.hole and handInfo.revealedHoles
-        and meP and not shown[sess.me] and true or false
+        and meP and not shown[sess.me] and known and true or false
     UI.showBtn:SetShown(canShowCards)
     -- Watching
     local watching = sess.spectating and true or false
@@ -2854,6 +2972,9 @@ function UI.RefreshTable()
     UI.UpdateTourney()
     local myInHand = meP and inHand and not done
     local canShow = mySeat and mySeat.chips == 0 and limit ~= 0 and (left == nil or left > 0) and not myInHand
+        and (known or not done)
+    -- The game is won: celebrate, once the last hand has been shown.
+    if v.closing and (known or not done) then UI.Celebrate(v.closing, v.tourney) elseif not v.closing then UI.StopCelebration() end
     UI.rebuyBtn:SetShown(canShow and true or false)
     if canShow then
         local between = not inHand or done
@@ -2893,7 +3014,7 @@ function UI.UpdateTourney()
     local champ
     for _, s in ipairs(v.seats) do if s.place == 1 then champ = s.name end end
     local text
-    if champ then
+    if champ and UI.winnerKnown ~= false then
         text = "Tournament over"
     else
         text = ("Level %d  ·  %s/%s"):format(tm.level, Comma(v.sb or 0), Comma(v.bb or 0))
@@ -2916,13 +3037,7 @@ function UI.UpdateTourney()
     UI.tourneyText:SetText(text)
     UI.tourneyText:Show() UI.tourneyPill:Show()
     -- The winner gets the banner, once.
-    if champ and UI.champShown ~= champ .. ":" .. sess.host then
-        UI.champShown = champ .. ":" .. sess.host
-        UI.ShowBanner(champ .. " wins the tournament!", "Last one standing", 6)
-        Sound("pot_win", 6)
-    elseif not champ then
-        UI.champShown = nil
-    end
+    -- (the winner's banner and the closing countdown are UI.Celebrate)
 end
 
 function UI.UpdateTimer()
@@ -2934,6 +3049,11 @@ function UI.UpdateTimer()
     if v and h and h.done and h.doneAt and h.no == v.handNo and UI.waitText and not sess.paused then
         local left = math.ceil(h.nextIn - (GetTime() - h.doneAt))
         UI.waitText:SetText(left > 0 and ("Next hand in " .. left .. "s") or "")
+    end
+    if v and v.closing and UI.waitText then
+        local text = UI.ClosingText(v.closing)
+        UI.waitText:SetText(text)
+        if UI.celebrating and UI.champFrame then UI.champFrame.count:SetText(text) end
     end
     if UI.seats then for _, seat in ipairs(UI.seats) do seat.timer:Hide() end end
     if not v or not v.toAct or not v.timeLeft or not UI.slotOf then return end

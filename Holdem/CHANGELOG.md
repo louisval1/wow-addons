@@ -3,6 +3,8 @@
 ## Unreleased (dev builds since 1.6.7)
 
 - The winner reveal at a showdown now shows all seven cards: the winner's two cards and the five table cards, with the five that make the hand lit and the other two dimmed.
+- Nothing names the winner before the cards are shown. At a showdown every hand is turned over and left for a couple of seconds first; only then do the winner panel, the WINNER tag, the chips, the chat line, the hand history and the standings change. This matters most in all-in hands, where the result used to show while the table cards were still being dealt. Tournament knock-out lines wait the same way.
+- When only one player is left, the game celebrates them with a champion panel and the table closes by itself 30 seconds later, with a countdown everyone sees. This happens at the end of a tournament, and in a cash game when one player has all the chips and nobody else has a rebuy left (never with unlimited rebuys). Leave and Close table still work during the countdown.
 - Tournaments no longer start by themselves. The host presses Start once everyone has sat down, so nobody is locked out by the first deal. The blind clock begins with that first hand. Cash games still deal automatically as before.
 
 ## 1.6.7 (production, 2026-12-21)

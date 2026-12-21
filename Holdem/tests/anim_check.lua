@@ -135,6 +135,35 @@ for i = 1, 100 do advance(0.1); pump() end
 assert(bob.engine.handNo > stalledAt, "game did not resume after coming back")
 print("sit out ok, resumed at hand", bob.engine.handNo)
 assert(tooSoon == 0, "next hand came before the winning hand was shown")
+-- the winner is not named anywhere until the showdown cards have turned
+do
+  local U = ns.UI
+  local function wins(no)
+    local n = 0
+    for _, l in ipairs(alice.log) do if l:find(" wins %d") then n = n + 1 end end
+    return n
+  end
+  local found, before
+  for i = 1, 4000 do
+    before = wins()
+    advance(0.1); pump()
+    local o, bo = alice:MyOptions(), bob:MyOptions()
+    if o then alice:Act(o.check and "check" or "call") pump() elseif bo then bob:Act(bo.check and "check" or "call") pump() end
+    local h = alice.hand
+    if h and h.done and h.showdown then found = h break end
+  end
+  assert(found, "a showdown happened")
+  U.Refresh()
+  assert(U.winnerKnown == false, "winner held back when the result arrives")
+  assert(found.winLines, "no 'wins' line in the log yet")
+  assert(not U.showcase:IsShown(), "winner panel not up yet")
+  advance(1.5); U.Refresh()
+  assert(U.winnerKnown == false and found.winLines, "still held while the cards turn")
+  for _ = 1, 100 do advance(0.1) end
+  U.Refresh()
+  assert(U.winnerKnown == true and not found.winLines and alice.log[#alice.log]:find(" wins %d") and U.showcase:IsShown(), "winner named once the cards are up")
+  print("winner hold ok")
+end
 -- show my cards: after a fold win the button appears for both players, and
 -- pressing it turns the cards over on the other side
 do
@@ -149,6 +178,8 @@ do
   end
   assert(found, "Bob won a hand by a fold")
   U.Refresh()
+  assert(not U.showBtn:IsShown(), "nothing about the result before the table has shown it")
+  for _ = 1, 80 do advance(0.1) U.Refresh() if U.showBtn:IsShown() then break end end
   assert(U.showBtn:IsShown(), "folded player is offered Show my cards")
   U.showBtn:Click(); pump(); U.Refresh()
   assert(found.volShown and found.volShown[alice.me], "Alice's cards are marked shown")
