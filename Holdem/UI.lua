@@ -705,7 +705,7 @@ end
 -- Hand history: a panel attached to the right of the window that slides
 -- out and back with the tab on its edge. One row per hand: the winner, the
 -- pot, and at a showdown the winning hand and the winner's two cards.
-local HIST_W, ROW_H, HIST_ROWS = 250, 62, 9
+local HIST_W, ROW_H, HIST_ROWS = 250, 66, 8
 function UI.CreateHistory(f)
     local holder = CreateFrame("Frame", nil, f)
     holder:SetPoint("TOPLEFT", f, "TOPRIGHT", -6, -24)
@@ -732,27 +732,27 @@ function UI.CreateHistory(f)
         r:SetSize(HIST_W - 28, ROW_H)
         r:SetPoint("TOP", 0, -44 - (i - 1) * ROW_H)
         r.no = LobbyText(r, 11, 0.7, 0.68, 0.6)
-        r.no:SetPoint("TOPLEFT", 2, -4)
+        r.no:SetPoint("TOPLEFT", 2, -10)
         r.pot = LobbyText(r, 14, 1, 0.84, 0.3)
-        r.pot:SetPoint("TOPRIGHT", -2, -3)
+        r.pot:SetPoint("TOPRIGHT", -2, -9)
         r.name = LobbyText(r, 13, 1, 1, 1)
-        r.name:SetPoint("TOPLEFT", 2, -20)
+        r.name:SetPoint("TOPLEFT", 2, -25)
         r.name:SetWidth(HIST_W - 100)
         r.name:SetJustifyH("LEFT")
         if r.name.SetWordWrap then r.name:SetWordWrap(false) end
         r.hand = LobbyText(r, 12, 1, 0.82, 0.45)
-        r.hand:SetPoint("TOPLEFT", 2, -38)
+        r.hand:SetPoint("TOPLEFT", 2, -42)
         r.cards = {}
         for c = 1, 2 do
             local card = r:CreateTexture(nil, "ARTWORK")
-            card:SetSize(26, 37)
-            card:SetPoint("BOTTOMRIGHT", -2 - (2 - c) * 28, 6)
+            card:SetSize(22, 31)
+            card:SetPoint("BOTTOMRIGHT", -2 - (2 - c) * 24, 6)
             r.cards[c] = card
         end
         local d = r:CreateTexture(nil, "ARTWORK")
         d:SetTexture(LOBBY .. "divider.blp")
         d:SetSize(HIST_W - 30, 12)
-        d:SetPoint("BOTTOM", 0, -6)
+        d:SetPoint("CENTER", r, "BOTTOM", 0, 0)
         r:Hide()
         UI.histRows[i] = r
     end
