@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The 3D dealer is no longer cut off at the head: the whole model is drawn, with the legs hidden behind the table. /blackjack dealer 1.2 now changes the dealer's size (0.5 to 1.5).
+
 ## 1.0.0-dev2 (2026-12-21)
 
 The table redesign, with new Codex art.

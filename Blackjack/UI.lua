@@ -1522,15 +1522,31 @@ UI.DEALERS = {
 -- Animation ids: stand, talk, wave, bow, cheer, laugh, applaud.
 local ANIM = { stand = 0, talk = 60, wave = 67, bow = 66, cheer = 68, laugh = 70, applaud = 80 }
 
+-- The model is drawn whole, head to toe, in a frame that runs down behind the
+-- table: the felt hides the legs, so the head can never be zoomed out of view.
+local DEALER_H = 270
+function UI.SizeDealer()
+    local h = DEALER_H * (UI.db.dealerSize or 1)
+    UI.dealer:SetSize(h, h)
+end
+
+-- The camera and animation only stick once the model has loaded.
+local function PoseDealer(m)
+    pcall(m.SetPortraitZoom, m, 0)
+    pcall(m.SetFacing, m, 0)
+    pcall(m.SetAnimation, m, ANIM.stand)
+end
+
 function UI.CreateDealer(t)
     if not UI.db.dealer3d then return end
     local ok, m = pcall(CreateFrame, "PlayerModel", nil, t)
     if not ok or not m then return end
     UI.dealer = m
-    m:SetSize(240, 128)
+    UI.SizeDealer()
     m:SetPoint("TOP", t, "TOP", 0, -50)
     m:SetFrameLevel(t:GetFrameLevel() + 1)
     UI.dealerModelId = nil
+    pcall(m.SetScript, m, "OnModelLoaded", PoseDealer)
     -- a model frame can drop its model while hidden: load it again on show
     m:SetScript("OnShow", function()
         UI.dealerModelId = nil
@@ -1546,9 +1562,7 @@ function UI.SetDealerModel(themeId)
     if UI.dealerModelId == d[1] then return end
     UI.dealerModelId = d[1]
     if not pcall(m.SetDisplayInfo, m, d[1]) then pcall(m.SetCreature, m, d[2]) end
-    pcall(m.SetPortraitZoom, m, UI.db.dealerZoom or 0.35)
-    pcall(m.SetFacing, m, 0)
-    pcall(m.SetAnimation, m, ANIM.stand)
+    PoseDealer(m)
 end
 
 -- Plays one of the ANIM gestures, then goes back to standing.
