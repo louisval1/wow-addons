@@ -1621,11 +1621,13 @@ function UI.CreateTable(f)
 
     UI.dealerLabel = Pill(felt, 12, 1, 0.93, 0.75)
     UI.phase = Pill(felt, 12, 1, 0.86, 0.55)
-    UI.phase:SetPoint("CENTER", felt, "CENTER", -190, 82)
+    UI.phase:SetPoint("CENTER", felt, "CENTER", -250, 236)
     UI.verify = Pill(felt, 10, 0.45, 1, 0.5)
-    UI.verify:SetPoint("CENTER", felt, "CENTER", -190, 56)
+    UI.verify:SetPoint("CENTER", felt, "CENTER", -250, 210)
     UI.rulesText = Pill(felt, 10, 1, 0.9, 0.6)
-    UI.rulesText:SetPoint("CENTER", felt, "CENTER", -190, 32)
+    UI.rulesText:SetPoint("CENTER", felt, "CENTER", -250, 184)
+    -- the three plaques on the left share one width, so they stack neatly
+    UI.leftPills = { UI.phase.pill, UI.verify.pill, UI.rulesText.pill }
 
     UI.activeGlow = felt:CreateTexture(nil, "BORDER")
     UI.activeGlow:SetTexture(MEDIA .. "glow.blp")
@@ -1663,23 +1665,24 @@ function UI.CreateTable(f)
     -- Betting: chips add to the amount, then Place bet sends it.
     UI.chipBtns = {}
     for i = 1, 4 do
-        local b = ChipButton(bar, i, 52, function(self)
+        local b = ChipButton(bar, i, 48, function(self)
             local v = s().view
             if not v then return end
             local cur = tonumber(UI.betBox:GetText()) or 0
             UI.betBox:SetText(tostring(cur + self.amount))
             Sound("chip_throw")
         end)
-        b:SetPoint("CENTER", bar, "TOPLEFT", 350 + (i - 1) * 62, -34)
+        b:SetPoint("CENTER", bar, "TOPLEFT", 360 + (i - 1) * 62, -38)
+        if i == 1 then b.label:SetTextColor(0.1, 0.12, 0.3) b.label:SetFont(FONT, 12, "") end
         UI.chipBtns[i] = b
     end
-    UI.betBox = GoldBox(bar, 104, 32)
-    UI.betBox:SetPoint("CENTER", bar, "TOPLEFT", 640, -34)
+    UI.betBox = GoldBox(bar, 112, 32)
+    UI.betBox:SetPoint("CENTER", bar, "TOPLEFT", 642, -38)
     UI.betBox:SetScript("OnTextChanged", function() UI.UpdateBetLabel() end)
-    UI.clearBtn = AddIcon(ActionButton(bar, "CLEAR", 104, 34, 0.32, 0.32, 0.36, function() UI.betBox:SetText("") end, "gray"), 8, 26)
-    UI.clearBtn:SetPoint("CENTER", bar, "TOPLEFT", 756, -34)
+    UI.clearBtn = AddIcon(ActionButton(bar, "CLEAR", 114, 34, 0.32, 0.32, 0.36, function() UI.betBox:SetText("") end, "gray"), 8, 26)
+    UI.clearBtn:SetPoint("CENTER", bar, "TOPLEFT", 769, -38)
 
-    UI.rebetBtn = AddIcon(ActionButton(bar, "REBET", 130, 50, 0.25, 0.62, 0.28, function()
+    UI.rebetBtn = AddIcon(ActionButton(bar, "REBET", 150, 50, 0.25, 0.62, 0.28, function()
         local sess = s()
         if sess.lastBet then
             local amt = UI.ClampBet(sess.lastBet)
@@ -1688,9 +1691,9 @@ function UI.CreateTable(f)
         end
     end, "green"), 7, 38)
     UI.rebetBtn:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 336, 16)
-    UI.unbetBtn = ActionButton(bar, "TAKE BACK", 130, 50, 0.78, 0.2, 0.2, function() s():Bet(0) end, "red")
+    UI.unbetBtn = ActionButton(bar, "TAKE BACK", 150, 50, 0.78, 0.2, 0.2, function() s():Bet(0) end, "red")
     UI.unbetBtn:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 336, 16)
-    UI.betBtn = ActionButton(bar, "PLACE BET", 230, 50, 0.92, 0.52, 0.12, function()
+    UI.betBtn = ActionButton(bar, "PLACE BET", 328, 50, 0.92, 0.52, 0.12, function()
         local v = s().view
         if not v then return end
         local amt = UI.ClampBet(tonumber(UI.betBox:GetText()) or v.minBet)
@@ -1703,22 +1706,22 @@ function UI.CreateTable(f)
 
     -- Playing: one row of big buttons with icons, Surrender small above.
     local function act(kind) return function() s():Act(kind) end end
-    UI.hitBtn = AddIcon(ActionButton(bar, "HIT", 118, 50, 0.25, 0.62, 0.28, act("hit"), "green"), 1, 38)
-    UI.standBtn = AddIcon(ActionButton(bar, "STAND", 118, 50, 0.78, 0.2, 0.2, act("stand"), "red"), 2, 38)
-    UI.doubleBtn = AddIcon(ActionButton(bar, "DOUBLE", 128, 50, 0.92, 0.52, 0.12, act("double"), "orange"), 3, 38)
-    UI.splitBtn = AddIcon(ActionButton(bar, "SPLIT", 118, 50, 0.32, 0.32, 0.36, act("split"), "gray"), 4, 38)
+    UI.hitBtn = AddIcon(ActionButton(bar, "HIT", 116, 50, 0.25, 0.62, 0.28, act("hit"), "green"), 1, 38)
+    UI.standBtn = AddIcon(ActionButton(bar, "STAND", 116, 50, 0.78, 0.2, 0.2, act("stand"), "red"), 2, 38)
+    UI.doubleBtn = AddIcon(ActionButton(bar, "DOUBLE", 124, 50, 0.92, 0.52, 0.12, act("double"), "orange"), 3, 38)
+    UI.splitBtn = AddIcon(ActionButton(bar, "SPLIT", 116, 50, 0.32, 0.32, 0.36, act("split"), "gray"), 4, 38)
     UI.surrenderBtn = AddIcon(ActionButton(bar, "Surrender", 118, 30, 0.32, 0.32, 0.36, act("surrender"), "gray"), 5, 24)
-    UI.hitBtn:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 320, 16)
-    UI.standBtn:SetPoint("LEFT", UI.hitBtn, "RIGHT", 8, 0)
-    UI.doubleBtn:SetPoint("LEFT", UI.standBtn, "RIGHT", 8, 0)
-    UI.splitBtn:SetPoint("LEFT", UI.doubleBtn, "RIGHT", 8, 0)
+    UI.hitBtn:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 336, 16)
+    UI.standBtn:SetPoint("LEFT", UI.hitBtn, "RIGHT", 6, 0)
+    UI.doubleBtn:SetPoint("LEFT", UI.standBtn, "RIGHT", 6, 0)
+    UI.splitBtn:SetPoint("LEFT", UI.doubleBtn, "RIGHT", 6, 0)
     UI.surrenderBtn:SetPoint("BOTTOMRIGHT", UI.splitBtn, "TOPRIGHT", 0, 10)
     UI.playWidgets = { UI.hitBtn, UI.standBtn, UI.doubleBtn, UI.splitBtn, UI.surrenderBtn }
 
     -- Insurance question.
-    UI.insureBtn = AddIcon(ActionButton(bar, "INSURANCE", 210, 50, 0.25, 0.62, 0.28, function() s():Insure(true) end, "green"), 6, 38)
-    UI.noInsureBtn = ActionButton(bar, "NO INSURANCE", 180, 50, 0.78, 0.2, 0.2, function() s():Insure(false) end, "red")
-    UI.insureBtn:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 380, 16)
+    UI.insureBtn = AddIcon(ActionButton(bar, "INSURANCE", 240, 50, 0.25, 0.62, 0.28, function() s():Insure(true) end, "green"), 6, 38)
+    UI.noInsureBtn = ActionButton(bar, "NO INSURANCE", 240, 50, 0.78, 0.2, 0.2, function() s():Insure(false) end, "red")
+    UI.insureBtn:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 336, 16)
     UI.noInsureBtn:SetPoint("LEFT", UI.insureBtn, "RIGHT", 10, 0)
     UI.insureWidgets = { UI.insureBtn, UI.noInsureBtn }
 
@@ -1737,20 +1740,28 @@ function UI.CreateTable(f)
     end)
     UI.leaveBtn = PlaqueButton(t, "Leave", 118, 30, 13, "leave", function() s():Leave() UI.Refresh() end)
     UI.leaveBtn:SetPoint("TOPRIGHT", t, "TOPRIGHT", -40, -9)
-    UI.pauseBtn:SetPoint("RIGHT", UI.leaveBtn, "LEFT", -4, 0)
-    UI.dealBtn:SetPoint("RIGHT", UI.pauseBtn, "LEFT", -4, 0)
+    -- the host's Deal now and Pause sit just above the console on the
+    -- right, so the title bar stays clear
+    UI.pauseBtn:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", -16, 140)
+    UI.dealBtn:SetPoint("RIGHT", UI.pauseBtn, "LEFT", -6, 0)
     for _, b in ipairs({ UI.dealBtn, UI.pauseBtn, UI.leaveBtn }) do b:SetFrameLevel(t:GetFrameLevel() + 6) end
     -- Rebuy only shows when you can't cover the minimum bet.
     UI.rebuyBtn = PlaqueButton(bar, "Rebuy", 220, 46, 18, "rebuy", function() s():Rebuy() end)
-    UI.rebuyBtn:SetPoint("BOTTOM", bar, "BOTTOMLEFT", 590, 18)
+    UI.rebuyBtn:SetPoint("BOTTOM", bar, "BOTTOMLEFT", 581, 18)
     UI.waitText = Text(bar, 13, "OUTLINE", 0.9, 0.9, 0.95)
-    UI.waitText:SetPoint("CENTER", bar, "BOTTOMLEFT", 590, 82)
+    UI.waitText:SetPoint("CENTER", bar, "BOTTOMLEFT", 581, 82)
 
     -- Sit out: stays on until unticked. The box shows what the host has
     -- recorded, so it is only ticked once the host has taken it.
+    -- both boxes sit on a dark plaque so they read on any room art
+    local plaque = t:CreateTexture(nil, "ARTWORK")
+    plaque:SetTexture(MEDIA .. "lobby\\input.blp")
+    plaque:SetSize(300, 32)
+    plaque:SetPoint("BOTTOMLEFT", t, "BOTTOMLEFT", 12, 137)
+    UI.optPlaque = plaque
     local sit = CreateFrame("CheckButton", nil, UI.tablePanel, "UICheckButtonTemplate")
     sit:SetSize(26, 26)
-    sit:SetPoint("BOTTOMLEFT", UI.tablePanel, "BOTTOMLEFT", 16, 138)
+    sit:SetPoint("BOTTOMLEFT", UI.tablePanel, "BOTTOMLEFT", 20, 140)
     sit:SetFrameLevel(bar:GetFrameLevel() + 5)
     sit.label = Text(sit, 12, "OUTLINE", 1, 0.93, 0.8)
     sit.label:SetPoint("LEFT", sit, "RIGHT", 2, 1)
@@ -2350,7 +2361,7 @@ function UI.RefreshControls(v)
         local steps = { 1, 5, 25, 100 }
         for i, b in ipairs(UI.chipBtns) do
             b.amount = math.min(v.maxBet, v.minBet * steps[i])
-            b:SetLabel("+" .. Comma(b.amount))
+            b:SetLabel(Comma(b.amount))
         end
         local key = v.round
         if UI.betRound ~= key then
@@ -2405,6 +2416,7 @@ function UI.RefreshControls(v)
         UI.dealBtn:SetActive(any)
     end
     UI.sitBox:SetShown(seat ~= nil)
+    UI.optPlaque:SetShown(seat ~= nil)
     UI.autoBox:SetShown(seat ~= nil)
     UI.autoBox:SetChecked(UI.db.autoRebet and true or false)
     if seat then UI.sitBox:SetChecked(seat.away and true or false) end
@@ -2430,11 +2442,18 @@ end
 
 -- Sizes the dark plaques behind the table text, hiding empty ones.
 function UI.UpdatePills()
+    local group = {}
+    for _, p in ipairs(UI.leftPills or {}) do group[p] = true end
+    local gw = 0
+    for p in pairs(group) do
+        local t = p.fs:GetText()
+        if t and t ~= "" then gw = math.max(gw, (p.fs.GetStringWidth and p.fs:GetStringWidth()) or 0) end
+    end
     for _, p in ipairs(UI.pills or {}) do
         local t = p.fs:GetText()
         local w = (p.fs.GetStringWidth and p.fs:GetStringWidth()) or 0
         if t and t ~= "" and w > 0 then
-            p:SetSize(w + 22, 20)
+            p:SetSize((group[p] and gw or w) + 22, 20)
             p:Show()
         else
             p:Hide()

@@ -53,12 +53,12 @@ for i in range(4): paste(back, *at(215 + i * 2, 70 + i * 2), 40, 56, crop=(0, 0,
 dealer = ["9h", "??"] if MODE == "play" else []
 for i, c in enumerate(dealer): card(c, (i - (len(dealer) - 1) / 2) * 30, 68)
 text("Dealer: 9" if dealer else "Dealer", *at((max(1, len(dealer)) - 1) * 15 + 22.5 + 22, 68), 12, (255, 237, 191), pill=True, left=True)
-text("Tsuda's turn" if MODE == "play" else "Place your bets  ·  12s", *at(-190, 82), 12, (255, 219, 140), pill=True)
+text("Tsuda's turn" if MODE == "play" else "Place your bets  ·  12s", *at(-250, 236), 12, (255, 219, 140), pill=True)
 if MODE == "play":
-    text("Shoe sealed", *at(-190, 56), 10, (216, 216, 216), pill=True)
+    text("Shoe sealed", *at(-250, 210), 10, (216, 216, 216), pill=True)
 else:
-    text("Bets 10 to 500", *at(-190, 56), 10, (255, 230, 153), pill=True)
-    text("Dealer stands on soft 17", *at(-190, 32), 10, (255, 230, 153), pill=True)
+    text("Bets 10 to 500", *at(-250, 210), 10, (255, 230, 153), pill=True)
+    text("Dealer stands on soft 17", *at(-250, 184), 10, (255, 230, 153), pill=True)
 def seatxy(i, n):
     th = 270
     if n > 1:
@@ -119,17 +119,18 @@ def btn(label, left, bottom, w, h, col, ic=None, isz=38, sz=15):
     text(label, cx + ((isz + 8) / 2 if ic else 0), cy, sz)
     return cx, cy
 if MODE == "play":
-    btn("HIT", 320, 16, 118, 50, "green", 1); btn("STAND", 446, 16, 118, 50, "red", 2)
-    btn("DOUBLE", 572, 16, 128, 50, "orange", 3); btn("SPLIT", 708, 16, 118, 50, "gray", 4)
+    btn("HIT", 336, 16, 116, 50, "green", 1); btn("STAND", 458, 16, 116, 50, "red", 2)
+    btn("DOUBLE", 580, 16, 124, 50, "orange", 3); btn("SPLIT", 710, 16, 116, 50, "gray", 4)
     btn("Surrender", 708, 76, 118, 30, "gray", 5, 24, 11)
 else:
     for k, amt in enumerate([10, 50, 250, 500]):
-        cx, cy = 8 + 350 + k * 62, H - 8 - 126 + 34
-        paste(chipsT, cx, cy, 52, 52, crop=(k * 256, 0, (k + 1) * 256, 256))
-        text(str(amt), cx, cy, 12)
-    paste(load("lobby/input.blp"), 8 + 640, H - 8 - 126 + 34, 104, 32); text("100", 8 + 640, H - 8 - 126 + 34, 16)
-    btn("CLEAR", 704, 126 - 34 - 17, 104, 34, "gray", 8, 26, 12)
-    btn("REBET", 336, 16, 130, 50, "green", 7); btn("PLACE BET 100", 478, 16, 230, 50, "orange")
-text("Sit out      Rebet automatically", 120, H - 151, 12, (255, 237, 204))
+        cx, cy = 8 + 360 + k * 62, H - 8 - 126 + 38
+        paste(chipsT, cx, cy, 48, 48, crop=(k * 256, 0, (k + 1) * 256, 256))
+        text(str(amt), cx, cy, 12, (25, 30, 75) if k == 0 else (255, 255, 255))
+    paste(load("lobby/input.blp"), 8 + 642, H - 8 - 126 + 38, 112, 32); text("100", 8 + 642, H - 8 - 126 + 38, 16)
+    btn("CLEAR", 712, 126 - 38 - 17, 114, 34, "gray", 8, 26, 12)
+    btn("REBET", 336, 16, 150, 50, "green", 7); btn("PLACE BET 100", 498, 16, 328, 50, "orange")
+paste(load("lobby/input.blp"), 12 + 150, H - 137 - 16, 300, 32)
+text("Sit out      Rebet automatically", 150, H - 153, 12, (255, 237, 204))
 img.convert("RGB").save(OUT, quality=90)
 print("saved", OUT)

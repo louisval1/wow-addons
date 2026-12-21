@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.0.0-dev4 (2026-12-21)
+
+- The status line, bet limits and soft-17 rule moved off the felt, stacked to the left of the dealer, all on plaques of one width. "BLACKJACK PAYS 3 TO 2" is no longer covered.
+- Title bar cleared: Deal now and Pause (host only) moved just above the console on the right. Only Table style, sound and Close stay at the top.
+- Console tidied: chips sit below the gold trim and show their value (10, not +10; dark text on the white chip), and both rows line up. Place bet is the wide main button.
+- Sit out and Rebet automatically sit on a dark plaque, so they read on any room.
+
 ## 1.0.0-dev3 (2026-12-21)
 
 - Fixed the 3D dealer's head being cut off. The dealer is now framed head to feet in a tall frame that runs down behind the table, so the head, shoulders and chest show above the rail and the rest is hidden by the table.

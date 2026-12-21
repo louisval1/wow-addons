@@ -3,7 +3,7 @@
 ## Notes: Blackjack against the house with friends in your party, raid or guild. Pretend chips only, no gold changes hands.
 ## IconTexture: Interface\AddOns\Blackjack\Media\minimap
 ## Author: Tsuda
-## Version: 1.0.0-dev3
+## Version: 1.0.0-dev4
 ## SavedVariables: BlackjackDB
 
 Sha256.lua
