@@ -2,7 +2,7 @@
 
 ## Unreleased (dev builds since 1.6.5)
 
-- Nothing yet.
+- Fixed: an auto action (such as Check / Fold) picked in one hand could act on the first decision of the next hand and fold you straight away. It now only ever applies to the hand you picked it in.
 
 ## 1.6.5 (production, 2026-12-20)
 

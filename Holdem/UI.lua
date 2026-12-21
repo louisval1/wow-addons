@@ -1565,6 +1565,7 @@ function UI.CreateTable(f)
     for _, a in ipairs({ { "checkfold", "Check / Fold", 168 }, { "check", "Check", 128 }, { "callany", "Call any", 148 } }) do
         local b = PlaqueButton(bar, a[2], a[3], 40, 15, nil, function(self)
             UI.autoAct = UI.autoAct ~= self.mode and self.mode or nil
+            UI.autoActHand = UI.session.view and UI.session.view.handNo
             UI.autoBet = UI.session.view and UI.session.view.currentBet
             UI.UpdateAutoButtons()
         end)
@@ -1585,6 +1586,11 @@ end
 function UI.RunAutoAction(o, v)
     local mode = UI.autoAct
     if not mode then return false end
+    if UI.autoActHand ~= v.handNo then   -- picked during another hand
+        UI.autoAct = nil
+        UI.UpdateAutoButtons()
+        return false
+    end
     local act
     if mode == "checkfold" then
         act = o.check and "check" or "fold"
@@ -2006,6 +2012,9 @@ function UI.RefreshTable()
     UI.UpdatePills()
 
     -- Action controls
+    -- A new hand clears any auto action left from the last one, before
+    -- it could act on this hand's first decision.
+    if UI.autoHand ~= v.handNo then UI.autoHand, UI.autoAct = v.handNo, nil end
     local o = sess:MyOptions()
     for _, w in ipairs(UI.actionWidgets) do w:SetShown(o ~= nil) end
     if o then
@@ -2024,7 +2033,6 @@ function UI.RefreshTable()
     end
     -- Auto action boxes: only while you're still in a running hand and
     -- it isn't your turn.
-    if UI.autoHand ~= v.handNo then UI.autoHand, UI.autoAct = v.handNo, nil end
     local meP
     for _, p in ipairs(v.players or {}) do if p.name == sess.me then meP = p end end
     local showAuto = not o and inHand and not done and meP and not meP.folded and not meP.allin and true or false

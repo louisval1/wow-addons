@@ -68,7 +68,15 @@ alice:Join("Bob") pump()
 -- Alice sometimes leaves it to an auto action picked before her turn.
 local autoActs, autoMode = 0, nil
 local origRun = ns.UI.RunAutoAction
-ns.UI.RunAutoAction = function(...) local r = origRun(...) if r then autoActs = autoActs + 1 end return r end
+local clickedHand
+ns.UI.RunAutoAction = function(o, v)
+  local r = origRun(o, v)
+  if r then
+    autoActs = autoActs + 1
+    assert(v.handNo == clickedHand, "auto action from hand " .. tostring(clickedHand) .. " fired in hand " .. v.handNo)
+  end
+  return r
+end
 local shownSteps = 0
 for step = 1, 1200 do
   advance(0.1); pump()
@@ -78,6 +86,7 @@ for step = 1, 1200 do
   if not o and vb and vb:IsShown() and not ns.UI.autoAct and math.random() < 0.1 then
     local modes = { "checkfold", "check", "callany" }
     ns.UI.autoBtns[math.random(3)]:Click()
+    clickedHand = alice.view.handNo
   end
   autoMode = ns.UI.autoAct
   if o and not autoMode and math.random() < 0.05 then
