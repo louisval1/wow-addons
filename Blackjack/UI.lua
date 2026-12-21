@@ -1527,8 +1527,12 @@ function UI.CreateDealer(t)
     local ok, m = pcall(CreateFrame, "PlayerModel", nil, t)
     if not ok or not m then return end
     UI.dealer = m
-    m:SetSize(240, 128)
-    m:SetPoint("TOP", t, "TOP", 0, -50)
+    -- The frame is tall enough for the whole body, framed head to feet by
+    -- the full-body camera. Its lower half runs down behind the table
+    -- (the felt is drawn above it), so only the head, shoulders and
+    -- chest show above the rail.
+    m:SetSize(300, 320)
+    UI.PlaceDealer()
     m:SetFrameLevel(t:GetFrameLevel() + 1)
     UI.dealerModelId = nil
     -- a model frame can drop its model while hidden: load it again on show
@@ -1536,6 +1540,22 @@ function UI.CreateDealer(t)
         UI.dealerModelId = nil
         UI.SetDealerModel(UI.themeId)
     end)
+end
+
+-- Position and size, adjustable with /blackjack dealer up|down|bigger|smaller.
+function UI.PlaceDealer()
+    local m = UI.dealer
+    if not m then return end
+    m:ClearAllPoints()
+    m:SetPoint("TOP", UI.tablePanel, "TOP", 0, -44 + (UI.db.dealerY or 0))
+end
+
+function UI.DealerCamera()
+    local m = UI.dealer
+    if not m then return end
+    pcall(m.SetPortraitZoom, m, 0)
+    pcall(m.SetCamDistanceScale, m, 1 / (UI.db.dealerSize or 1))
+    pcall(m.SetPosition, m, 0, 0, 0)
 end
 
 -- Shows the dealer for a table style.
@@ -1546,7 +1566,7 @@ function UI.SetDealerModel(themeId)
     if UI.dealerModelId == d[1] then return end
     UI.dealerModelId = d[1]
     if not pcall(m.SetDisplayInfo, m, d[1]) then pcall(m.SetCreature, m, d[2]) end
-    pcall(m.SetPortraitZoom, m, UI.db.dealerZoom or 0.35)
+    UI.DealerCamera()
     pcall(m.SetFacing, m, 0)
     pcall(m.SetAnimation, m, ANIM.stand)
 end
@@ -2157,7 +2177,7 @@ function UI.RefreshTable()
         if dealerDone and Cards.Total(dealerShown) > 21 then text = "Dealer busts!" end
         UI.dealerLabel:SetText(text)
     else
-        UI.dealerLabel:SetText(v.phase == E.BETTING and "Dealer" or "")
+        UI.dealerLabel:SetText("")
     end
     -- the dealer's total sits just right of the dealer's cards
     UI.dealerLabel:ClearAllPoints()

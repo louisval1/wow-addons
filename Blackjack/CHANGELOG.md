@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.0.0-dev3 (2026-12-21)
+
+- Fixed the 3D dealer's head being cut off. The dealer is now framed head to feet in a tall frame that runs down behind the table, so the head, shoulders and chest show above the rail and the rest is hidden by the table.
+- /blackjack dealer up, down, bigger, smaller and reset adjust the dealer, and the setting is saved. /blackjack dealer alone still turns the dealer on or off.
+- The lone "Dealer" label no longer floats on the felt before the dealer has cards.
+
 ## 1.0.0-dev2 (2026-12-21)
 
 The table redesign, with new Codex art.

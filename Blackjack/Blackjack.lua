@@ -7,7 +7,7 @@ local Net, Session, UI = ns.Net, ns.Session, ns.UI
 local DEFAULTS = {
     stack = 1000, minBet = 10, maxBet = 500, maxSeats = 6, turnTime = 30, rebuys = -1,
     h17 = false, surrender = true, scope = "group", scale = 1, sound = true, notify = true,
-    autoRebet = false, dealer3d = true, dealerZoom = 0.35,
+    autoRebet = false, dealer3d = true, dealerSize = 1, dealerY = 0,
 }
 
 local function Print(msg)
@@ -127,7 +127,7 @@ local HELP = {
     "|cffffd100/blackjack scale 0.9|r sets the window size (0.5 to 1.6), or drag the bottom-right corner.",
     "|cffffd100/blackjack minimap|r shows or hides the minimap button.",
     "|cffffd100/blackjack notify|r turns the \"table opened\" chat notice on or off.",
-    "|cffffd100/blackjack dealer|r shows or hides the 3D dealer; |cffffd100/blackjack dealer 0.5|r zooms it (0 = whole body, 1 = face).",
+    "|cffffd100/blackjack dealer|r shows or hides the 3D dealer. |cffffd100/blackjack dealer up|r, |cffffd100down|r, |cffffd100bigger|r, |cffffd100smaller|r or |cffffd100reset|r adjusts it.",
     "|cffffd100/blackjack debug|r prints every addon message.",
 }
 
@@ -162,16 +162,25 @@ SlashCmdList.BLACKJACK = function(msg)
         BlackjackDB.notify = not BlackjackDB.notify
         Print("Table-opened notices " .. (BlackjackDB.notify and "on." or "off."))
     elseif cmd == "dealer" then
-        local v = tonumber(arg)
-        if v then
-            BlackjackDB.dealerZoom = math.max(0, math.min(1, v))
-            if UI.dealer then pcall(UI.dealer.SetPortraitZoom, UI.dealer, BlackjackDB.dealerZoom) end
-            Print(("Dealer zoom %.2f."):format(BlackjackDB.dealerZoom))
+        local db = BlackjackDB
+        if arg == "up" or arg == "down" then
+            db.dealerY = (db.dealerY or 0) + (arg == "up" and 10 or -10)
+            UI.PlaceDealer()
+            Print(("Dealer moved %s (offset %d)."):format(arg, db.dealerY))
+        elseif arg == "bigger" or arg == "smaller" then
+            db.dealerSize = math.max(0.5, math.min(2.5, (db.dealerSize or 1) * (arg == "bigger" and 1.1 or 1 / 1.1)))
+            UI.DealerCamera()
+            Print(("Dealer size %.2f."):format(db.dealerSize))
+        elseif arg == "reset" then
+            db.dealerY, db.dealerSize = 0, 1
+            UI.PlaceDealer()
+            UI.DealerCamera()
+            Print("Dealer back to the default size and place.")
         else
-            BlackjackDB.dealer3d = not BlackjackDB.dealer3d
-            if UI.dealer then UI.dealer:SetShown(BlackjackDB.dealer3d) end
-            Print("3D dealer " .. (BlackjackDB.dealer3d and "on" or "off") ..
-                ((BlackjackDB.dealer3d and not UI.dealer) and " after /reload." or "."))
+            db.dealer3d = not db.dealer3d
+            if UI.dealer then UI.dealer:SetShown(db.dealer3d) end
+            Print("3D dealer " .. (db.dealer3d and "on" or "off") ..
+                ((db.dealer3d and not UI.dealer) and " after /reload." or "."))
         end
     elseif cmd == "debug" then
         Net.debug = not Net.debug
