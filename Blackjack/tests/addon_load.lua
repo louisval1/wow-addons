@@ -19,8 +19,10 @@ fire("CHAT_MSG_ADDON", "BJACK1", "!T^10^500^1000^6^2^group^-1^s", "PARTY", "Carl
 UI.Refresh()
 assert(UI.tableRows[1]:IsShown())
 print("lobby row:", UI.tableRows[1].name._text, "|", UI.tableRows[1].info._text, "|", UI.tableRows[1].rebuys._text)
--- host a table with the lobby button
+-- host a table with the lobby button, side bets offered
+BlackjackDB.sideBets = true
 UI.openBtn._scripts.OnClick(UI.openBtn)
+assert(s.view.sideBets, "side bets offered")
 assert(s.isHost and UI.tablePanel:IsShown(), "table open")
 bob("J")
 assert(#s.engine.seats == 2)
@@ -36,12 +38,25 @@ for step = 1, 4000 do
     if v.phase == 1 then
       local me = s:MySeat()
       if me.bet == 0 and me.chips >= 10 and math.random() < 0.3 then
-        UI.betBox:SetText(tostring(10 * math.random(1, 10)))
+        -- side bets: click your own spots; chips: left adds, right takes off
+        local slot = UI.pos[s.me].slot
+        for _, kind in ipairs({ "pp", "t3" }) do
+          local b = UI.sideSpots[slot][kind]
+          assert(b._shown and b.mine, "my side spot is clickable")
+          if math.random() < 0.3 then b._scripts.OnClick(b) end
+        end
+        UI.betBox:SetText("")
+        local chip = UI.chipBtns[math.random(1, 2)]
+        chip._scripts.OnClick(chip, "LeftButton")
+        chip._scripts.OnClick(chip, "LeftButton")
+        if math.random() < 0.5 then chip._scripts.OnClick(chip, "RightButton") end
+        assert(UI.pending._shown, "pending bet shows on the spot")
         UI.betBtn._scripts.OnClick(UI.betBtn)
+        sideRounds = (sideRounds or 0) + ((s.sides.pp or s.sides.t3) and 1 or 0)
       end
       local _, bs = s.engine:FindSeat("Bob")
       if bs and bs.bet == 0 and math.random() < 0.3 then
-        if bs.chips < 10 then bob("B") else bob("P^" .. v.round .. "^" .. math.min(bs.chips, 10 * math.random(1, 20))) end
+        if bs.chips < 30 then bob("B") else bob("P^" .. v.round .. "^" .. math.min(bs.chips - 20, 10 * math.random(1, 20)) .. "^10^10") end
       end
       local _, as = s.engine:FindSeat("Alice")
       if as.chips < 10 and as.bet == 0 then UI.rebuyBtn._scripts.OnClick(UI.rebuyBtn) end
@@ -102,7 +117,13 @@ for step = 1, 4000 do
     assert(not f or rawget(f, "shown") == nil or rawget(f, "shown") == "back", "hole card hidden during play " .. tostring(f and rawget(f, "shown")) .. " " .. table.concat(v.dealer, ","))
   end
 end
-print("cards checked:", checkedCards)
+print("cards checked:", checkedCards, "rounds with my side bets:", sideRounds)
+UI.SetHistoryOpen(true, true)
+UI.RefreshStats()
+print("stats:", UI.statsUI.you._text, "|", UI.statsUI.detail._text, "|", UI.statsUI.board[1].name._text, UI.statsUI.board[1].net._text)
+assert(s.stats.rounds > 0)
+for _, line in ipairs(UI.TidyLog(s.log)) do last = line end
+print("log:", last)
 print("rounds:", rounds, "verified:", verified, "splits:", splits, "doubles:", doubles, "insured:", ins)
 assert(rounds > 30 and verified >= rounds - 1)
 -- the table as the UI shows it at the end
@@ -135,7 +156,7 @@ print("auto rebet ok, bet", s:MySeat().bet)
 UI.frame:Show()
 -- themes cycle and slash commands
 for i = 1, 7 do UI.themeBtn._scripts.OnClick() end
-for _, c in ipairs{"sound", "scale 1.2", "minimap", "notify", "debug", "debug", "help"} do SlashCmdList.BLACKJACK(c) end
+for _, c in ipairs{"sound", "scale 1.2", "minimap", "notify", "debug", "debug", "help", "dealer up", "dealer bigger", "dealer 1.2", "dealer reset"} do SlashCmdList.BLACKJACK(c) end
 bob("L")
 assert(#s.engine.seats == 1)
 SlashCmdList.BLACKJACK("leave")

@@ -8,6 +8,7 @@ local DEFAULTS = {
     stack = 1000, minBet = 10, maxBet = 500, maxSeats = 6, turnTime = 30, rebuys = -1,
     h17 = false, surrender = true, scope = "group", scale = 1, sound = true, notify = true,
     autoRebet = false, dealer3d = true, dealerSize = 1, dealerY = 0,
+    sideBets = false, hints = true,
 }
 
 local function Print(msg)

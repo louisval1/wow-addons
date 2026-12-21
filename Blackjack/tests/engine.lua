@@ -147,4 +147,38 @@ e = table1({"A"}, {100}, { stack = 1000, minBet = 10, maxBet = 500, h17 = true }
 deal(e, {"Ts","As","9s","6s","2h"})
 assert(e:Insure("A", false)); assert(e:Act("A", "stand"))
 assert(Cards.Total(e.round.dealer.cards) == 19, "dealer hit soft 17")
+-- 13. side bets
+assert(Cards.PerfectPairs("7h", "7h") == "P" and Cards.PerfectPairs("7h", "7d") == "C")
+assert(Cards.PerfectPairs("7h", "7s") == "M" and Cards.PerfectPairs("7h", "8h") == nil)
+assert(Cards.TwentyOnePlus3("7h", "7h", "7h") == "U" and Cards.TwentyOnePlus3("7h", "8h", "9h") == "F")
+assert(Cards.TwentyOnePlus3("7h", "7d", "7s") == "T" and Cards.TwentyOnePlus3("Ah", "2d", "3s") == "S")
+assert(Cards.TwentyOnePlus3("Qh", "Kd", "As") == "S" and Cards.TwentyOnePlus3("Kh", "Ad", "2s") == nil)
+assert(Cards.TwentyOnePlus3("2h", "9h", "Kh") == "L" and Cards.TwentyOnePlus3("2h", "9d", "Kh") == nil)
+e = table1({"A"}, {}, { stack = 1000, minBet = 10, maxBet = 500, sideBets = true })
+assert(e:PlaceBet("A", 100, 10, 20) and chips(e, "A") == 870)
+assert(e:PlaceBet("A", 0) and chips(e, "A") == 1000)
+assert(e:PlaceBet("A", 100, 10, 20))
+-- A: 8h 8h (perfect pair, 25:1 -> 260); 21+3 with dealer up 9h: 8h 8h 9h = flush (5:1 -> 120)
+deal(e, {"8h","9h","8h","7c"})
+assert(e.round.order[1].ppPay == 260 and e.round.order[1].t3Pay == 120)
+assert(e:Act("A", "stand"))     -- 16 vs dealer 16: dealer draws 2c -> 18, A loses 100
+assert(e.round.phase == E.DONE and e.round.order[1].net == 260 + 120 - 130, tostring(e.round.order[1].net))
+assert(chips(e, "A") == 1000 - 130 + 380)
+e = table1({"A"}, {}, { stack = 1000, minBet = 10, maxBet = 500 })   -- side bets off: ignored
+assert(e:PlaceBet("A", 100, 10, 20) and chips(e, "A") == 900)
+
+-- 14. basic strategy hints
+local can = { double = true, split = true, surrender = true }
+assert(Cards.Hint({"Ts","6d"}, "Th", can) == "surrender")
+assert(Cards.Hint({"Ts","6d"}, "Th", {}) == "hit")
+assert(Cards.Hint({"Ts","6d"}, "5h", can) == "stand")
+assert(Cards.Hint({"8s","8d"}, "Ah", can) == "split")
+assert(Cards.Hint({"Ts","Td"}, "6h", can) == "stand")
+assert(Cards.Hint({"6s","5d"}, "Th", can) == "double")
+assert(Cards.Hint({"6s","5d"}, "Ah", can, false) == "hit" and Cards.Hint({"6s","5d"}, "Ah", can, true) == "double")
+assert(Cards.Hint({"As","7d"}, "9h", can) == "hit" and Cards.Hint({"As","7d"}, "8h", can) == "stand")
+assert(Cards.Hint({"As","7d"}, "4h", can) == "double" and Cards.Hint({"As","4d","3h"}, "4h", {}) == "stand")
+assert(Cards.Hint({"As","6d"}, "4h", {}) == "hit")
+assert(Cards.Hint({"5s","7d"}, "3h", can) == "hit" and Cards.Hint({"5s","7d"}, "4h", can) == "stand")
+assert(Cards.Hint({"9s","9d"}, "7h", can) == "stand" and Cards.Hint({"9s","9d"}, "8h", can) == "split")
 print("engine ok")

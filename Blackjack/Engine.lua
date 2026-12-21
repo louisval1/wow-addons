@@ -11,6 +11,7 @@
 -- blackjack under an ace or a ten, double on any two cards and after a
 -- split, split any two cards of the same value up to 4 hands, split aces
 -- get one card each, late surrender (a table option), insurance pays 2 to 1.
+-- Side bets (a table option): Perfect Pairs and 21+3, settled on the deal.
 
 local _, ns = ...
 local Cards = ns.Cards
@@ -40,8 +41,9 @@ function Engine.New(opts)
     e.rebuys = tonumber(opts.rebuys) or -1
     e.h17 = opts.h17 and true or false
     e.surrender = opts.surrender ~= false
+    e.sideBets = opts.sideBets and true or false
     e.decks = opts.decks or Cards.DECKS
-    e.seats = {}        -- { name=, chips=, rebuys=used, bet=wager placed this round, away= }
+    e.seats = {}        -- { name=, chips=, rebuys=used, bet=wager placed this round, pp=, t3= side bets, away= }
     e.roundNo = 0
     e.round = nil
     return e
@@ -50,6 +52,10 @@ end
 ---------------------------------------------------------------------------
 -- Seating
 ---------------------------------------------------------------------------
+
+-- Everything a seat has staked this round (main bet and side bets).
+local function Staked(s) return (s.bet or 0) + (s.pp or 0) + (s.t3 or 0) end
+Engine.Staked = Staked
 
 function Engine:FindSeat(name)
     for i, s in ipairs(self.seats) do
@@ -94,8 +100,8 @@ function Engine:RemovePlayer(name)
             self:Advance()
         end
     end
-    s.chips = s.chips + (s.bet or 0)
-    s.bet = 0
+    s.chips = s.chips + Staked(s)
+    s.bet, s.pp, s.t3 = 0, 0, 0
     table.remove(self.seats, i)
 end
 
@@ -107,7 +113,7 @@ end
 
 -- Too few chips for the smallest bet (counting a bet already placed).
 function Engine:Broke(s)
-    return (s.chips + (s.bet or 0)) < self.minBet
+    return (s.chips + Staked(s)) < self.minBet
 end
 
 -- A player who can't cover the minimum bet can take a fresh stack, but
@@ -123,7 +129,7 @@ function Engine:Rebuy(name)
     local left = self:RebuysLeft(s)
     if left and left <= 0 then return false, "You have no rebuys left." end
     s.chips = self.stack
-    s.bet = 0
+    s.bet, s.pp, s.t3 = 0, 0, 0
     s.rebuys = (s.rebuys or 0) + 1
     return true
 end
@@ -135,7 +141,7 @@ function Engine:SetAway(name, away)
     if not s then return false end
     s.away = away and true or nil
     if away and self.round and self.round.phase == Engine.BETTING and (s.bet or 0) > 0 then
-        s.chips, s.bet = s.chips + s.bet, 0
+        s.chips, s.bet, s.pp, s.t3 = s.chips + Staked(s), 0, 0, 0
     end
     return true
 end
@@ -153,27 +159,33 @@ function Engine:OpenBetting()
     local r = self.round
     if r and r.phase < Engine.DONE then return false, "A round is in progress." end
     self.roundNo = self.roundNo + 1
-    for _, s in ipairs(self.seats) do s.bet = 0 end
+    for _, s in ipairs(self.seats) do s.bet, s.pp, s.t3 = 0, 0, 0 end
     self.round = { no = self.roundNo, phase = Engine.BETTING }
     return true
 end
 
--- amount 0 takes a bet back. A new amount replaces the old one.
-function Engine:PlaceBet(name, amount)
+
+-- amount 0 takes a bet back (and any side bets). A new amount replaces the
+-- old one. pp and t3 are the Perfect Pairs and 21+3 side bets (0 for none),
+-- only taken with a main bet, each at most the table maximum.
+function Engine:PlaceBet(name, amount, pp, t3)
     local r = self.round
     if not r or r.phase ~= Engine.BETTING then return false, "Bets are closed for this round." end
     local _, s = self:FindSeat(name)
     if not s then return false, "You're not at this table." end
     amount = math.floor(tonumber(amount) or -1)
-    local avail = s.chips + (s.bet or 0)
+    pp = self.sideBets and math.max(0, math.floor(tonumber(pp) or 0)) or 0
+    t3 = self.sideBets and math.max(0, math.floor(tonumber(t3) or 0)) or 0
+    local avail = s.chips + Staked(s)
     if amount == 0 then
-        s.chips, s.bet = avail, 0
+        s.chips, s.bet, s.pp, s.t3 = avail, 0, 0, 0
         return true
     end
     if amount < self.minBet then return false, "The minimum bet is " .. self.minBet .. "." end
     if amount > self.maxBet then return false, "The maximum bet is " .. self.maxBet .. "." end
-    if amount > avail then return false, "You don't have that many chips." end
-    s.chips, s.bet = avail - amount, amount
+    if pp > self.maxBet or t3 > self.maxBet then return false, "A side bet can be at most " .. self.maxBet .. "." end
+    if amount + pp + t3 > avail then return false, "You don't have that many chips." end
+    s.chips, s.bet, s.pp, s.t3 = avail - amount - pp - t3, amount, pp, t3
     s.away = nil
     return true
 end
@@ -206,8 +218,9 @@ function Engine:CloseBetting(secret)
             r.order[#r.order + 1] = {
                 name = s.name, seat = s,
                 hands = { { cards = {}, bet = s.bet } },
+                pp = s.pp or 0, t3 = s.t3 or 0,
             }
-            s.bet = 0
+            s.bet, s.pp, s.t3 = 0, 0, 0
         end
     end
     r.secret = secret
@@ -278,6 +291,7 @@ function Engine:Deal()
     for _, p in ipairs(r.order) do
         local hand = p.hands[1]
         if Cards.IsBlackjack(hand.cards) then hand.bj, hand.done = true, true end
+        Engine.SettleSides(p, r.dealer.cards[1])
     end
     local up = r.dealer.cards[1]
     if Cards.Rank(up) == "A" then
@@ -499,6 +513,16 @@ function Engine.Settle(hand, dealerCards)
     return "L", 0
 end
 
+-- Side bets are decided as soon as the first two cards and the dealer's
+-- up card are out. Payouts include the stake.
+function Engine.SettleSides(p, up)
+    local c = p.hands[1].cards
+    local code, mult = Cards.PerfectPairs(c[1], c[2])
+    p.ppCode, p.ppPay = code, ((p.pp or 0) > 0 and code) and p.pp * (mult + 1) or 0
+    code, mult = Cards.TwentyOnePlus3(c[1], c[2], up)
+    p.t3Code, p.t3Pay = code, ((p.t3 or 0) > 0 and code) and p.t3 * (mult + 1) or 0
+end
+
 function Engine:Finish()
     local r = self.round
     r.dealer.revealed = true
@@ -514,6 +538,8 @@ function Engine:Finish()
         local ins = p.insurance or 0
         p.insurancePaid = (ins > 0 and r.dealerBJ and not p.left) and ins * 3 or 0
         staked, back = staked + ins, back + p.insurancePaid
+        staked = staked + (p.pp or 0) + (p.t3 or 0)
+        if not p.left then back = back + (p.ppPay or 0) + (p.t3Pay or 0) end
         p.net = back - staked
         if not p.left then p.seat.chips = p.seat.chips + back end
     end

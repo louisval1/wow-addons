@@ -6,6 +6,9 @@
 #   bj_icons   4x2 action icons: Hit, Stand, Double, Split /
 #              Surrender, Insurance, Rebet, Clear
 #   bj_chips   five round chips in a row, padded to 2048x256
+#   bj_spot    gold betting ring for each seat's spot on the felt
+#   bj_bubble  the dealer's speech bubble (tail at the bottom left)
+#   bj_sidebets  Perfect Pairs and 21+3 side-bet spots, two 512 cells
 # Writes .tga; run tools/blp.py Media afterwards and delete the .tga files.
 import os, sys
 from PIL import Image, ImageChops, ImageFilter
@@ -53,4 +56,6 @@ src("bj_icons.png").save(os.path.join(OUT, "bj_icons.tga"))
 chips = Image.new("RGBA", (2048, 256), (0, 0, 0, 0))
 chips.alpha_composite(src("bj_chips.png"), (0, 0))
 chips.save(os.path.join(OUT, "bj_chips.tga"))
+for name in ("bj_spot", "bj_bubble", "bj_sidebets"):
+    src(name + ".png").save(os.path.join(OUT, name + ".tga"))
 print("wrote bj_table, bj_console, bj_icons, bj_chips")

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 1.0.0-dev5 (2026-12-21)
+
+All ten improvements from the review.
+
+- Betting spots: a gold ring on the felt in front of every seat. Your chips land on your spot, and your cards go just above it.
+- Open seats show faintly around the table, with their spots, so a small game doesn't look empty. Players fill the seats from the middle outwards.
+- Your bet builds on your spot as you click the chip buttons (shown with a "?" until you place it). Right-click a chip button to take one off.
+- Side bets, a host option in the lobby ("Side bets: Offered"): Perfect Pairs (25/12/6 to 1) and 21+3 (100/40/30/10/5 to 1). Click the small spots beside your betting spot to put the table minimum on them; they ride along with Rebet and Auto rebet. They are settled on the deal and checked with the shoe after the round. Everyone at the table needs this version.
+- The dealer turns to face whoever is playing, nods as a player's card goes out, and talks in a speech bubble: "Place your bets!", "Insurance, anyone?", side bet wins, blackjacks, "Dealer busts!", "Dealer has 19."
+- Strategy hints (the "Hints" box, on by default): the textbook move glows on your turn, from basic strategy for a 6-deck shoe with the table's soft-17 and surrender rules.
+- Tonight's table: the side panel now opens with your results (net, rounds, won/lost/push, blackjacks, best win) and a chip leaderboard for everyone seated, above the round history.
+- Console: Deal now and Pause sit in the host's column right of the action buttons; only Table style, sound and Close/Leave stay in the title bar. Sit out, Auto rebet and Hints are in the bottom of the log panel.
+- Log: one coloured line per round with everyone's result, deals and new rounds stand out, repeated lines are merged with a count, and the log shows whole lines only.
+- Lobby: the host settings are a little tighter to fit the new Side bets switch. Open tables show "side bets" when they offer them.
+
 ## 1.0.0-dev4 (2026-12-21)
 
 - The status line, bet limits and soft-17 rule moved off the felt, stacked to the left of the dealer, all on plaques of one width. "BLACKJACK PAYS 3 TO 2" is no longer covered.

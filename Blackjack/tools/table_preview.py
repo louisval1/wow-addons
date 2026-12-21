@@ -35,6 +35,8 @@ ov = Image.new("RGBA", (240 * S, 128 * S), (0, 0, 0, 0))
 ImageDraw.Draw(ov).rounded_rectangle((0, 0, 240 * S - 1, 128 * S - 1), 12 * S, fill=(255, 255, 255, 35), outline=(255, 220, 140, 200), width=S)
 img.alpha_composite(ov, (int((W / 2 - 120) * S), int(50 * S)))
 text("3D dealer (innkeeper)", W / 2, 110, 11, (255, 230, 170))
+paste(load("bj_bubble.blp"), W / 2 + 62 + 105, 40 + 46, 210, 92)
+text("Place your bets!", W / 2 + 62 + 105, 40 + 40, 13, (60, 35, 10))
 paste(load("bj_console.blp"), W / 2, H - 8 - 63, W - 16, 126)
 paste(load("title.blp"), W / 2, 2 + 22, 320, 44)
 text("Tsuda's table", W / 2, 24, 15, (255, 214, 102))
@@ -49,7 +51,7 @@ def card(c, x, y, w=45, h=63):
     else:
         r, s = R.index(c[0]), SU.index(c[1])
         paste(cards, cx, cy, w, h, crop=(r * 156, s * 220, (r + 1) * 156, (s + 1) * 220))
-for i in range(4): paste(back, *at(215 + i * 2, 70 + i * 2), 40, 56, crop=(0, 0, 234, 330))
+for i in range(4): paste(back, *at(240 + i * 2, 86 + i * 2), 40, 56, crop=(0, 0, 234, 330))
 dealer = ["9h", "??"] if MODE == "play" else []
 for i, c in enumerate(dealer): card(c, (i - (len(dealer) - 1) / 2) * 30, 68)
 text("Dealer: 9" if dealer else "Dealer", *at((max(1, len(dealer)) - 1) * 15 + 22.5 + 22, 68), 12, (255, 237, 191), pill=True, left=True)
@@ -65,8 +67,11 @@ def seatxy(i, n):
         span = min(124, 25 * (n - 1)); th = 270 + span * (0.5 - (i - 1) / (n - 1))
     a = math.radians(th)
     return 372 * math.cos(a), 144 + 350 * math.sin(a)
-def toward(x, y):
-    dx, dy = 0 - x, 120 - y; l = math.hypot(dx, dy); return x + dx / l * 92, y + dy / l * 92
+def toward(x, y, dist=144):
+    dx, dy = 0 - x, 120 - y; l = math.hypot(dx, dy); return x + dx / l * dist, y + dy / l * dist, dx / l, dy / l
+def slot_order(n):
+    mid = (n + 1) / 2
+    return sorted(range(1, n + 1), key=lambda a: (abs(a - mid), a))
 players = [
     ("Bob Birch", 860, [["Ts", "7d"]], "STANDS", 100),
     ("Cat Cedar", 455, [["As", "Kd"]], "BLACKJACK!", 50),
@@ -78,12 +83,26 @@ if MODE == "bet":
     players = [(n, c, [], t, b) for n, c, h, t, b in
                [("Bob Birch", 860, 0, "BET IN", 100), ("Cat Cedar", 455, 0, "BETTING...", 0), ("Tsuda", 640, 0, "BETTING...", 0),
                 ("Dan Dogwood", 1210, 0, "BET IN", 25), ("Eve Elm", 300, 0, "SITTING OUT", 0)]]
-n = len(players)
+n = 6
+order = slot_order(n)
 glow = load("glow.blp")
+spot = load("bj_spot.blp"); sides = load("bj_sidebets.blp")
+for slot in range(1, n + 1):
+    x, y = seatxy(slot, n)
+    sx, sy, ux, uy = toward(x, y, 82)
+    used = order.index(slot) < len(players)
+    paste(spot, *at(sx, sy), 54, 54, alpha=0.95 if used else 0.45)
+    for k, sgn in ((0, 1), (1, -1)):
+        paste(sides, *at(sx - uy * 38 * sgn, sy + ux * 38 * sgn), 30, 30, crop=(k * 512, 0, (k + 1) * 512, 512), alpha=1 if used else 0.45)
+    if not used:
+        cx, cy = at(x, y)
+        paste(load("plate.blp"), cx + 22, cy - 8, 112, 32, alpha=0.4)
+        paste(load("ring.blp"), cx - 52, cy, 64, 64, alpha=0.4)
+        text("Open seat", cx + 22, cy - 8, 11, (150, 150, 150))
 totals = {"Ts7d": "17", "AsKd": "Blackjack", "8s3cKd": "21 x2", "8d": "8", "5c4h": "9"}
 for i, (name, chips, hands, tag, bet) in enumerate(players, 1):
-    x, y = seatxy(i, n)
-    ax, ay = toward(x, y)
+    x, y = seatxy(order[i - 1], n)
+    ax, ay, _, _ = toward(x, y)
     nh = len(hands); s = 0.76 if nh > 1 else 1
     for hi, hc in enumerate(hands, 1):
         hx = ax + (hi - (nh + 1) / 2) * 56
@@ -93,7 +112,7 @@ for i, (name, chips, hands, tag, bet) in enumerate(players, 1):
         top = ay + 63 * s / 2 + (len(hc) - 1) * 6 * s + 10
         text(totals["".join(hc)], *at(hx, top), 11, (255, 242, 204), pill=True)
     if bet:
-        bx, by = ax - 70, ay - 18
+        bx, by, _, _ = toward(x, y, 82); bx -= 14
         paste(load("chip_stack.blp"), *at(bx + 14, by), 28, 28)
         text(f"{bet}", *at(bx + 40, by), 12)
     cx, cy = at(x, y)
@@ -119,18 +138,22 @@ def btn(label, left, bottom, w, h, col, ic=None, isz=38, sz=15):
     text(label, cx + ((isz + 8) / 2 if ic else 0), cy, sz)
     return cx, cy
 if MODE == "play":
-    btn("HIT", 336, 16, 116, 50, "green", 1); btn("STAND", 458, 16, 116, 50, "red", 2)
-    btn("DOUBLE", 580, 16, 124, 50, "orange", 3); btn("SPLIT", 710, 16, 116, 50, "gray", 4)
-    btn("Surrender", 708, 76, 118, 30, "gray", 5, 24, 11)
+    cx, cy = btn("HIT", 336, 16, 92, 50, "green", 1, 30, 13)
+    btn("STAND", 434, 16, 92, 50, "red", 2, 30, 13)
+    btn("DOUBLE", 532, 16, 110, 50, "orange", 3, 30, 13); btn("SPLIT", 648, 16, 92, 50, "gray", 4, 30, 13)
+    btn("Surrender", 622, 76, 118, 30, "gray", 5, 24, 11)
 else:
     for k, amt in enumerate([10, 50, 250, 500]):
         cx, cy = 8 + 360 + k * 62, H - 8 - 126 + 38
         paste(chipsT, cx, cy, 48, 48, crop=(k * 256, 0, (k + 1) * 256, 256))
         text(str(amt), cx, cy, 12, (25, 30, 75) if k == 0 else (255, 255, 255))
-    paste(load("lobby/input.blp"), 8 + 642, H - 8 - 126 + 38, 112, 32); text("100", 8 + 642, H - 8 - 126 + 38, 16)
-    btn("CLEAR", 712, 126 - 38 - 17, 114, 34, "gray", 8, 26, 12)
-    btn("REBET", 336, 16, 150, 50, "green", 7); btn("PLACE BET 100", 498, 16, 328, 50, "orange")
-paste(load("lobby/input.blp"), 12 + 150, H - 137 - 16, 300, 32)
-text("Sit out      Rebet automatically", 150, H - 153, 12, (255, 237, 204))
+    paste(load("lobby/input.blp"), 8 + 638, H - 8 - 126 + 38, 116, 32); text("100", 8 + 638, H - 8 - 126 + 38, 16)
+    cx, cy = 8 + 722, H - 8 - 126 + 38
+    paste(load(f"{btnroot}btn_gray.blp"), cx, cy, 36, 34); icon(8, cx, cy, 26)
+    btn("REBET", 336, 16, 140, 50, "green", 7, 36); btn("PLACE BET 100", 484, 16, 256, 50, "orange")
+# host column
+for label, cy in (("Deal now", H - 8 - 126 + 38), ("Pause", H - 8 - 41)):
+    paste(load("lobby/input.blp"), 8 + 798, cy, 96, 34); text(label, 8 + 798, cy, 12, (255, 220, 150))
+text("[ ] Sit out   [ ] Auto rebet   [x] Hints", 170, H - 8 - 19, 11, (255, 237, 204))
 img.convert("RGB").save(OUT, quality=90)
 print("saved", OUT)

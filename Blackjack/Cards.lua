@@ -129,3 +129,103 @@ function Cards.ShuffledShoe(secret, seeds, decks)
     end
     return shoe
 end
+
+---------------------------------------------------------------------------
+-- Side bets (decided by the first two cards, and the dealer's up card)
+---------------------------------------------------------------------------
+
+local RED = { h = true, d = true }
+
+-- Perfect Pairs on your first two cards. Returns a code and what it pays
+-- to 1: "P" perfect pair (same suit) 25, "C" coloured pair 12, "M" mixed
+-- pair 6; nil when the cards aren't a pair.
+Cards.PP_NAMES = { P = "Perfect pair", C = "Coloured pair", M = "Mixed pair" }
+function Cards.PerfectPairs(a, b)
+    if not a or not b or a:sub(1, 1) ~= b:sub(1, 1) then return nil, 0 end
+    local sa, sb = a:sub(2, 2), b:sub(2, 2)
+    if sa == sb then return "P", 25 end
+    if RED[sa] == RED[sb] then return "C", 12 end
+    return "M", 6
+end
+
+-- 21+3: your first two cards and the dealer's up card as a three-card
+-- poker hand. "U" suited trips 100, "F" straight flush 40, "T" three of a
+-- kind 30, "S" straight 10, "L" flush 5; nil for nothing.
+Cards.T3_NAMES = { U = "Suited trips", F = "Straight flush", T = "Three of a kind", S = "Straight", L = "Flush" }
+function Cards.TwentyOnePlus3(a, b, c)
+    if not a or not b or not c or c == "??" then return nil, 0 end
+    local cards = { a, b, c }
+    local idx, suits = {}, {}
+    for i, card in ipairs(cards) do
+        idx[i] = Cards.RANKS:find(card:sub(1, 1), 1, true)
+        suits[card:sub(2, 2)] = true
+    end
+    table.sort(idx)
+    local nsuits = 0
+    for _ in pairs(suits) do nsuits = nsuits + 1 end
+    local flush = nsuits == 1
+    local trips = idx[1] == idx[3]
+    local straight = (idx[2] == idx[1] + 1 and idx[3] == idx[2] + 1)
+        or (idx[1] == 1 and idx[2] == 2 and idx[3] == 13)      -- A-2-3
+    if trips and flush then return "U", 100 end
+    if straight and flush then return "F", 40 end
+    if trips then return "T", 30 end
+    if straight then return "S", 10 end
+    if flush then return "L", 5 end
+    return nil, 0
+end
+
+---------------------------------------------------------------------------
+-- Basic strategy (several decks, double after split, late surrender)
+---------------------------------------------------------------------------
+
+-- The textbook move for a hand against the dealer's up card: "hit",
+-- "stand", "double", "split" or "surrender". can = { double=, split=,
+-- surrender= } says which moves are allowed right now; h17 = the dealer
+-- hits soft 17.
+function Cards.Hint(cards, up, can, h17)
+    can = can or {}
+    local d = Cards.Value(up)                    -- 2..11 (ace = 11)
+    local total, soft = Cards.Total(cards)
+    local function dbl(otherwise) return can.double and "double" or otherwise end
+    -- surrender first
+    if can.surrender and #cards == 2 and not soft then
+        local pairOf8 = Cards.Value(cards[1]) == 8 and Cards.Value(cards[2]) == 8
+        if not pairOf8 then
+            if total == 16 and d >= 9 then return "surrender" end
+            if total == 15 and (d == 10 or (h17 and d == 11)) then return "surrender" end
+            if total == 17 and h17 and d == 11 then return "surrender" end
+        end
+    end
+    -- pairs
+    if can.split and #cards == 2 and Cards.Value(cards[1]) == Cards.Value(cards[2]) then
+        local v = Cards.Value(cards[1])
+        local split = false
+        if v == 11 or v == 8 then split = true
+        elseif v == 9 then split = d ~= 7 and d ~= 10 and d ~= 11
+        elseif v == 7 then split = d <= 7
+        elseif v == 6 then split = d <= 6
+        elseif v == 4 then split = d == 5 or d == 6
+        elseif v == 3 or v == 2 then split = d <= 7 end
+        if split then return "split" end
+    end
+    if soft then
+        if total >= 20 then return "stand" end
+        if total == 19 then return (h17 and d == 6) and dbl("stand") or "stand" end
+        if total == 18 then
+            if d <= 6 and (d >= 3 or (h17 and d == 2)) then return dbl("stand") end
+            if d <= 8 then return "stand" end
+            return "hit"
+        end
+        if total == 17 then return (d >= 3 and d <= 6) and dbl("hit") or "hit" end
+        if total == 15 or total == 16 then return (d >= 4 and d <= 6) and dbl("hit") or "hit" end
+        return (d == 5 or d == 6) and dbl("hit") or "hit"           -- soft 13, 14
+    end
+    if total >= 17 then return "stand" end
+    if total >= 13 then return d <= 6 and "stand" or "hit" end
+    if total == 12 then return (d >= 4 and d <= 6) and "stand" or "hit" end
+    if total == 11 then return (d ~= 11 or h17) and dbl("hit") or "hit" end
+    if total == 10 then return d <= 9 and dbl("hit") or "hit" end
+    if total == 9 then return (d >= 3 and d <= 6) and dbl("hit") or "hit" end
+    return "hit"
+end

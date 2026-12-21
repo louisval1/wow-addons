@@ -59,7 +59,7 @@ local function tick(dt)
 end
 
 local host = mk("Alice"); local bob = mk("Bob"); local cat = mk("Cat"); local dan = mk("Dan")
-host:OpenTable{minBet=10, maxBet=200, stack=500, maxSeats=6, turnTime=20, scope = arg[2] == "guild" and "guild" or nil}
+host:OpenTable{minBet=10, maxBet=200, stack=500, maxSeats=6, turnTime=20, sideBets=true, scope = arg[2] == "guild" and "guild" or nil}
 pump()
 bob:FindTables(); pump()
 assert(bob.tables["Alice Ash"] and bob.tables["Alice Ash"].count == 1, "table discovered")
@@ -86,6 +86,7 @@ for step = 1, 12000 do
       if v.phase == 1 and seat and seat.bet == 0 and betRound[name] ~= v.round and math.random() < 0.3 then
         betRound[name] = v.round
         local amt = math.min(seat.chips, 10 * math.random(1, 20))
+        s.sides.pp, s.sides.t3 = math.random() < 0.5, math.random() < 0.5
         if amt >= 10 then s:Bet(amt); pump() end
       end
       local cost = s:MyInsurance()
@@ -113,7 +114,11 @@ for step = 1, 12000 do
   local r = host.engine.round
   if r and r.phase == 6 and not r.tallied then
     r.tallied = true; rounds = rounds + 1
-    for _, p in ipairs(r.order) do for _, h in ipairs(p.hands) do results[h.result] = (results[h.result] or 0) + 1 end end
+    for _, p in ipairs(r.order) do
+      for _, h in ipairs(p.hands) do results[h.result] = (results[h.result] or 0) + 1 end
+      if (p.ppPay or 0) > 0 then results["pp" .. p.ppCode] = (results["pp" .. p.ppCode] or 0) + 1 end
+      if (p.t3Pay or 0) > 0 then results["t3" .. p.t3Code] = (results["t3" .. p.t3Code] or 0) + 1 end
+    end
   end
   if step == 6000 then dan:Leave(); pump(); sessions.Dan = nil end
 end

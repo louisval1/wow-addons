@@ -9,11 +9,11 @@
 --   Q                      anyone -> group/guild  who is hosting?
 --   T^min^max^stack^seats^n^scope^rebuys^rules    host -> group/guild  a table is open
 --     (rebuys: -1 unlimited, 0 off, N per player; rules: "h" dealer hits
---      soft 17, "s" late surrender allowed)
+--      soft 17, "s" late surrender allowed, "b" side bets offered)
 --   J / L / B              player -> host      join / leave / rebuy
 --   S^1 / S^0              player -> host      sit out from next round / back
 --   Y^theme                player -> host      change the table style
---   P^round^amount         player -> host      my bet (0 takes it back)
+--   P^round^amount^pp^t3   player -> host      my bet and side bets (0 takes it all back)
 --   K^round^seed           player -> host      my random seed for this round
 --   I^round^1|0            player -> host      insurance yes / no
 --   A^round^kind           player -> host      hit / stand / double / split / surrender
@@ -70,6 +70,7 @@ end
 --        after = fn(sec, cb), random = fn() -> hex string, onChange = fn(session, what, data) }
 function Session.New(env)
     local s = setmetatable({}, Session)
+    s.sides = { pp = false, t3 = false }
     s.env = env
     s.me = env.net.Me()
     s.tables = {}
@@ -161,6 +162,7 @@ function Session:OpenTable(opts)
     if self.host then return false, "You are already at a table." end
     self.engine = Engine.New(opts)
     self.history = {}
+    self.stats = Session.NewStats()
     self.engine:AddPlayer(self.me)
     self.isHost, self.host = true, self.me
     self.turnTime = math.max(10, tonumber(opts.turnTime) or 30)
@@ -174,7 +176,7 @@ end
 
 function Session:Rules()
     local e = self.engine
-    return (e.h17 and "h" or "") .. (e.surrender and "s" or "")
+    return (e.h17 and "h" or "") .. (e.surrender and "s" or "") .. (e.sideBets and "b" or "")
 end
 
 function Session:AdvertiseTable(target)
@@ -203,7 +205,8 @@ function Session:EncodeState(event)
     local r = e.round
     local seats = {}
     for _, s in ipairs(e.seats) do
-        seats[#seats + 1] = table.concat({ s.name, s.chips, s.rebuys or 0, s.away and "a" or "", s.bet or 0 }, ":")
+        seats[#seats + 1] = table.concat({ s.name, s.chips, s.rebuys or 0, s.away and "a" or "", s.bet or 0,
+            s.pp or 0, s.t3 or 0 }, ":")
     end
     local players = {}
     local dealer = ""
@@ -212,7 +215,11 @@ function Session:EncodeState(event)
             local hands = {}
             for _, h in ipairs(p.hands) do hands[#hands + 1] = EncodeHand(h) end
             local ins = p.insurance == nil and "" or p.insurance
-            players[#players + 1] = table.concat({ p.name, ins, p.net or "", table.concat(hands, "/"), p.left and "l" or "" }, ":")
+            local side = ""
+            if (p.pp or 0) > 0 or (p.t3 or 0) > 0 then
+                side = table.concat({ p.pp or 0, p.ppCode or "", p.ppPay or "", p.t3 or 0, p.t3Code or "", p.t3Pay or "" }, ",")
+            end
+            players[#players + 1] = table.concat({ p.name, ins, p.net or "", table.concat(hands, "/"), p.left and "l" or "", side }, ":")
         end
         if r.dealer then
             local cards = {}
@@ -437,11 +444,17 @@ function Session:OnHostMessage(body, sender)
     elseif kind == "P" then
         if not r or r.no ~= tonumber(f[2]) then return end
         local amount = tonumber(f[3]) or 0
-        local ok, err = e:PlaceBet(sender, amount)
+        local pp, t3 = tonumber(f[4]) or 0, tonumber(f[5]) or 0
+        local ok, err = e:PlaceBet(sender, amount, pp, t3)
         if not ok then
             self:HostSendTo(sender, join("M", err))
         else
-            self:AfterChange(amount > 0 and (sender .. " bets " .. amount .. ".") or (sender .. " took their bet back."))
+            local _, seat = e:FindSeat(sender)
+            local sides = {}
+            if seat and (seat.pp or 0) > 0 then sides[#sides + 1] = seat.pp .. " on Perfect Pairs" end
+            if seat and (seat.t3 or 0) > 0 then sides[#sides + 1] = seat.t3 .. " on 21+3" end
+            local extra = #sides > 0 and (" (+" .. table.concat(sides, ", ") .. ")") or ""
+            self:AfterChange(amount > 0 and (sender .. " bets " .. amount .. extra .. ".") or (sender .. " took their bet back."))
         end
     elseif kind == "K" then
         if r and r.no == tonumber(f[2]) then
@@ -535,6 +548,7 @@ function Session:Join(host)
     if self.host then return false, "You are already at a table." end
     self.pendingHost = host
     self.history = {}
+    self.stats = Session.NewStats()
     local t = self.tables[host]
     self.scope = t and t.scope or self.scope or "group"
     self:SendToHost("J")
@@ -557,11 +571,26 @@ function Session:Leave()
     self:Changed("table")
 end
 
+-- Side bets ride along with the main bet: self.sides.pp / .t3 switch the
+-- Perfect Pairs and 21+3 bets on, each for the table's minimum bet, while
+-- there are chips to cover them.
+function Session:SideAmounts(amount)
+    local v = self.view
+    local seat = self:MySeat()
+    if not v or not v.sideBets or not seat or (amount or 0) <= 0 then return 0, 0 end
+    local avail = seat.chips + (seat.bet or 0) + (seat.pp or 0) + (seat.t3 or 0) - amount
+    local pp, t3 = 0, 0
+    if self.sides.pp and avail >= v.minBet then pp, avail = v.minBet, avail - v.minBet end
+    if self.sides.t3 and avail >= v.minBet then t3 = v.minBet end
+    return pp, t3
+end
+
 function Session:Bet(amount)
     local v = self.view
     if not v then return end
     self.lastBet = (amount or 0) > 0 and amount or self.lastBet
-    self:SendToHost(join("P", v.round, amount or 0))
+    local pp, t3 = self:SideAmounts(amount)
+    self:SendToHost(join("P", v.round, amount or 0, pp, t3))
 end
 
 function Session:Insure(yes)
@@ -608,18 +637,24 @@ local function DecodeState(f)
         scope = f[17] == "guild" and "guild" or "group",
         rebuys = tonumber(f[18]) or -1,
         h17 = (f[19] or ""):find("h") ~= nil, surrender = (f[19] or ""):find("s") ~= nil,
+        sideBets = (f[19] or ""):find("b") ~= nil,
     }
     for entry in (f[10] or ""):gmatch("[^;]+") do
         local p = split(entry, ":")
         v.seats[#v.seats + 1] = {
             name = p[1], chips = tonumber(p[2]) or 0, rebuys = tonumber(p[3]) or 0,
-            away = p[4] == "a", bet = tonumber(p[5]) or 0,
+            away = p[4] == "a", bet = tonumber(p[5]) or 0, pp = tonumber(p[6]) or 0, t3 = tonumber(p[7]) or 0,
         }
     end
     for entry in (f[11] or ""):gmatch("[^;]+") do
         local p = split(entry, ":")
         local pl = { name = p[1], insurance = tonumber(p[2]), net = tonumber(p[3]), hands = {}, left = p[5] == "l" }
         for hs in (p[4] or ""):gmatch("[^/]+") do pl.hands[#pl.hands + 1] = DecodeHand(hs) end
+        if (p[6] or "") ~= "" then
+            local sd = split(p[6], ",")
+            pl.pp, pl.ppCode, pl.ppPay = tonumber(sd[1]) or 0, (sd[2] or "") ~= "" and sd[2] or nil, tonumber(sd[3])
+            pl.t3, pl.t3Code, pl.t3Pay = tonumber(sd[4]) or 0, (sd[5] or "") ~= "" and sd[5] or nil, tonumber(sd[6])
+        end
         v.players[#v.players + 1] = pl
     end
     return v
@@ -639,6 +674,7 @@ function Session:OnPlayerMessage(body, sender)
             scope = f[7] == "guild" and "guild" or "group",
             rebuys = tonumber(f[8]) or -1,
             h17 = (f[9] or ""):find("h") ~= nil, surrender = (f[9] or ""):find("s") ~= nil,
+            sideBets = (f[9] or ""):find("b") ~= nil,
         }
         -- A table that showed up without us asking: someone just opened one.
         if isNew and not self.host and now - (self.lastQuery or -100) > 5 then
@@ -730,6 +766,31 @@ end
 
 -- Round history, newest first, for the side panel.
 Session.HISTORY_MAX = 50
+-- Your results since you sat down at this table.
+function Session.NewStats()
+    return { rounds = 0, net = 0, best = 0, worst = 0, bj = 0, W = 0, L = 0, P = 0 }
+end
+
+-- Everyone at the table, most chips won first: net counts chips in front
+-- of them and on the table, less every stack they bought.
+function Session:Leaderboard()
+    local v = self.view
+    local list = {}
+    if not v then return list end
+    for _, s in ipairs(v.seats) do
+        local held = s.chips + (s.bet or 0) + (s.pp or 0) + (s.t3 or 0)
+        for _, p in ipairs(v.players) do
+            if p.name == s.name and v.phase < E.DONE then
+                for _, h in ipairs(p.hands) do held = held + h.bet end
+                held = held + (p.insurance or 0) + (p.pp or 0) + (p.t3 or 0)
+            end
+        end
+        list[#list + 1] = { name = s.name, chips = held, net = held - v.stack * (1 + (s.rebuys or 0)) }
+    end
+    table.sort(list, function(a, b) return a.net > b.net or (a.net == b.net and a.name < b.name) end)
+    return list
+end
+
 function Session:RecordHistory(rd)
     local v = self.view
     if not v or v.round ~= rd.no then return end
@@ -741,6 +802,31 @@ function Session:RecordHistory(rd)
         entry.players[#entry.players + 1] = { name = p.name, net = p.net or 0, results = results }
         if p.name == self.me then entry.mine = entry.players[#entry.players] end
     end
+    if entry.mine then
+        local st = self.stats or Session.NewStats()
+        self.stats = st
+        local net = entry.mine.net
+        st.rounds, st.net = st.rounds + 1, st.net + net
+        if net > st.best then st.best = net end
+        if net < st.worst then st.worst = net end
+        for _, code in ipairs(entry.mine.results) do
+            if code == "B" then st.bj, st.W = st.bj + 1, st.W + 1
+            elseif code == "W" then st.W = st.W + 1
+            elseif code == "P" then st.P = st.P + 1
+            else st.L = st.L + 1 end
+        end
+    end
+    -- one line in the log for the round, coloured by who won and lost
+    local parts = {}
+    for _, pl in ipairs(entry.players) do
+        local who = pl == entry.mine and "you" or (pl.name:match("^%S+") or pl.name)
+        local n = pl.net
+        local col = n > 0 and "60e060" or n < 0 and "ff7060" or "c8c8c8"
+        local amt = n > 0 and ("+" .. n) or n < 0 and tostring(n) or "even"
+        parts[#parts + 1] = "|cff" .. col .. who .. " " .. amt .. "|r"
+    end
+    local dealerCards = Cards.Split(entry.dealer)
+    self:Log("Round #" .. rd.no .. ": dealer " .. Cards.Describe(dealerCards):lower() .. ". " .. table.concat(parts, ", ") .. ".")
     table.insert(self.history, 1, entry)
     while #self.history > Session.HISTORY_MAX do table.remove(self.history) end
     self:Changed("history")
@@ -809,6 +895,20 @@ function Session:Verify(rd)
                 if result ~= h.result or payout ~= h.payout then
                     return fail(p.name .. " was paid the wrong amount.")
                 end
+            end
+        end
+    end
+    -- Side bets were paid what the rules say.
+    -- (A player's first two cards are the k-th and (n+1+k)-th cards drawn,
+    -- whatever splits did to the hands afterwards.)
+    for k, name in ipairs(rd.order) do
+        local p
+        for _, q in ipairs(v.players) do if q.name == name then p = q end end
+        if p and not p.left and ((p.pp or 0) > 0 or (p.t3 or 0) > 0) then
+            local check = { pp = p.pp, t3 = p.t3, hands = { { cards = { rd.seq[k], rd.seq[n + 1 + k] } } } }
+            Engine.SettleSides(check, v.dealer[1])
+            if check.ppPay ~= (p.ppPay or 0) or check.t3Pay ~= (p.t3Pay or 0) then
+                return fail(p.name .. "'s side bets were paid the wrong amount.")
             end
         end
     end
