@@ -1258,18 +1258,18 @@ local E = Engine
 
 -- Positions are offsets from the centre of UI.felt (y up), a 780x390 box
 -- whose centre is 322 px below the top of the window. The table art
--- (660x330) sits 15 px below that centre, with the dealer's rail and chip
+-- (620x310) sits 5 px below that centre, with the dealer's rail and chip
 -- tray along its top. The 3D dealer stands behind the rail. Players sit
 -- around the outside of the table, on an arc; seat 1 ("first base", who
 -- plays first) is on the right, as at a real table.
-local TABLE_W, TABLE_H, TABLE_Y = 660, 330, -15
-local CW, CH = 45, 63            -- card size in a single hand
+local TABLE_W, TABLE_H, TABLE_Y = 620, 310, -5
+local CW, CH = 42, 59            -- card size in a single hand
 local SPLIT_SCALE = 0.76         -- cards shrink when a seat has split hands
-local SPLIT_GAP = 56             -- distance between split hands
+local SPLIT_GAP = 48             -- distance between split hands
 local FAN_X, FAN_Y = 16, 6       -- each card sits this far right of / above the last
 local DEALER_XY = { 0, 68 }
 local DEALER_SPOT = { 0, 120 }   -- hands lean toward this point
-local SHOE_XY = { 240, 86 }
+local SHOE_XY = { 98, 76 }
 local TRAY_XY = { 0, 120 }       -- the house's chips, in the painted tray
 local WINDOW_H = 700             -- the window is this tall at a table (640 in the lobby)
 
@@ -1279,51 +1279,38 @@ local RESULT_TAGS = {
     X = { "BUST", 0.62, 0.16, 0.14 }, S = { "SURRENDER", 0.42, 0.42, 0.42 },
 }
 
--- Seat i of n, on a wide arc around the outside of the table.
-local function SeatXY(i, n)
-    local theta = 270
-    if n > 1 then
-        local span = math.min(124, 25 * (n - 1))
-        theta = 270 + span * (0.5 - (i - 1) / (n - 1))
-    end
-    local a = math.rad(theta)
-    return 372 * math.cos(a), 144 + 350 * math.sin(a)
-end
-
--- Along the line from a seat toward the dealer: the betting spot first,
--- then the seat's cards. The side-bet spots flank the betting spot.
-local function Toward(x, y, dist)
-    local dx, dy = DEALER_SPOT[1] - x, DEALER_SPOT[2] - y
+-- Six fixed places around the outside of the table, slot 1 on the right
+-- ("first base") round to slot 6 on the left. Each has a point on the
+-- table's rim; the betting spot and the cards sit on the line from there
+-- to the dealer (hand = where the cards go, placed so neighbouring hands
+-- and the shoe stay clear of each other), and the seat itself sits just
+-- outside the rim, with its name plate away from the table's middle.
+local SLOTS = {
+    { rim = { 279, -3 },    hand = { 178, 46 }, seat = { 362, -13 },   side = "right" },
+    { rim = { 191, -101 },  hand = { 120, -8 }, seat = { 288, -135 },  side = "right" },
+    { rim = { 78, -151 },   hand = { 53, -33 }, seat = { 80, -193 },   side = "right" },
+    { rim = { -78, -151 },  hand = { -53, -33 }, seat = { -80, -193 },  side = "left" },
+    { rim = { -191, -101 }, hand = { -120, -8 }, seat = { -288, -135 }, side = "left" },
+    { rim = { -279, -3 },   hand = { -178, 46 }, seat = { -362, -13 },  side = "left" },
+}
+for _, sl in ipairs(SLOTS) do
+    local dx, dy = DEALER_SPOT[1] - sl.rim[1], DEALER_SPOT[2] - sl.rim[2]
     local l = math.sqrt(dx * dx + dy * dy)
-    return x + dx / l * dist, y + dy / l * dist, dx / l, dy / l
+    sl.ux, sl.uy = dx / l, dy / l
+    sl.x, sl.y = sl.seat[1], sl.seat[2]
+    sl.sx, sl.sy = sl.rim[1] + sl.ux * 57, sl.rim[2] + sl.uy * 57       -- betting spot
+    sl.hx, sl.hy = sl.hand[1], sl.hand[2]                               -- cards
+    sl.px = sl.x + (sl.side == "left" and 46 or -46)                    -- portrait
 end
-local function HandAnchor(x, y) return Toward(x, y, 144) end
-local function SpotXY(x, y) return Toward(x, y, 82) end
--- the bet frame's left edge: its chip stack (28 px) sits on the spot
-local function BetXY(x, y)
-    local sx, sy = SpotXY(x, y)
-    return sx - 14, sy
-end
--- Perfect Pairs to the left of the spot, 21+3 to the right
-local function SideXY(x, y, kind)
-    local sx, sy, ux, uy = SpotXY(x, y)
+UI.SLOTS = SLOTS
+-- Perfect Pairs to one side of the spot, 21+3 to the other
+local function SideXY(sl, kind)
     local k = kind == "pp" and 1 or -1
-    return sx - uy * 38 * k, sy + ux * 38 * k
+    return sl.sx - sl.uy * 37 * k, sl.sy + sl.ux * 37 * k
 end
-
--- Which slot (1 = rightmost) each seated player takes: the middle first,
--- then outward, so a small game sits in front of the dealer.
-local function SlotOrder(n)
-    local slots = {}
-    for i = 1, n do slots[i] = i end
-    local mid = (n + 1) / 2
-    table.sort(slots, function(a, b)
-        local da, db = math.abs(a - mid), math.abs(b - mid)
-        if da ~= db then return da < db end
-        return a < b
-    end)
-    return slots
-end
+-- Seats fill from the middle outwards, so a small game sits in front of
+-- the dealer.
+local SLOT_ORDER = { 3, 4, 2, 5, 1, 6 }
 
 -- Finds a unit token (player, party1, raid3...) for a seated name, for portraits.
 local function UnitFor(name)
@@ -1367,24 +1354,24 @@ end
 -- plate to its right, a status tag under the plate.
 local function CreateSeat(parent)
     local s = CreateFrame("Frame", nil, parent)
-    s:SetSize(170, 64)
+    s:SetSize(140, 64)
 
     s.glow = s:CreateTexture(nil, "BACKGROUND")
     s.glow:SetTexture(MEDIA .. "glow.blp")
     s.glow:SetSize(86, 86)
-    s.glow:SetPoint("CENTER", -52, 0)
+    s.glow:SetPoint("CENTER", -46, 0)
     s.glow:SetVertexColor(1, 0.9, 0.5, 1)
     s.glow:SetBlendMode("ADD")
     s.glow:Hide()
 
     s.portrait = s:CreateTexture(nil, "ARTWORK")
     s.portrait:SetSize(48, 48)
-    s.portrait:SetPoint("CENTER", -52, 0)
+    s.portrait:SetPoint("CENTER", -46, 0)
     CircleMask(s, s.portrait)
 
     s.plate = CreateFrame("Frame", nil, s)
-    s.plate:SetSize(112, 32)
-    s.plate:SetPoint("CENTER", 22, 8)
+    s.plate:SetSize(100, 32)
+    s.plate:SetPoint("CENTER", 20, 8)
     local pt = s.plate:CreateTexture(nil, "BACKGROUND")
     pt:SetAllPoints()
     pt:SetTexture(MEDIA .. "plate.blp")
@@ -1396,7 +1383,7 @@ local function CreateSeat(parent)
     s.plate.hl:Hide()
     s.name = Text(s.plate, 11, "OUTLINE", 1, 1, 1)
     s.name:SetPoint("CENTER", 0, 7)
-    s.name:SetWidth(96)
+    s.name:SetWidth(84)
     s.name:SetWordWrap(false)
     s.chips = Text(s.plate, 11, "OUTLINE", 1, 0.84, 0.2)
     s.chips:SetPoint("CENTER", 0, -7)
@@ -1411,8 +1398,8 @@ local function CreateSeat(parent)
     s.ring:SetPoint("CENTER", s.portrait, "CENTER")
 
     s.tag = CreateFrame("Frame", nil, s)
-    s.tag:SetSize(108, 15)
-    s.tag:SetPoint("CENTER", 22, -17)
+    s.tag:SetSize(98, 15)
+    s.tag:SetPoint("CENTER", 20, -17)
     s.tag.tex = s.tag:CreateTexture(nil, "ARTWORK")
     s.tag.tex:SetAllPoints()
     s.tag.tex:SetTexture(MEDIA .. "tag.blp")
@@ -1429,14 +1416,27 @@ local function CreateSeat(parent)
 
     -- Turn timer: a thin bar under the tag that runs down, gold to red.
     s.timer = CreateFrame("StatusBar", nil, s)
-    s.timer:SetSize(100, 4)
-    s.timer:SetPoint("CENTER", 22, -28)
+    s.timer:SetSize(90, 4)
+    s.timer:SetPoint("CENTER", 20, -28)
     s.timer:SetStatusBarTexture(WHITE)
     s.timer:SetMinMaxValues(0, 1)
     local tbg = s.timer:CreateTexture(nil, "BACKGROUND")
     tbg:SetAllPoints()
     tbg:SetColorTexture(0, 0, 0, 0.6)
     s.timer:Hide()
+
+    -- "right": portrait on the left, plate to its right. "left": mirrored,
+    -- so the plate is always on the side away from the middle of the table.
+    function s:SetSide(side)
+        if self.side == side then return end
+        self.side = side
+        local k = side == "left" and -1 or 1
+        for obj, at in pairs({ [self.glow] = { -46, 0 }, [self.portrait] = { -46, 0 }, [self.plate] = { 20, 8 },
+            [self.tag] = { 20, -17 }, [self.timer] = { 20, -28 } }) do
+            obj:ClearAllPoints()
+            obj:SetPoint("CENTER", self, "CENTER", at[1] * k, at[2])
+        end
+    end
     return s
 end
 
@@ -1624,8 +1624,8 @@ end
 -- The dealer's speech bubble, to the right of the head.
 function UI.CreateBubble(t)
     local b = CreateFrame("Frame", nil, t)
-    b:SetSize(210, 92)
-    b:SetPoint("TOPLEFT", t, "TOP", 62, -40)
+    b:SetSize(190, 84)
+    b:SetPoint("TOPLEFT", t, "TOP", 84, -44)
     b:SetFrameLevel(t:GetFrameLevel() + 40)
     local tex = b:CreateTexture(nil, "ARTWORK")
     tex:SetAllPoints()
@@ -1697,7 +1697,7 @@ function UI.CreateTable(f)
         local b = felt:CreateTexture(nil, "ARTWORK", nil, i)
         b:SetTexture(BackTexture())
         b:SetTexCoord(0, 234 / 256, 0, 330 / 512)
-        b:SetSize(40, 56)
+        b:SetSize(32, 45)
         b:SetPoint("CENTER", felt, "CENTER", SHOE_XY[1] + (i - 1) * 2, SHOE_XY[2] + (i - 1) * 2)
         UI.shoe[i] = b
     end
@@ -1731,7 +1731,7 @@ function UI.CreateTable(f)
         UI.sideSpots[i] = {}
         for k, kind in ipairs({ "pp", "t3" }) do
             local b = CreateFrame("Button", nil, felt)
-            b:SetSize(30, 30)
+            b:SetSize(28, 28)
             b:SetFrameLevel(felt:GetFrameLevel() + 2)
             b.tex = b:CreateTexture(nil, "ARTWORK")
             b.tex:SetAllPoints()
@@ -1742,13 +1742,13 @@ function UI.CreateTable(f)
             b.glow:SetBlendMode("ADD")
             b.glow:SetVertexColor(1, 0.85, 0.3, 0.9)
             b.glow:SetPoint("CENTER")
-            b.glow:SetSize(52, 52)
+            b.glow:SetSize(46, 46)
             b.glow:Hide()
             -- the side bet's chip and what it paid
             b.chip = b:CreateTexture(nil, "OVERLAY")
             b.chip:SetTexture(MEDIA .. "chip_stack.blp")
-            b.chip:SetSize(20, 20)
-            b.chip:SetPoint("CENTER", 0, 0)
+            b.chip:SetSize(16, 16)
+            b.chip:SetPoint("CENTER", 8, -8)
             b.chip:Hide()
             b.text = Text(b, 10, "OUTLINE", 1, 1, 1)
             b.text:SetPoint("TOP", b, "BOTTOM", 0, -1)
@@ -1788,28 +1788,29 @@ function UI.CreateTable(f)
         seat:Hide()
         UI.seats[i] = seat
         local b = CreateFrame("Frame", nil, felt)
-        b:SetSize(90, 24)
+        b:SetSize(34, 34)
         b:SetFrameLevel(felt:GetFrameLevel() + 4)
         b.chips = b:CreateTexture(nil, "ARTWORK")
         b.chips:SetTexture(MEDIA .. "chip_stack.blp")
-        b.chips:SetSize(28, 28)
-        b.chips:SetPoint("LEFT", 0, 0)
+        b.chips:SetSize(34, 34)
+        b.chips:SetPoint("CENTER", 0, 0)
+        -- the amount is printed on the chips, so it can't run into a neighbour
         b.text = Text(b, 12, "OUTLINE")
-        b.text:SetPoint("LEFT", b.chips, "RIGHT", 3, 0)
+        b.text:SetPoint("CENTER", 0, 0)
         b:Hide()
         UI.bets[i] = b
     end
     -- Your bet as you build it with the chip buttons, before it is placed.
     local pend = CreateFrame("Frame", nil, felt)
-    pend:SetSize(90, 24)
+    pend:SetSize(34, 34)
     pend:SetFrameLevel(felt:GetFrameLevel() + 5)
     pend.chips = pend:CreateTexture(nil, "ARTWORK")
     pend.chips:SetTexture(MEDIA .. "chip_stack.blp")
-    pend.chips:SetSize(28, 28)
-    pend.chips:SetPoint("LEFT", 0, 0)
+    pend.chips:SetSize(34, 34)
+    pend.chips:SetPoint("CENTER", 0, 0)
     pend.chips:SetAlpha(0.6)
-    pend.text = Text(pend, 12, "OUTLINE", 0.8, 0.8, 0.8)
-    pend.text:SetPoint("LEFT", pend.chips, "RIGHT", 3, 0)
+    pend.text = Text(pend, 12, "OUTLINE", 0.85, 0.85, 0.85)
+    pend.text:SetPoint("CENTER", 0, 0)
     pend:Hide()
     UI.pending = pend
 
@@ -1981,8 +1982,7 @@ function UI.ChipToSpot()
     local sess = UI.session
     local sp = UI.pos and UI.pos[sess.me]
     if not sp then return end
-    local bx, by = BetXY(sp.x, sp.y)
-    Fly(UI.felt, "chip", sp.x - 52, sp.y, bx + 14, by, { dur = 0.35, arc = 18 })
+    Fly(UI.felt, "chip", sp.px, sp.y, sp.sx, sp.sy, { dur = 0.35, arc = 18 })
     C_Timer.After(0.36, UI.UpdatePending)
 end
 
@@ -2000,13 +2000,16 @@ function UI.UpdatePending()
         p:Hide()
         return
     end
-    local bx, by = BetXY(sp.x, sp.y)
+    -- on your spot until it is placed; beside a placed bet when changing it
     p:ClearAllPoints()
+    p:SetPoint("CENTER", UI.felt, "CENTER", sp.sx, sp.sy)
+    p.chips:SetShown((seat.bet or 0) == 0)
+    p.text:ClearAllPoints()
     if (seat.bet or 0) > 0 then
-        p:SetPoint("LEFT", UI.felt, "CENTER", bx, by - 26)    -- under the placed bet
-        p.text:SetText("|cffb0b0b0to|r " .. Comma(UI.ClampBet(amt)) .. "?")
+        p.text:SetPoint("TOP", p, "BOTTOM", 0, -2)
+        p.text:SetText("|cffb0b0b0change to|r " .. Comma(UI.ClampBet(amt)) .. "?")
     else
-        p:SetPoint("LEFT", UI.felt, "CENTER", bx, by)
+        p.text:SetPoint("CENTER", 0, 0)
         p.text:SetText(Comma(UI.ClampBet(amt)) .. "?")
     end
     p:Show()
@@ -2054,24 +2057,27 @@ local anim = { round = -1 }
 -- Holds a bet label until the thrown chips land on it.
 UI.betHold = {}
 
--- Every seat the table has, taken or open, keeps its place on the arc.
+-- Where everyone sits. pos[name] is that player's slot; pos._open lists
+-- the slots still free at this table.
 local function Layout(v)
     local n = math.max(#v.seats, math.min(6, v.maxSeats or #v.seats))
-    local order = SlotOrder(n)
-    local pos = { _n = n, _used = {} }
-    for i, seat in ipairs(v.seats) do
-        local slot = order[i]
-        local x, y = SeatXY(slot, n)
-        pos[seat.name] = { slot = slot, x = x, y = y }
-        pos._used[slot] = true
+    local pos = { _open = {}, _used = {} }
+    for i = 1, n do
+        local slot = SLOT_ORDER[i]
+        local seat = v.seats[i]
+        if seat then
+            pos[seat.name] = setmetatable({ slot = slot }, { __index = SLOTS[slot] })
+            pos._used[slot] = seat
+        else
+            pos._open[slot] = true
+        end
     end
     return pos
 end
-UI.SlotOrder = SlotOrder
 
 -- Centre of hand hi (of nh) for a seat, and the card scale.
 local function HandXY(p, hi, nh)
-    local ax, ay = HandAnchor(p.x, p.y)
+    local ax, ay = p.hx, p.hy
     local s = nh > 1 and SPLIT_SCALE or 1
     return ax + (hi - (nh + 1) / 2) * SPLIT_GAP, ay, s
 end
@@ -2083,7 +2089,7 @@ local function CardXY(hx, hy, s, ci, n)
 end
 
 local function DealerXY(ci, n)
-    return DEALER_XY[1] + ((ci - 1) - (n - 1) / 2) * 30, DEALER_XY[2]
+    return DEALER_XY[1] + ((ci - 1) - (n - 1) / 2) * 26, DEALER_XY[2]
 end
 
 -- Sends a card from the shoe to (x, y) and turns it over on landing.
@@ -2267,8 +2273,8 @@ end
 
 -- Chips: bets thrown in, then paid or taken once the round is over.
 local function ThrowChips(sp, slot, at)
-    local x, y = sp.x - 52, sp.y
-    local bx, by = BetXY(sp.x, sp.y)
+    local x, y = sp.px, sp.y
+    local bx, by = sp.sx - 14, sp.sy
     local delay = math.max(0, at - GetTime())
     local t = Fly(UI.felt, "chip", x, y, bx + 14, by, {
         windup = T.betWindup, dur = T.betFly, arc = 24, delay = delay, land = "chip_throw",
@@ -2296,7 +2302,7 @@ local function SettleChips(v, pos)
     for _, p in ipairs(v.players) do
         local sp = pos[p.name]
         if sp then
-            local bx, by = BetXY(sp.x, sp.y)
+            local bx, by = sp.sx - 14, sp.sy
             local wonAny, lostAll = false, true
             for _, h in ipairs(p.hands) do
                 if h.result == "W" or h.result == "B" then wonAny = true end
@@ -2315,7 +2321,7 @@ local function SettleChips(v, pos)
                     start = d + T.chipFly + 0.3
                 end
                 for j = 0, 2 do
-                    Fly(UI.felt, "chip", bx + 14, by, sp.x - 52, sp.y, { dur = T.chipFly, arc = 26, delay = start + j * 0.07 })
+                    Fly(UI.felt, "chip", bx + 14, by, sp.px, sp.y, { dur = T.chipFly, arc = 26, delay = start + j * 0.07 })
                 end
             end
             k = k + 1
@@ -2370,7 +2376,7 @@ local function Animate(v, pos)
     if turn ~= anim.turn then
         anim.turn = turn
         local sp = v.toAct and pos[v.toAct]
-        local x = sp and HandAnchor(sp.x, sp.y)
+        local x = sp and sp.hx
         C_Timer.After(math.max(0, anim.cursor - now), function()
             if anim.turn == turn then UI.DealerFace(turn and x or nil) end
         end)
@@ -2458,9 +2464,9 @@ function UI.RefreshTable()
     else
         UI.dealerLabel:SetText("")
     end
-    -- the dealer's total sits just right of the dealer's cards
+    -- the dealer's total sits just left of the dealer's cards (the shoe is on the right)
     UI.dealerLabel:ClearAllPoints()
-    UI.dealerLabel:SetPoint("LEFT", UI.felt, "CENTER", DEALER_XY[1] + (math.max(1, #v.dealer) - 1) * 15 + CW / 2 + 22, DEALER_XY[2])
+    UI.dealerLabel:SetPoint("RIGHT", UI.felt, "CENTER", DEALER_XY[1] - (math.max(1, #v.dealer) - 1) * 13 - CW / 2 - 22, DEALER_XY[2])
 
     -- Phase line
     local phase = E.PHASE_NAMES[v.phase] or ""
@@ -2532,6 +2538,7 @@ function UI.RefreshTable()
         local seat = UI.seats[sp.slot]
         seat:ClearAllPoints()
         seat:SetPoint("CENTER", UI.felt, "CENTER", sp.x, sp.y)
+        seat:SetSide(sp.side)
         seat:Show()
         seat.name:SetText(s.name)
         seat.chips:SetText(Comma(s.chips))
@@ -2594,80 +2601,71 @@ function UI.RefreshTable()
         local gone = showResults and anim.betsGone
         if amount > 0 and now >= (UI.betHold[sp.slot] or 0) and not gone then
             local b = UI.bets[sp.slot]
-            local bx, by = BetXY(sp.x, sp.y)
             b:ClearAllPoints()
-            b:SetPoint("LEFT", UI.felt, "CENTER", bx, by)
-            local ins = p and (p.insurance or 0) > 0 and ("  +" .. Comma(p.insurance) .. " ins") or ""
-            b.text:SetText(Comma(amount) .. ins)
+            b:SetPoint("CENTER", UI.felt, "CENTER", sp.sx, sp.sy)
+            b.text:SetText(Comma(amount))
             b:Show()
         end
     end
 
     -- Open seats: faint, so you can see where friends will sit.
-    for slot = 1, pos._n do
-        if not pos._used[slot] then
-            local seat = UI.seats[slot]
-            local x, y = SeatXY(slot, pos._n)
-            seat:ClearAllPoints()
-            seat:SetPoint("CENTER", UI.felt, "CENTER", x, y)
-            seat.portrait:Hide()
-            seat.glow:Hide()
-            seat.plate.hl:Hide()
-            seat.ring:SetVertexColor(0.7, 0.7, 0.7)
-            seat.name:SetText("|cffc8c8c8Open seat|r")
-            seat.chips:SetText("")
-            seat:SetTag(nil)
-            seat:SetAlpha(0.4)
-            seat:Show()
-        end
+    for slot in pairs(pos._open) do
+        local seat, sl = UI.seats[slot], SLOTS[slot]
+        seat:ClearAllPoints()
+        seat:SetPoint("CENTER", UI.felt, "CENTER", sl.x, sl.y)
+        seat:SetSide(sl.side)
+        seat.portrait:Hide()
+        seat.glow:Hide()
+        seat.plate.hl:Hide()
+        seat.ring:SetVertexColor(0.7, 0.7, 0.7)
+        seat.name:SetText("|cffd8d8d8Open seat|r")
+        seat.chips:SetText("")
+        seat:SetTag(nil)
+        seat:SetAlpha(0.55)
+        seat:Show()
     end
 
-    -- Betting spots, and the side bets on their own spots.
+    -- Betting spots. Side-bet spots only show where they matter: at your
+    -- own seat while bets are open, and wherever a side bet is down.
     local mySlot = pos[sess.me] and pos[sess.me].slot
     local dealtAt = anim.sidesAt or math.huge
     for slot = 1, 6 do
-        local ring = UI.spots[slot]
-        local side = UI.sideSpots[slot]
-        if slot <= pos._n then
-            local x, y = SeatXY(slot, pos._n)
-            local sx, sy = SpotXY(x, y)
+        local ring, side, sl = UI.spots[slot], UI.sideSpots[slot], SLOTS[slot]
+        local seatInfo = pos._used[slot]
+        if seatInfo or pos._open[slot] then
             ring:ClearAllPoints()
-            ring:SetPoint("CENTER", UI.felt, "CENTER", sx, sy)
-            ring:SetAlpha(pos._used[slot] and 0.95 or 0.45)
+            ring:SetPoint("CENTER", UI.felt, "CENTER", sl.sx, sl.sy)
+            ring:SetAlpha(seatInfo and 0.95 or 0.4)
             ring:Show()
-            local seatInfo, player
-            for _, st in ipairs(v.seats) do if pos[st.name].slot == slot then seatInfo = st end end
-            if seatInfo then player = players[seatInfo.name] end
-            for _, kind in ipairs({ "pp", "t3" }) do
-                local b = side[kind]
-                if v.sideBets then
-                    local bx, by = SideXY(x, y, kind)
-                    b:ClearAllPoints()
-                    b:SetPoint("CENTER", UI.felt, "CENTER", bx, by)
-                    b:SetAlpha(pos._used[slot] and 1 or 0.45)
-                    b.mine = slot == mySlot and v.phase == E.BETTING
-                    b:EnableMouse(b.mine or pos._used[slot] or false)
-                    -- the side bet's chip: while bets are open, then its result
-                    local amt, pay = seatInfo and seatInfo[kind] or 0, nil
-                    if player then amt, pay = player[kind] or 0, player[kind .. "Pay"] end
-                    local landed = now >= dealtAt
-                    b.chip:SetShown(amt > 0 and not (landed and pay == 0) and not (showResults and anim.betsGone))
-                    if amt > 0 and landed and pay and pay > 0 and not (showResults and anim.betsGone) then
-                        local names = kind == "pp" and Cards.PP_NAMES or Cards.T3_NAMES
-                        b.text:SetText("|cff60e060" .. (names[player[kind .. "Code"]] or "") .. " +" .. Comma(pay) .. "|r")
-                    else
-                        b.text:SetText(amt > 0 and not landed and Comma(amt) or "")
-                    end
-                    b.glow:SetShown(b.mine and sess.sides[kind] or false)
-                    b:Show()
-                else
-                    b:Hide()
-                end
-            end
         else
             ring:Hide()
-            side.pp:Hide()
-            side.t3:Hide()
+        end
+        local player = seatInfo and players[seatInfo.name]
+        for _, kind in ipairs({ "pp", "t3" }) do
+            local b = side[kind]
+            local amt, pay = seatInfo and seatInfo[kind] or 0, nil
+            if player then amt, pay = player[kind] or 0, player[kind .. "Pay"] end
+            local mine = slot == mySlot and v.phase == E.BETTING and not v.paused
+            if v.sideBets and seatInfo and (mine or amt > 0) then
+                local bx, by = SideXY(sl, kind)
+                b:ClearAllPoints()
+                b:SetPoint("CENTER", UI.felt, "CENTER", bx, by)
+                b.mine = mine
+                -- the side bet's chip while it is live, then what it paid
+                local landed = now >= dealtAt
+                local over = showResults and anim.betsGone
+                b.chip:SetShown(amt > 0 and not (landed and pay == 0) and not over)
+                if amt > 0 and landed and pay and pay > 0 and not over then
+                    b.text:SetText("|cff60e060+" .. Comma(pay) .. "|r")
+                else
+                    b.text:SetText("")
+                end
+                b:SetAlpha((amt > 0 and landed and pay == 0) and 0.35 or 1)
+                b.glow:SetShown(mine and sess.sides[kind] or false)
+                b:Show()
+            else
+                b:Hide()
+            end
         end
     end
     UI.UpdatePending()

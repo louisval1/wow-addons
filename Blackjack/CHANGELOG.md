@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 1.0.0-dev6 (2026-12-21)
+
+Layout fixes after reviewing the dev5 pictures.
+
+- Every seat is now fully outside the table. The table is slightly smaller (620x310), seats have six fixed places, and on the left side the name plate is mirrored so the plate always points away from the table.
+- Betting spots sit at an even distance from the rail, never on it. The bet amount is printed on the chips instead of beside them.
+- Side-bet spots only show at your own seat while bets are open, and wherever a side bet is down. Open seats show just their ring.
+- Each seat's cards have a fixed place above its spot, so hands don't touch their neighbours. Cards are a little smaller (42x59).
+- The shoe is back on the felt beside the dealer's cards, and the dealer's total moved to the left of the cards.
+- The speech bubble is smaller and further right, clear of the dealer.
+- Betting-ring and side-bet art recoloured by Codex to match the gold lettering on the felt.
+
 ## 1.0.0-dev5 (2026-12-21)
 
 All ten improvements from the review.
