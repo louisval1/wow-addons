@@ -114,6 +114,8 @@ function Anim.Actor(screen, size)
     self.a = screen:CreateTexture(nil, "ARTWORK", nil, 1)
     self.b = screen:CreateTexture(nil, "ARTWORK", nil, 2)
     self.shadow = screen:CreateTexture(nil, "ARTWORK", nil, 0)
+    self.hat = screen:CreateTexture(nil, "ARTWORK", nil, 3)
+    self.hat:Hide()
     Art.Fx(self.shadow, "dot")
     self.shadow:SetVertexColor(0, 0, 0, 0.35)
     self.x, self.y, self.vy = screen:GetWidth() / 2, 0, 0
@@ -139,10 +141,32 @@ function Actor:SetPose(pose, instant)
     self:Draw(true)
 end
 
-function Actor:Draw(textures)
-    local flip = self.facing < 0
-    local shown = self.pose
+function Actor:SetHat(key)
+    self.hatKey = key
+    self.hatDrawn = nil
+end
+
+-- The picture actually shown: blinks, walk steps, chewing and tricks swap
+-- frames inside a pose without cross-fading.
+function Actor:Frame()
+    local shown, m, k = self.pose, self.mode, self.modeT
+    if m == "walk" and (shown == "idle" or shown == "sad") then
+        shown = math.floor(k / 0.45) % 2 == 0 and "walkA" or "walkB"
+    elseif m == "eat" and shown == "eat" then
+        if math.floor(k / 0.21) % 2 == 1 then shown = "chew" end
+    elseif m == "dance" then
+        shown = math.floor(k / 0.35) % 2 == 0 and "danceA" or "danceB"
+    elseif m == "wave" then shown = "wave"
+    elseif m == "bow" then shown = "bow"
+    end
     if self.blinkT > 0 and shown == "idle" then shown = "blink" end
+    return shown
+end
+
+function Actor:Draw(textures)
+    if self.hidden then return end
+    local flip = self.facing < 0
+    local shown = self:Frame()
     if textures or shown ~= self.shownPose or flip ~= self.shownFlip then
         Art.Pet(self.b, self.sheet, shown, flip)
         if self.prev then Art.Pet(self.a, self.sheet, self.prev, flip) end
@@ -167,11 +191,29 @@ function Actor:Draw(textures)
     self.shadow:SetSize(sw, sw * 0.22)
     self.shadow:SetPoint("CENTER", self.screen, "BOTTOMLEFT", bx, self.ground + 1)
     self.shadow:SetAlpha(0.35 * (1 - lift * 0.6) * (self.hidden and 0 or 1))
+    -- Hat follows the head of whatever frame is showing.
+    if self.hatKey and not self.hidden then
+        local hx, hy, hw = Art.Head(self.sheet, shown)
+        if flip then hx = 1 - hx end
+        local tag = self.hatKey .. (flip and "<" or ">")
+        if self.hatDrawn ~= tag then Art.Hat(self.hat, self.hatKey, flip); self.hatDrawn = tag end
+        local size = hw * w * 1.15 / 0.7
+        local hatX = bx - w / 2 + hx * w
+        local headY = by + h - hy * h
+        self.hat:ClearAllPoints()
+        self.hat:SetSize(size, size)
+        self.hat:SetPoint("BOTTOM", self.screen, "BOTTOMLEFT", hatX, headY - size * Art.HatBrim(self.hatKey) - h * 0.03)
+        self.hat:Show()
+        self.hat:SetAlpha(math.max(self.b:GetAlpha(), self.prev and self.a:GetAlpha() or 0))
+    else
+        self.hat:Hide()
+    end
 end
 
 function Actor:SetShown(v)
     self.hidden = not v
     self.a:SetShown(v); self.b:SetShown(v); self.shadow:SetShown(v)
+    if not v then self.hat:Hide() end
 end
 
 -- Modes: idle, walk, hop (happy jumps), eat, sleep, shake, sad, float
@@ -186,10 +228,10 @@ function Actor:Do(mode, opts)
     self.mode, self.modeT, self.opts = mode, 0, opts
 end
 
-function Actor:WalkTo(x)
+function Actor:WalkTo(x, free)
     local w = self.screen:GetWidth()
     local margin = self.size * 0.35
-    self.tx = math.max(margin, math.min(w - margin, x))
+    self.tx = free and x or math.max(margin, math.min(w - margin, x))
     if abs(self.tx - self.x) > 2 then
         self.facing = self.tx > self.x and 1 or -1
         self:Do("walk")
@@ -224,7 +266,7 @@ function Actor:Update(dt)
     elseif m == "walk" then
         -- One hop per 0.45 s: stretch while airborne, squash on landing.
         local hop = (k % 0.45) / 0.45
-        local speed = self.size * 0.42
+        local speed = self.speed or self.size * 0.42
         local d = self.tx - self.x
         local step = math.min(abs(d), speed * dt)
         self.x = self.x + (d > 0 and step or -step)
@@ -262,6 +304,16 @@ function Actor:Update(dt)
         self.x = self.x + s * 40 * dt
         tsx = 1 + abs(s) * 0.04
         if k >= 0.6 then self:Do("idle"); if self.opts.done then self.opts.done() end end
+    elseif m == "dance" then
+        local beat = (k % 0.35) / 0.35
+        ty = math.abs(sin(beat * pi)) * self.size * 0.06
+        tsy, tsx = 1 + sin(beat * pi) * 0.04, 1 - sin(beat * pi) * 0.03
+        if k >= (self.opts.dur or 2.8) then self:Do("idle"); if self.opts.done then self.opts.done() end end
+    elseif m == "wave" or m == "bow" then
+        local dur = self.opts.dur or (m == "wave" and 1.6 or 1.3)
+        if m == "bow" then tsy = 1 - sin(math.min(1, k / dur) * pi) * 0.05 end
+        if m == "wave" then tsx = 1 + sin(k * 9) * 0.015 end
+        if k >= dur then self:Do("idle"); if self.opts.done then self.opts.done() end end
     elseif m == "float" then
         ty = k * self.size * 0.5
         tsy = 1 + sin(self.t * 3) * 0.03

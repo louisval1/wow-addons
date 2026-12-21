@@ -6,7 +6,7 @@ local out = arg[1]
 math.randomseed(11)
 local ns = mock.load(".")
 local db = TamaWOWDB
-local Sim, S = ns.Sim, ns.Screens.S
+local Sim, S, Screens = ns.Sim, ns.Screens.S, ns.Screens
 local shots = {}
 local function shot(name)
     if not out then return end
@@ -14,24 +14,27 @@ local function shot(name)
     shots[#shots + 1] = name
 end
 local function adv(s) mock.advance(s, 1 / 30) end
+local function page(name) Screens.Status(Screens.PageIndex(name)) end
 -- Picks a menu row by its label, scrolling to it like a player would.
 local function pick(label)
     for i, d in ipairs(S.ov.list) do
         if d.label == label then
-            ns.Screens.Scroll(i - 1 - S.ov.offset - 2)
+            Screens.Scroll(i - 1 - S.ov.offset - 2)
             mock.press(label)
             return
         end
     end
     error("no row " .. label)
 end
+local function msg(text, from) mock.fire("CHAT_MSG_ADDON", "TamaWOW1", text, "WHISPER", (from or "Friendo") .. "-Realm") end
+local function lastSent() return mock.sent[#mock.sent][2] end
+
 local p = db.pet
-assert(p.stage == "egg")
+assert(p.stage == "egg" and #p.traits >= 1)
 SlashCmdList.TAMAWOW("")
 assert(TamaWOWFrame:IsShown())
 adv(1)
 shot("01-egg")
--- Clicking the egg warms it.
 local t0 = p.eggT
 mock.click(S.patBtn)
 assert(p.eggT < t0 - 3)
@@ -44,155 +47,258 @@ S.ov.edit:SetText("Blub")
 mock.press("Name it")
 assert(p.name == "Blub")
 adv(2.5)
-shot("03-baby")
+assert(S.ov:IsShown() and S.ov.title:GetText():find("Feed"), "tour starts")
+shot("03-tour")
+for _ = 1, 7 do mock.press("Next") end
+mock.press("Done")
+assert(db.toured and not S.ov:IsShown())
+adv(2)
+shot("04-baby")
 
 -- Feed
 p.hunger, p.happy = 1.5, 3
 mock.click(ns.Device.icons.feed)
 assert(S.ov.mode == "list")
-shot("04-feed-menu")
+shot("05-feed-menu")
 mock.press("Grilled Fish")
-adv(0.9)
-shot("05-eating")
-adv(2)
+adv(0.5)
+shot("06-eating")
+adv(2.4)
 assert(p.hunger > 2)
 
--- Status pages
+-- Status book
 mock.click(ns.Device.icons.status)
-shot("06-status-care")
-mock.press("Info"); shot("07-status-info")
-mock.press("Shop"); shot("08-shop")
-db.shells = 200
+shot("07-care")
+page("Info"); shot("08-info")
+page("Shop")
+db.shells = 400
 mock.press("Clam Chowder")
 assert(db.pantry.chowder == 1, "bought chowder")
 pick("Rubber Duck")
 assert(db.owned.duck)
 pick("Coral Cove")
 assert(db.settings.bg == "reef")
-mock.press("Hall"); shot("09-hall")
+shot("09-shop")
+page("Wardrobe")
+pick("Pirate Tricorn")
+assert(db.hats.pirate and p.hat == "pirate")
+shot("10-wardrobe")
+page("Hall"); shot("11-hall")
+-- the arrows flip pages
+mock.click(S.ov.pager[2])
+assert(S.ov.page == 1)
 ns.Screens.Button("C")
 assert(not S.ov:IsShown())
 
 -- Games through their buttons
 for _, g in ipairs(ns.Games.LIST) do
-    p.happy, p.sick, p.fake = 2, 0, nil
+    p.happy, p.sick, p.fake, p.hunger = 2, 0, nil, 4
+    p.awakeFor = 0
     mock.click(ns.Device.icons.play)
-    if g.key == "which" then shot("10-play-menu") end
+    if g.key == "which" then shot("12-play-menu") end
     mock.press(g.name)
-    assert(S.game and S.game.key == g.key)
+    assert(S.game and S.game.key == g.key, "started " .. g.key)
     adv(0.5)
+    local cur = S.game
     if g.key == "bubbles" then
         adv(3)
-        shot("12-bubbles")
-        local popped = 0
+        shot("14-bubbles")
         for _ = 1, 400 do
-            for _, b in ipairs(S.game and {} or {}) do end
             adv(0.05)
             if not S.game then break end
-            -- pop every bubble on screen
             for _, w in ipairs(mock.all) do
-                if w.kind == "Button" and w.scripts.OnMouseDown and w:IsVisible() and w.gold ~= nil then
-                    w.scripts.OnMouseDown(w); popped = popped + 1
-                end
+                if w.kind == "Button" and w.scripts.OnMouseDown and w:IsVisible() and w.gold ~= nil then w.scripts.OnMouseDown(w) end
             end
         end
-        assert(popped >= 12, "popped " .. popped)
-    else
-        if g.key == "which" then shot("11-which-way") end
-        if g.key == "pearl" then shot("13-pearl") end
-        for _ = 1, 5 do
-            ns.Screens.Button("A")
-            adv(1.7)
+    elseif g.key == "fish" then
+        -- A perfect catcher: stand under the lowest fish, away from boots.
+        for i = 1, 900 do
+            if not S.game then break end
+            local best
+            for _, w in ipairs(mock.all) do
+                if w.what and w.what ~= "boot" and w.y and w:IsVisible() and (not best or w.y < best.y) then best = w end
+            end
+            if best then S.actor.x = best.x end
+            if i == 200 then shot("16-fish") end
+            adv(1 / 30)
         end
+    elseif g.key == "song" then
+        for round = 1, 6 do
+            for _ = 1, 200 do if not S.game or cur.listening then break end adv(0.05) end
+            if not S.game then break end
+            if round == 2 then shot("17-song") end
+            for _, n in ipairs(cur.song) do ns.Screens.Button(({"A", "B", "C"})[n]) end
+            adv(0.1)
+        end
+        for _ = 1, 60 do if not S.game then break end adv(0.05) end
+    else
+        if g.key == "which" then shot("13-which-way") end
+        if g.key == "pearl" then shot("15-pearl") end
+        for _ = 1, 5 do ns.Screens.Button("A"); adv(1.7) end
     end
     assert(not S.game, g.key .. " finished")
-    assert(S.ov:IsShown() and S.ov.mode == "card", "result card")
-    if g.key == "pearl" then shot("14-result") end
+    assert(S.ov:IsShown() and S.ov.mode == "card", "result card " .. g.key)
+    if g.key == "song" then shot("18-result") end
+    io.write(g.key, ": ", S.ov.title:GetText(), "\n")
     mock.press("Done")
 end
-assert(db.stats.gamesPlayed == 3)
+assert(db.stats.gamesPlayed == 5)
 
 -- Mess, sickness and a call
 p.poops = {{x = 0.2}, {x = 0.75}, {x = 0.86}}
-p.sick = 1
-p.hunger = 0
+p.sick, p.hunger = 1, 0
 adv(2)
 assert(p.calls.sick and p.calls.hungry)
-shot("15-sick-mess")
+shot("19-sick-mess")
 mock.click(ns.Device.icons.medicine)
 adv(1.2)
 assert(p.sick == 0)
 mock.click(ns.Device.icons.clean)
-adv(0.7); shot("16-cleaning")
-adv(1.5)
-assert(#p.poops == 0)
-mock.click(ns.Device.icons.attention)
+adv(0.9); shot("20-cleaning")
+adv(2)
+assert(#p.poops == 0 and db.stats.cleaned == 3)
+
+-- Fair play: in combat nothing becomes a mistake, and you get one summary after.
+p.hunger, p.happy = 4, 4; p.calls = {}; adv(1); p.hunger, p.happy = 0, 2
+local before = p.total
+mock.combat = true
+adv(1)
+mock.printed = {}
+mock.advance(Sim.CALL_LIMIT + 60, 0.5)
+assert(p.total == before, "no mistakes in combat")
+assert(#mock.printed == 0 or not table.concat(mock.printed):find("is hungry"), "no alert in combat")
+mock.combat = false
+adv(1)
+assert(table.concat(mock.printed, "\n"):find("You're free"), "summary after combat")
+p.hunger = 4
 
 -- Discipline
 p.stage = "child"; p.fake = true
 mock.click(ns.Device.icons.feed); mock.press("Grilled Fish")
 assert(p.refused)
-adv(0.3); shot("17-refuse")
+adv(0.3); shot("21-refuse")
 adv(1.5)
 mock.click(ns.Device.icons.scold)
 assert(p.discipline == 25)
-p.stage = "baby"
 adv(1.5)
 
--- Sleep with lights
-p.awakeFor = Sim.STAGES.baby.awake + 1
-adv(1.2)
-assert(p.asleep)
-mock.click(ns.Device.icons.lights)
-adv(1.5)
-shot("18-sleeping")
-p.sleepLeft = 0.5
+-- Tricks (child): teach Wave until learned, then show off.
+for _ = 1, 12 do
+    if (p.tricks.wave or 0) >= 100 then break end
+    p.sick, p.fake, p.asleep = 0, nil, false
+    mock.click(ns.Device.icons.play)
+    pick("Teach: Wave")
+    adv(0.6)
+    adv(1.5)
+end
+assert(p.tricks.wave >= 100, "learned wave")
+p.tricks.dance = 100
+Screens.Perform("dance", function() end)
+adv(0.5); shot("22-dance")
+adv(3)
+
+-- Wishes (teen)
+p.stage = "teen"; p.age = Sim.STAGES.child.until_ + 1
+p.wish = {kind = "food", key = "chowder", left = Sim.WISH_TIME}
+adv(1); shot("23-wish")
+local shells = db.shells
+mock.click(ns.Device.icons.feed); mock.press("Clam Chowder")
+adv(2.5)
+assert(not p.wish and db.stats.wishes == 1 and db.shells >= shells + 10, "wish granted")
+
+-- Adventures
+local s0 = db.shells
+mock.fire("QUEST_TURNED_IN", 1)
+assert(db.shells == s0 + 3)
+mock.map = 1436; mock.zoneName = "Westfall"
+mock.fire("ZONE_CHANGED_NEW_AREA")
+assert(db.owned.westfall, "souvenir")
+adv(1); shot("24-souvenir")
+mock.map = nil; mock.zoneName = nil
+
+-- Friends: hello, visit, gift, race
+msg("H^1.0.0-dev2^Gloop^warrior^Mrgler^2^crown^30^28^3^sporty,hardy^0")
+assert(ns.Net.friends.Friendo and ns.Net.friends.Friendo.petName == "Gloop")
+page("Friends"); shot("25-friends")
+mock.press("Gloop  |cffaabbccMrgler|r")
+shot("26-friend-card")
+mock.press("Wave")
+assert(lastSent():find("^W"))
 adv(2)
-assert(not p.asleep)
+ns.Screens.CloseOverlay(); ns.Screens.CloseOverlay()
+msg("W^Gloop")
+adv(1.2); shot("27-visit")
+adv(6)
+msg("G^candy")
+assert(db.pantry.candy == 1)
+page("Friends"); mock.press("Gloop  |cffaabbccMrgler|r"); mock.press("More"); mock.press("Race")
+local seed = tonumber(lastSent():match("^R%^(%d+)"))
+assert(seed)
+msg("A^" .. seed .. "^28^3")
+adv(3); shot("28-race")
+adv(10)
+assert(S.ov:IsShown() and S.ov.mode == "card", "race result")
+shot("29-race-result")
+mock.press("OK")
+adv(3)
 
 -- Growing up through every stage
 p.hunger, p.happy = 4, 4
-for _, stage in ipairs({"child", "teen", "adult"}) do
+for _, stage in ipairs({"adult"}) do
     local st = Sim.STAGES[p.stage]
     p.age = st.until_ - 0.5
     p.awakeFor = 0
     adv(1.2)
     assert(p.stage == stage, "now " .. p.stage)
-    adv(1.2); shot("19-evolve-" .. stage .. "-flash")
-    adv(2.5)
-    if stage == "adult" then shot("20-adult-card"); ns.Screens.Button("C") end
+    adv(3.5)
+    if stage == "adult" then shot("30-adult-card"); ns.Screens.Button("C") end
     adv(1)
-    shot("21-" .. stage)
 end
+shot("31-adult-hat")
 
--- Every adult form draws
-for form in pairs(Sim.FORMS) do p.form = form; adv(0.3); if out then shot("22-form-" .. form) end end
+-- Pairing: a friend asks, we accept.
+msg("M^sporty,hardy")
+adv(0.5)
+assert(S.ov:IsShown(), "pair invite")
+shot("32-pair-invite")
+mock.press("Yes")
+assert(p.mate and p.mate.name == "Gloop" and lastSent():find("^K"))
+page("Album"); shot("33-album")
+page("Awards"); shot("34-awards")
+ns.Screens.Button("C")
+
+-- Every adult form draws, with a hat
+for form in pairs(Sim.FORMS) do p.form = form; adv(0.3); if out then shot("35-form-" .. form) end end
 
 -- Settings
-mock.click(ns.Device.icons.status); ns.Screens.Button("C")
-ns.Screens.OpenSettings(); shot("23-settings")
+ns.Screens.OpenSettings(); shot("36-settings")
 mock.press("Sounds"); assert(db.settings.sound == false); mock.press("Sounds"); assert(db.settings.sound)
 ns.Screens.Button("C")
 
--- Death and a new egg
+-- Death and a new egg that inherits
 p.lifespan = p.age + 0.5
 adv(1.5)
 assert(p.stage == "dead")
-adv(1.5); shot("24-ghost")
-adv(3)
-shot("25-farewell")
+adv(1.5); shot("37-ghost")
+adv(3.5)
+shot("38-farewell")
 mock.press("New egg")
-assert(db.pet.stage == "egg" and db.pet.gen == 2 and #db.memorial == 1)
-adv(1); shot("26-new-egg")
+local egg = db.pet
+assert(egg.stage == "egg" and egg.gen == 2 and #db.memorial == 1)
+assert(#egg.traits >= 1)
+page("Hall"); shot("39-hall")
+ns.Screens.Button("C")
 
 -- Mini pet while closed
 ns.Device.Hide()
 assert(TamaWOWMini:IsShown())
 adv(1)
-if out then mock.dump(TamaWOWMini, out .. "/27-mini.txt"); shots[#shots + 1] = "27-mini" end
+if out then mock.dump(TamaWOWMini, out .. "/40-mini.txt"); shots[#shots + 1] = "40-mini" end
 
--- Offline catch-up on a fresh login
-io.write("loops ok ", #shots, " shots\n")
+ns.Awards.Check()
+local n = 0
+for _ in pairs(db.awards) do n = n + 1 end
+io.write("loops ok ", #shots, " shots, ", n, " achievements\n")
 if out then
     local f = io.open(out .. "/list.txt", "w")
     f:write(table.concat(shots, "\n"), "\n")

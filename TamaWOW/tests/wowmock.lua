@@ -274,8 +274,15 @@ _G.date = function(fmt, t) return os.date(fmt, math.floor(t or wall)) end
 _G.GetCursorPosition = function() return M.cursorX or 0, M.cursorY or 0 end
 _G.IsMouseButtonDown = function() return M.mouseDown end
 _G.InCombatLockdown = function() return M.combat or false end
+_G.UnitAffectingCombat = function() return M.combat or false end
+_G.IsInInstance = function() if M.instance then return true, "party" end return false, "none" end
+_G.UnitIsAFK = function() return M.afk or false end
+_G.IsResting = function() return M.resting or false end
+_G.GetRealZoneText = function() return M.zoneName or "Elwynn Forest" end
+_G.Ambiguate = function(n) return (n:gsub("%-.*$", "")) end
 _G.IsInGroup = function(category) return (category == nil and M.group) or false end
 _G.IsInRaid = function() return false end
+_G.IsInGuild = function() return M.guild or false end
 _G.LE_PARTY_CATEGORY_INSTANCE = 2
 _G.UnitFullName = function() return "Tester", "Realm" end
 _G.UnitName = function() return "Tester" end
@@ -290,7 +297,8 @@ _G.C_ChatInfo = {
     IsAddonMessagePrefixRegistered = function() return true end,
     SendAddonMessage = function(prefix, text, channel) M.sent[#M.sent+1] = {prefix, text, channel}; return true end,
 }
-_G.C_Map = {GetBestMapForUnit = function() return M.map or 1429 end}
+_G.C_Map = {GetBestMapForUnit = function() return M.map or 1429 end,
+    GetMapInfo = function(id) return {mapID = id, mapType = 3, parentMapID = 1415} end}
 _G.PlaySound = function() end
 _G.PlaySoundFile = function() end
 _G.SOUNDKIT = setmetatable({}, {__index=function() return 0 end})

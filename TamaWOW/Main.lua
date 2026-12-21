@@ -15,7 +15,7 @@ local function tick(dt)
     acc = acc + dt
     while acc >= 1 do
         acc = acc - 1
-        Sim.Tick(db.pet, 1, true, db.settings.canDie, busy())
+        Sim.Tick(db.pet, 1, true, db.settings.canDie, busy(), ns.Adventure.Busy() ~= nil)
         db.lastSeen = time()
     end
 end
@@ -23,6 +23,7 @@ end
 local function onUpdate(_, dt)
     dt = math.min(dt, 0.1) -- after a loading screen, don't jump
     tick(dt)
+    ns.Adventure.Update(dt)
     local shown = ns.Device.frame:IsShown()
     if shown then
         ns.Screens.Update(dt)

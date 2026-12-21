@@ -12,7 +12,8 @@ Sim.CALL_LIMIT = 10 * 60    -- an ignored call becomes a care mistake after this
 Sim.EGG_TIME = 75
 Sim.STARVE_LIMIT = 60 * 60  -- online minutes at zero hunger before it gives up
 Sim.SICK_LIMIT = 45 * 60
-Sim.mods = {happyRate = 1}  -- set by the UI (the rubber duck slows boredom)
+-- Set by the UI: happyRate (rubber duck), rest (resting at an inn).
+Sim.mods = {happyRate = 1, rest = false}
 
 -- hunger/happy = seconds per heart lost; awake/sleep = nap cycle;
 -- until_ = pet age at which the next stage starts.
@@ -30,7 +31,41 @@ Sim.FORMS = {
     chubby  = {name = "Gorgemaw",   weight = 45, blurb = "Round and content. Maybe a few too many snacks."},
     bog     = {name = "Bogfin",     weight = 22, blurb = "Scrappy and tough. Grew up hungry or sick too often."},
     rascal  = {name = "Grumblefin", weight = 28, blurb = "A cheeky troublemaker. Spoiled and undisciplined."},
+    secret  = {name = "Pearlfin",   weight = 27, blurb = "A legend of the tides! Flawless care, perfect manners and plenty of tricks.", secret = true},
 }
+Sim.FORM_ORDER = {"oracle", "warrior", "chubby", "bog", "rascal", "secret"}
+Sim.FORM_HINTS = {
+    oracle = "Almost no care mistakes, lots of discipline.",
+    warrior = "Solid, everyday care.",
+    chubby = "Spoil it with snacks.",
+    bog = "Let it go hungry or sick too often.",
+    rascal = "Never discipline it.",
+    secret = "Perfect care and three tricks, gen 2 or later.",
+}
+
+-- Family traits: every egg inherits one from each parent, or gets one at random.
+Sim.TRAITS = {
+    bigEater   = {name = "Big eater",   text = "Gets hungry 15% slower."},
+    earlyRiser = {name = "Early riser", text = "Naps are 30% shorter."},
+    sweetTooth = {name = "Sweet tooth", text = "Snacks give extra happiness."},
+    sporty     = {name = "Sporty",      text = "Earns 3 extra shells per game."},
+    tidy       = {name = "Tidy",        text = "Poops less often."},
+    hardy      = {name = "Hardy",       text = "Rarely gets sick."},
+    cheerful   = {name = "Cheerful",    text = "Gets bored 15% slower."},
+    clever     = {name = "Clever",      text = "Learns tricks faster."},
+}
+Sim.TRAIT_ORDER = {"bigEater", "earlyRiser", "sweetTooth", "sporty", "tidy", "hardy", "cheerful", "clever"}
+
+Sim.TRICKS = {
+    {key = "wave",  name = "Wave",  pose = "wave"},
+    {key = "dance", name = "Dance", pose = "danceA"},
+    {key = "bow",   name = "Bow",   pose = "bow"},
+}
+
+Sim.WISH_TIME = 30 * 60
+
+local function has(p, trait) return p.traits and (p.traits[1] == trait or p.traits[2] == trait) end
+Sim.Has = has
 
 -- kind: meal fills hunger, snack fills happy. cost nil = always available.
 Sim.FOODS = {
@@ -59,8 +94,18 @@ Sim.CALL_ORDER = {"sick", "hungry", "unhappy", "lights", "fake"}
 
 local function between(r) return r[1] + rand() * (r[2] - r[1]) end
 
-function Sim.New(gen, blessed)
+-- parents: list of trait lists from the parent(s); each passes one on.
+function Sim.New(gen, blessed, parents)
+    local traits = {}
+    for _, pt in ipairs(parents or {}) do
+        if #pt > 0 and #traits < 2 then
+            local t = pt[rand(#pt)]
+            if t ~= traits[1] then traits[#traits + 1] = t end
+        end
+    end
+    if #traits == 0 then traits[1] = Sim.TRAIT_ORDER[rand(#Sim.TRAIT_ORDER)] end
     return {
+        traits = traits, tricks = {}, wishIn = 20 * 60, wishes = 0,
         stage = "egg", gen = gen or 1, eggT = Sim.EGG_TIME,
         age = 0, stageAge = 0,
         hunger = Sim.MAX, happy = Sim.MAX,
@@ -102,6 +147,9 @@ end
 local function chooseForm(p)
     local m = p.mistakes.phys + p.mistakes.ment
     if p.weight >= 32 then return "chubby" end
+    local learned = 0
+    for _, t in ipairs(Sim.TRICKS) do if (p.tricks[t.key] or 0) >= 100 then learned = learned + 1 end end
+    if m == 0 and p.discipline >= 100 and learned >= 3 and p.gen >= 2 then return "secret" end
     if m <= 1 and p.discipline >= 75 then return "oracle" end
     if m >= 5 and p.mistakes.phys >= p.mistakes.ment then return "bog" end
     if p.discipline < 50 or (m >= 3 and p.mistakes.ment > p.mistakes.phys) then return "rascal" end
@@ -119,7 +167,7 @@ local function evolve(p)
         local m = p.mistakes.phys + p.mistakes.ment
         -- A well-kept murloc lives about a week and a half of normal play.
         local life = (30 + 5 * math.max(0, 6 - m)) * 3600
-        if p.form == "oracle" then life = life + 6 * 3600 end
+        if p.form == "oracle" or p.form == "secret" then life = life + 6 * 3600 end
         p.adultLife = life
         p.lifespan = p.age + life
     end
@@ -134,6 +182,7 @@ end
 
 local function die(p, cause)
     p.title = Sim.Title(p)
+    p.lastSheet = p.stage == "adult" and p.form or p.stage
     p.stage, p.cause = "dead", cause
     p.calls, p.missed = {}, {}
     Fire("DIE", p, cause)
@@ -154,7 +203,12 @@ end
 -- online: the player is logged in. Offline time is gentler: no care
 -- mistakes, no sickness, no death, at most two poops.
 -- canDie: settings.canDie. busy: a mini-game or menu is open (no naps then).
-function Sim.Tick(p, dt, online, canDie, busy)
+-- safe: you are in combat, an instance or AFK: calls wait, nothing worsens
+-- into a care mistake, sickness or death until you are free again.
+function Sim.Tick(p, dt, online, canDie, busy, safe)
+    if safe then online = false end
+    p.tricks = p.tricks or {}
+    p.traits = p.traits or {}
     if p.stage == "dead" then return end
     if p.stage == "egg" then
         p.eggT = p.eggT - dt
@@ -176,7 +230,7 @@ function Sim.Tick(p, dt, online, canDie, busy)
     else
         p.awakeFor = p.awakeFor + dt
         if p.awakeFor >= st.awake and not busy then
-            p.asleep, p.sleepLeft = true, st.sleep * (Sim.IsElder(p) and 1.4 or 1)
+            p.asleep, p.sleepLeft = true, st.sleep * (Sim.IsElder(p) and 1.4 or 1) * (has(p, "earlyRiser") and 0.7 or 1)
             p.fake, p.refused = nil, nil
             Fire("SLEEP", p)
         end
@@ -184,8 +238,9 @@ function Sim.Tick(p, dt, online, canDie, busy)
 
     -- Hunger and happiness drain.
     local slow = p.asleep and 0.35 or 1
-    p.hunger = math.max(0, p.hunger - dt / st.hunger * slow)
-    local bored = (p.sick > 0 and 1.5 or 1) * Sim.mods.happyRate
+    p.hunger = math.max(0, p.hunger - dt / st.hunger * slow * (has(p, "bigEater") and 0.85 or 1))
+    local bored = (p.sick > 0 and 1.5 or 1) * Sim.mods.happyRate * (has(p, "cheerful") and 0.85 or 1)
+        * (Sim.mods.rest and 0.5 or 1)
     p.happy = math.max(0, p.happy - dt / st.happy * slow * bored)
     p.snacks = math.max(0, p.snacks - dt / 600)
 
@@ -193,7 +248,7 @@ function Sim.Tick(p, dt, online, canDie, busy)
     if not p.asleep then
         p.poopIn = p.poopIn - dt
         if p.poopIn <= 0 then
-            p.poopIn = between(st.poop)
+            p.poopIn = between(st.poop) * (has(p, "tidy") and 1.4 or 1)
             if #p.poops < (online and 4 or 2) then
                 local x = 0.12 + rand() * 0.76
                 table.insert(p.poops, {x = x})
@@ -203,7 +258,7 @@ function Sim.Tick(p, dt, online, canDie, busy)
     end
     if online and #p.poops > 0 then
         p.dirtyFor = p.dirtyFor + dt * #p.poops
-        if p.dirtyFor >= 8 * 60 and p.sick == 0 then
+        if p.dirtyFor >= 8 * 60 * (has(p, "hardy") and 1.6 or 1) and p.sick == 0 then
             p.sick, p.dirtyFor = rand() < 0.5 and 1 or 2, 0
             Fire("SICK", p, "dirty")
         end
@@ -216,6 +271,30 @@ function Sim.Tick(p, dt, online, canDie, busy)
             p.fakeIn = (12 + rand() * 13) * 60
             p.fake = true
             Fire("FAKE", p)
+        end
+    end
+
+    -- Wishes: teens and adults sometimes ask for something special.
+    if (p.stage == "teen" or p.stage == "adult") and not p.asleep then
+        if p.wish then
+            if online then p.wish.left = p.wish.left - dt end
+            if p.wish.left <= 0 then
+                p.wish = nil
+                Fire("WISH_END", p, false)
+            end
+        elseif online then
+            p.wishIn = (p.wishIn or 0) - dt
+            if p.wishIn <= 0 then
+                p.wishIn = (35 + rand() * 40) * 60
+                if rand() < 0.6 then
+                    local list = {}
+                    for _, f in ipairs(Sim.FOODS) do if not f.fished then list[#list + 1] = f.key end end
+                    p.wish = {kind = "food", key = list[rand(#list)], left = Sim.WISH_TIME}
+                else
+                    p.wish = {kind = "game", key = Sim.GAME_KEYS[rand(#Sim.GAME_KEYS)], left = Sim.WISH_TIME}
+                end
+                Fire("WISH", p)
+            end
         end
     end
 
@@ -287,20 +366,58 @@ function Sim.Feed(p, key)
     if not Sim.Awake(p) then return false, p.asleep and "asleep" or "none" end
     local food = Sim.FOOD[key]
     if p.fake then p.refused = true; return false, "refuse" end
-    if food.kind == "meal" and p.hunger >= Sim.MAX - 0.05 then return false, "full" end
+    local wanted = p.wish and p.wish.kind == "food" and p.wish.key == key
+    if food.kind == "meal" and p.hunger >= Sim.MAX - 0.05 and not wanted then return false, "full" end
     p.hunger = math.min(Sim.MAX, p.hunger + (food.hunger or 0))
     p.happy = math.min(Sim.MAX, p.happy + (food.happy or 0))
     addWeight(p, food.weight or 0)
     p.poopIn = math.min(p.poopIn, 90 + rand() * 120)
+    if food.kind == "snack" and has(p, "sweetTooth") then p.happy = math.min(Sim.MAX, p.happy + 0.5) end
+    local wished = Sim.GrantWish(p, "food", key)
     if food.kind == "snack" then
         p.snacks = p.snacks + 1
-        if p.snacks >= 5 and p.sick == 0 then
+        if p.snacks >= (has(p, "hardy") and 7 or 5) and p.sick == 0 then
             p.sick, p.snacks = 1, 0
             Fire("SICK", p, "snacks")
             return true, "tummy"
         end
     end
+    return true, wished and "wish" or nil
+end
+
+Sim.GAME_KEYS = {"which", "bubbles", "pearl", "fish", "song"}
+
+-- A wish come true: a heart and a treat of shells (paid by the UI).
+function Sim.GrantWish(p, kind, key)
+    local w = p.wish
+    if not w or w.kind ~= kind or w.key ~= key then return false end
+    p.wish = nil
+    p.wishes = (p.wishes or 0) + 1
+    p.happy = math.min(Sim.MAX, p.happy + 1)
+    Fire("WISH_END", p, true)
     return true
+end
+
+-- Trick lessons: each one moves the trick along; 100 = learned.
+function Sim.Train(p, key)
+    if not Sim.Awake(p) then return false, p.asleep and "asleep" or "none" end
+    if p.fake then p.refused = true; return false, "refuse" end
+    if p.sick > 0 then return false, "sick" end
+    if p.stage == "baby" then return false, "young" end
+    p.tricks = p.tricks or {}
+    local cur = p.tricks[key] or 0
+    if cur >= 100 then return true, "known" end
+    local gain = 15 + rand(0, 15) + (has(p, "clever") and 12 or 0)
+    p.tricks[key] = math.min(100, cur + gain)
+    p.happy = math.min(Sim.MAX, p.happy + 0.25)
+    addWeight(p, -1)
+    return true, p.tricks[key] >= 100 and "learned" or "progress"
+end
+
+function Sim.Learned(p)
+    local n = 0
+    for _, t in ipairs(Sim.TRICKS) do if ((p.tricks or {})[t.key] or 0) >= 100 then n = n + 1 end end
+    return n
 end
 
 function Sim.CanPlay(p)
@@ -310,9 +427,10 @@ function Sim.CanPlay(p)
     return true
 end
 
-function Sim.Played(p, won)
+function Sim.Played(p, won, game)
     if won then p.happy = math.min(Sim.MAX, p.happy + 1) end
     addWeight(p, -1)
+    return game and Sim.GrantWish(p, "game", game) or false
 end
 
 function Sim.Clean(p)
@@ -360,5 +478,6 @@ end
 
 function Sim.Memorial(p)
     return {name = p.name or "?", form = Sim.Title(p),
-            age = p.age, gen = p.gen, cause = p.cause, when = time and time() or 0}
+            age = p.age, gen = p.gen, cause = p.cause, when = time and time() or 0,
+            sheet = p.lastSheet, traits = p.traits}
 end

@@ -5,6 +5,8 @@ ns.Art = Art
 local M = ns.MEDIA
 
 Art.POSE = {idle = 1, blink = 2, happy = 3, eat = 4, sad = 5, sick = 6, sleep = 7, angry = 8}
+-- Second sheet (pet_<name>_b): in-between frames and tricks.
+Art.POSE_B = {walkA = 1, walkB = 2, chew = 3, wave = 4, danceA = 5, danceB = 6, bow = 7, surprised = 8}
 -- Pet sheets are 1024 x 512: 4 x 2 cells of 256. The feet stand on a line
 -- FOOT of the cell height above the bottom of each cell.
 Art.FOOT = 20 / 256
@@ -15,12 +17,24 @@ function Art.SheetFor(p)
 end
 
 function Art.Pet(tex, sheet, pose, flip)
-    tex:SetTexture(M .. "pet_" .. sheet)
-    local i = (Art.POSE[pose] or 1) - 1
+    local b = Art.POSE_B[pose]
+    tex:SetTexture(M .. "pet_" .. sheet .. (b and "_b" or ""))
+    local i = (b or Art.POSE[pose] or 1) - 1
     local col, row = i % 4, math.floor(i / 4)
     local l, r = col / 4, (col + 1) / 4
     if flip then l, r = r, l end
     tex:SetTexCoord(l, r, row / 2, (row + 1) / 2)
+end
+
+-- Where the top of the head is in a pose, for hats: x, y (from the cell
+-- top) and head width, all as fractions of the cell. Filled by Anchors.lua.
+function Art.Head(sheet, pose)
+    local list = ns.HEAD and ns.HEAD[sheet]
+    local b = Art.POSE_B[pose]
+    local i = b and (8 + b) or (Art.POSE[pose] or 1)
+    local h = list and list[i]
+    if h then return h[1], h[2], h[3] end
+    return 0.5, 0.3, 0.3
 end
 
 local function grid(tex, file, i, n)
@@ -36,7 +50,49 @@ end
 Art.ICON = {feed = 1, play = 2, lights = 3, medicine = 4, clean = 5, status = 6, scold = 7,
             attention = 8, shop = 9, memorial = 10, settings = 11, shell = 12, heart = 13,
             heartEmpty = 14, poop = 15, sick = 16}
-function Art.Icon(tex, key) grid(tex, "icons", Art.ICON[key] or key, 4) end
+Art.ICON2 = {scold = 1, friends = 2, album = 3, awards = 4, tricks = 5, wish = 6, souvenir = 7, inn = 8,
+             race = 9, gift = 10, wave = 11, song = 12, net = 13, love = 14, lock = 15, boot = 16}
+function Art.Icon(tex, key)
+    if Art.ICON2[key] then grid(tex, "icons2", Art.ICON2[key], 4) return end
+    grid(tex, "icons", Art.ICON[key] or key, 4)
+end
+
+-- season: month the hat is sold in (nil = always).
+Art.HATS = {
+    {key = "pirate", name = "Pirate Tricorn", cost = 40, i = 1},
+    {key = "crown", name = "Pearl Crown", cost = 120, i = 2},
+    {key = "fishing", name = "Fishing Hat", cost = 30, i = 3},
+    {key = "wizard", name = "Wizard Hat", cost = 60, i = 4},
+    {key = "party", name = "Party Hat", cost = 20, i = 5},
+    {key = "santa", name = "Winter Veil Hat", cost = 25, i = 6, season = 12},
+    {key = "pumpkin", name = "Pumpkin Hat", cost = 25, i = 7, season = 10},
+    {key = "flowers", name = "Flower Crown", cost = 30, i = 8},
+    {key = "tophat", name = "Top Hat", cost = 50, i = 9},
+    {key = "viking", name = "Viking Helm", cost = 70, i = 10},
+    {key = "straw", name = "Straw Hat", cost = 20, i = 11},
+    {key = "bandana", name = "Bandana", cost = 15, i = 12, brim = 75},
+    {key = "chef", name = "Chef Toque", cost = 35, i = 13},
+    {key = "sailor", name = "Sailor Cap", cost = 30, i = 14},
+    {key = "beanie", name = "Bobble Beanie", cost = 20, i = 15},
+    {key = "kelp", name = "Kelp Wreath", cost = 15, i = 16, brim = 70},
+}
+Art.HAT = {}
+for _, h in ipairs(Art.HATS) do Art.HAT[h.key] = h end
+function Art.Hat(tex, key, flip)
+    grid(tex, "hats", Art.HAT[key].i, 4)
+    if flip then
+        local i = Art.HAT[key].i - 1
+        local col, row = i % 4, math.floor(i / 4)
+        tex:SetTexCoord((col + 1) / 4, col / 4, row / 4, (row + 1) / 4)
+    end
+end
+-- Hat pictures sit with their brim 60 px above the bottom of a 256 cell
+-- (a few that hang lower say so with brim).
+Art.HAT_BRIM = 60 / 256
+function Art.HatBrim(key)
+    local h = Art.HAT[key]
+    return h and h.brim and h.brim / 256 or Art.HAT_BRIM
+end
 
 -- items: 1-8 foods, 9-12 egg states, 13 ghost, 14 grave, 15 potion, 16 duck
 Art.ITEM = {egg = 9, egg2 = 10, egg3 = 11, shells = 12, ghost = 13, grave = 14, potion = 15, duck = 16}
@@ -57,6 +113,13 @@ Art.BACKGROUNDS = {
     {key = "reef",   name = "Coral Cove",     cost = 40},
     {key = "lagoon", name = "Moonlit Lagoon", cost = 60},
     {key = "hut",    name = "Cosy Hut",       cost = 50},
+    -- Souvenirs: unlocked by visiting the zone (classic map ids).
+    {key = "westfall",     name = "Westfall Fields",     zone = 1436, zoneName = "Westfall"},
+    {key = "stranglethorn", name = "Jungle Ruins",       zone = 1434, zoneName = "Stranglethorn Vale"},
+    {key = "darkshore",    name = "Misty Shore",         zone = 1439, zoneName = "Darkshore"},
+    {key = "tanaris",      name = "Desert Dunes",        zone = 1446, zoneName = "Tanaris"},
+    {key = "dunmorogh",    name = "Snowy Peaks",         zone = 1426, zoneName = "Dun Morogh"},
+    {key = "barrens",      name = "Dry Savanna",         zone = 1413, zoneName = "The Barrens"},
 }
 
 -- The device picture is 1024 x 1536, packed at the top of a 1024 x 2048 file.

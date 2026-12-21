@@ -1,7 +1,7 @@
 -- TamaWOW: shared helpers, saved data and a tiny event bus.
 local ADDON, ns = ...
 ns.NAME = "TamaWOW"
-ns.VERSION = "1.0.0-dev1"
+ns.VERSION = "1.0.0-dev2"
 ns.MEDIA = "Interface\\AddOns\\TamaWOW\\Media\\"
 ns.SOUNDS = "Interface\\AddOns\\TamaWOW\\Sounds\\"
 
@@ -27,6 +27,11 @@ end
 -- Moves `cur` toward `target` without overshoot, frame-rate independent.
 function ns.Approach(cur, target, rate, dt)
     return target + (cur - target) * math.exp(-rate * dt)
+end
+
+function ns.AddShells(n)
+    ns.db.shells = math.max(0, ns.db.shells + n)
+    if ns.Awards then ns.Awards.Check() end
 end
 
 function ns.Print(msg)
@@ -63,6 +68,11 @@ local DEFAULTS = {
     memorial = {},
     gen = 0,
     stats = {gamesWon = 0, gamesPlayed = 0, raised = 0},
+    album = {},              -- adult form -> times raised
+    awards = {},             -- achievement key -> time earned
+    hats = {},               -- hat key -> owned
+    zones = {},              -- map ids visited (for "new zone" rewards)
+    daily = {},              -- day, earned: adventure shells today
 }
 
 local function fill(dst, src)

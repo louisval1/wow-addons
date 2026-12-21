@@ -123,6 +123,7 @@ end
 -- Calls ring out in chat and with a sound, once per call.
 function Mini.OnCall(p, key)
     if ns.catchingUp then return end
+    if ns.Adventure.Busy() then ns.Adventure.Hold(key) return end
     if ns.db.settings.chatAlerts then
         ns.Print((p.name or "Your murloc") .. " " .. Sim.CALLS[key].text .. "! |cffaaaaaa(/tama)|r")
     end

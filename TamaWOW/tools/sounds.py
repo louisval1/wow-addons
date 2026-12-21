@@ -89,6 +89,10 @@ SOUNDS = {
     "fanfare": lambda: seq([(523, 0.1), (659, 0.1), (784, 0.1), (1047, 0.18), (784, 0.08), (1047, 0.3)], vol=0.25, kind="tri"),
     "evolve": lambda: mix(beep(400, 1.2, kind="sine", vol=0.2, slide=2.5),
                           np.concatenate([np.zeros(int(RATE * 0.9)), seq([(1568, 0.08), (2093, 0.25)], kind="tri", vol=0.25)])),
+    # Mrgl Song: three warbly murloc notes (C, E, G) with a little gurgle.
+    "song1": lambda: mix(beep(523, 0.32, kind="sine", vol=0.3, slide=0.06), blub(0.08, 300, 700, 0.2)),
+    "song2": lambda: mix(beep(659, 0.32, kind="sine", vol=0.3, slide=0.06), blub(0.08, 380, 880, 0.2)),
+    "song3": lambda: mix(beep(784, 0.32, kind="sine", vol=0.3, slide=0.06), blub(0.08, 460, 1050, 0.2)),
     "farewell": lambda: seq([(784, 0.25), (659, 0.25), (523, 0.25), (392, 0.6)], vol=0.22, kind="sine"),
 }
 

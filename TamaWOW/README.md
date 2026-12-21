@@ -3,17 +3,24 @@
 A murloc virtual pet for WoW: Forever (Classic, interface 16001), in the spirit of the 1996 Tamagotchi. Type `/tama`.
 
 ## The loops
-- **Egg**: a murloc egg washes ashore and hatches after about a minute (click it to keep it warm). Then you name it.
+- **Egg**: a murloc egg washes ashore and hatches after about a minute (click it to keep it warm). Then you name it, and a short tour shows the buttons.
 - **Hunger and Happy hearts** (4 each) drain over time. Meals fill hunger, snacks fill happiness but add weight, and five snacks in a row give a tummy ache.
 - **Poop** appears after eating. Wash it away with Clean (or click one to scoop it), or the mess makes your murloc sick.
 - **Sickness**: give Medicine, one or two doses.
 - **Naps**: it gets sleepy and falls asleep on its own. Turn the Lights off while it sleeps.
 - **Discipline**: from the child stage it sometimes calls for no reason or refuses food. Scold it then (never when it really needs something).
 - **Attention calls**: the conch icon glows, a speech bubble shows the need, and you get a chat alert. A call ignored for 10 minutes is a care mistake.
-- **Growing up**: Mrrglet (baby), Fryling (child), Finling (teen), then one of five adults decided by your care: Tidecaller (near-perfect care and discipline), Mrgler (solid care), Gorgemaw (overfed), Bogfin (often hungry or sick), Grumblefin (spoiled, undisciplined).
-- **Mini-games** (Which Way?, Bubble Pop, Pearl Guess): a win gives a happy heart, every game burns weight and pays shells.
-- **Shop**: shells buy extra foods, a rubber duck (boredom drains slower) and new homes (Coral Cove, Moonlit Lagoon, Cosy Hut).
-- **The end**: adults grow old and return to the sea (about a week and a half of normal play with good care). Neglect, hunger or illness for too long can end a life early. A memorial keeps every murloc you raised, and a new egg starts the next generation.
+- **Growing up**: Mrrglet (baby), Fryling (child), Finling (teen), then one of six adults decided by your care: Tidecaller (near-perfect care and discipline), Mrgler (solid care), Gorgemaw (overfed), Bogfin (often hungry or sick), Grumblefin (spoiled, undisciplined), and a secret one for the most devoted keepers of a later generation.
+- **Mini-games** (Which Way?, Bubble Pop, Pearl Guess, Fish Catch, Mrgl Song): a win gives a happy heart, every game burns weight and pays shells.
+- **Tricks**: teach Wave, Dance and Bow from the Play menu. A murloc that knows tricks shows them off on its own.
+- **Wishes**: teens and adults sometimes wish for a food or a game. Grant it within 30 minutes for a bonus.
+- **Traits**: every murloc has one or two traits (Big Eater, Early Riser, Sweet Tooth, Sporty, Tidy, Hardy, Cheerful, Clever) that change how it lives. Eggs inherit them.
+- **Shop and wardrobe**: shells buy extra foods, a rubber duck, new homes and 16 hats (two of them seasonal).
+- **Album and achievements**: every form you raise and every souvenir home you find fills the album; silhouettes and hints show what's missing. 20 achievements pay shells.
+- **Friends**: guildmates and group members with TamaWOW show up in the Friends page. Wave (their murloc visits yours), send a candy gift, race your murlocs, or pair up two adults so your next eggs inherit traits from both.
+- **Adventure**: quests (+3) and bosses (+6) earn shells (40 a day), new zones +2, and six zones unlock a souvenir home. Resting in an inn makes boredom drain at half speed.
+- **Fair play**: in combat, in instances or while AFK nothing becomes a care mistake and no alerts interrupt you; one summary line comes when you're free.
+- **The end**: adults grow old and return to the sea (30 to 66 hours of play as an adult, longer with good care). Neglect, hunger or illness for too long can end a life early. A memorial keeps every murloc you raised, and a new egg starts the next generation.
 - **WoW touches**: your murloc cheers when you level up (+10 shells) and gets a Fresh Catch treat when you fish.
 
 ## Time

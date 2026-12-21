@@ -19,7 +19,7 @@ for i = 1, steps do
         local rows = {}
         for _, row in ipairs(S.ov.rows) do if row:IsVisible() then rows[#rows + 1] = row end end
         for _, b in ipairs(S.ov.btns) do if b:IsVisible() then rows[#rows + 1] = b end end
-        for _, b in ipairs(S.ov.tabs) do if b:IsVisible() then rows[#rows + 1] = b end end
+        for i = 1, 2 do if S.ov.pager[i]:IsVisible() then rows[#rows + 1] = S.ov.pager[i] end end
         if #rows > 0 then mock.click(rows[math.random(#rows)]) end
     elseif r < 0.65 then
         mock.click(S.patBtn)
@@ -32,6 +32,17 @@ for i = 1, steps do
         ns.Fire("NOOP")
     elseif r < 0.74 then
         ns.Screens.OpenSettings()
+    elseif r < 0.75 then
+        local msgs = {"H^1.0.0-dev2^Gloop^warrior^Mrgler^2^crown^30^28^3^sporty,hardy^0", "W", "G",
+            "R^" .. math.random(1, 99999) .. "^30^3", "A^" .. math.random(1, 99999) .. "^28^3", "M^tidy", "K^clever", "N",
+            "H^bad", "R^x", "M^", ""}
+        mock.fire("CHAT_MSG_ADDON", "TamaWOW1", msgs[math.random(#msgs)], "WHISPER", "Gloop-Realm")
+    elseif r < 0.755 then
+        local ev = ({"QUEST_TURNED_IN", "ENCOUNTER_END", "ZONE_CHANGED_NEW_AREA", "PLAYER_LEVEL_UP"})[math.random(4)]
+        mock.map = ({1436, 1434, 1439, 1446, 1426, 1413, 1429})[math.random(7)]
+        mock.fire(ev, 1, "Boss", 1, 5, 1)
+    elseif r < 0.757 then
+        mock.combat = not mock.combat
     elseif r < 0.76 and S.ov.edit:IsVisible() then
         S.ov.edit:SetText(({"", "Blub", "|cffff0000x", "Averyveryverylongmurlocname"})[math.random(4)])
         ns.Screens.ConfirmName()
