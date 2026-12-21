@@ -1,4 +1,4 @@
-Hold'em 1.6.7 for World of Warcraft: Forever
+Hold'em 1.6.8-dev1 for World of Warcraft: Forever
 ============================================
 
 No-Limit Texas Hold'em with friends in your party, raid or guild.
@@ -36,7 +36,7 @@ Play
    Invite button tells your group or guild in chat that the table is open.
 
 Tournament: set "Tournament" to 3, 5 or 10 minute levels before you open the
-table. Blinds go up on the clock, there are no rebuys, and the last player
+table, and press Start once everyone has joined. Blinds go up on the clock, there are no rebuys, and the last player
 with chips wins. Watch (in the list of open tables) lets you follow a table
 without a seat.
 

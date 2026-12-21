@@ -375,9 +375,19 @@ do
   host:OpenTable{sb=10, bb=20, stack=200, turnTime=20, pace = "fast", tourney = 3}; pump()
   bob:FindTables(); pump()
   assert(bob.tables.Host.tourney == 3 and not bob.tables.Host.started)
-  bob:Join("Host"); cat:Join("Host"); pump()
+  bob:Join("Host"); pump()
   assert(bob.view.tourney and bob.view.tourney.minutes == 3 and bob.view.tourney.level == 1 and bob.view.rebuys == 0)
-  run(8)
+  -- a tournament waits for the host: nothing is dealt, however long it takes
+  -- the others to sit down, not even when someone sits out and comes back
+  run(60)
+  bob:SetAway(true); pump(); bob:SetAway(false); pump(); run(10)
+  assert(host.engine.handNo == 0 and not host.levelStart, "no hand until the host starts it")
+  cat:Join("Host"); pump()
+  assert(#host.engine.seats == 3, "a slow player still gets in before the start")
+  assert(not bob:StartHand(true), "only the host can start")
+  assert(host:StartHand(true), "the host starts the tournament")
+  pump(); run(8)
+  assert(host.engine.handNo == 1)
   late:FindTables(); pump(); assert(late.tables.Host.started, "advert says it has started")
   late:Join("Host"); pump(); assert(logHas(late, "already started") and #host.engine.seats == 3)
   sessions.Late = nil
@@ -415,8 +425,11 @@ do
   local h2 = mk("Host"); local b2 = mk("Bob")
   h2:OpenTable{sb=10, bb=20, stack=100000, turnTime=20, pace = "fast", tourney = 3}; pump()
   b2:Join("Host"); pump()
+  run(30); assert(h2:StartHand(true)); pump()
+  local began = T.now()
   for _ = 1, 200 do playOn(nil, 1) if h2.engine.level > 1 then break end end
-  assert(h2.engine.level == 2 and T.now() >= 180 and T.now() < 215, "level 2 at " .. T.now())
+  local took = T.now() - began
+  assert(h2.engine.level == 2 and took >= 180 and took < 215, "the clock runs from the first hand: level 2 after " .. took)
   run(4)
   assert(logHas(b2, "Blinds go up to 15/30 %(level 2%)"), "level change announced")
   assert(b2.view.sb == 15 and b2.view.tourney.level == 2)

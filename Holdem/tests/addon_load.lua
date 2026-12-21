@@ -150,6 +150,12 @@ assert(s.isHost and s.engine.tourney == 10 and s.engine.rebuys == 0, "tournament
 U.Refresh(); U.UpdateTourney()
 assert(U.tourneyText:IsShown() and U.tourneyText:GetText():find("Level 1"), tostring(U.tourneyText:GetText()))
 assert(not U.topupBtn:IsShown())
+s.engine:AddPlayer("Bob"); s:BroadcastState(); advance = advance or function() end
+U.Refresh()
+assert(U.dealBtn.label:GetText() == "Start", "host button says Start: " .. tostring(U.dealBtn.label:GetText()))
+assert(s.engine.handNo == 0 and not s:StartHand(), "no automatic first hand in a tournament")
+U.dealBtn:Click()
+assert(s.engine.handNo == 1, "Start deals the first hand")
 SlashCmdList.HOLDEM("leave")
 HoldemDB.tourney = 0
 print("ADDON LOAD TEST OK")

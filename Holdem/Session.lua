@@ -363,8 +363,11 @@ function Session:StartTurnTimer()
     end)
 end
 
-function Session:StartHand()
+-- manual: the host pressed Deal. A tournament's first hand is only dealt
+-- that way, so everyone has time to sit down before the doors close.
+function Session:StartHand(manual)
     if not self.isHost then return false end
+    if self.engine.tourney > 0 and self.engine.handNo == 0 and not manual then return false end
     -- Tournament: the clock starts with the first hand, and blinds go up
     -- between hands once a level's time is used up.
     local e = self.engine

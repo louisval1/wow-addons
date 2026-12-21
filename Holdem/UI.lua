@@ -2194,7 +2194,7 @@ function UI.CreateTable(f)
         local running = h and h.street < Engine.DONE
         if sess.paused then sess:SetPaused(false)
         elseif running then sess:SetPaused(true)
-        else sess:StartHand() end
+        else sess:StartHand(true) end
         UI.Refresh()
     end)
     UI.leaveBtn = PlaqueButton(t, "Leave", 118, 30, 13, "leave", function() s():Leave() UI.Refresh() end)
@@ -2642,7 +2642,11 @@ function UI.RefreshTable()
         UI.potChips:Show()
     else
         UI.street:SetText("")
-        UI.pot:SetText(n < 2 and "Waiting for players to join..." or "Waiting for the host to deal...")
+        local text = n < 2 and "Waiting for players to join..." or "Waiting for the host to deal..."
+        if v.tourney and v.handNo == 0 and n >= 2 then
+            text = sess.isHost and "Press Start when everyone has joined" or "Waiting for the host to start the tournament..."
+        end
+        UI.pot:SetText(text)
         UI.potChips:Hide()
     end
     if handInfo and handInfo.verified ~= nil then
@@ -2797,7 +2801,8 @@ function UI.RefreshTable()
     if sess.isHost then
         local eh = sess.engine.hand
         local running = eh and eh.street < Engine.DONE
-        UI.dealBtn:SetText(sess.paused and "Resume" or (running and "Pause" or "Deal"))
+        local waiting = v.tourney and v.handNo == 0
+        UI.dealBtn:SetText(sess.paused and "Resume" or (running and "Pause" or (waiting and "Start" or "Deal")))
     end
     local mySeat
     for _, seat in ipairs(v.seats) do if seat.name == sess.me then mySeat = seat end end

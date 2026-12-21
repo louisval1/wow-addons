@@ -2,7 +2,7 @@
 
 ## Unreleased (dev builds since 1.6.7)
 
-Nothing yet.
+- Tournaments no longer start by themselves. The host presses Start once everyone has sat down, so nobody is locked out by the first deal. The blind clock begins with that first hand. Cash games still deal automatically as before.
 
 ## 1.6.7 (production, 2026-12-21)
 
