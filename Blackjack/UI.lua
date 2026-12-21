@@ -553,13 +553,24 @@ local function PlaqueButton(parent, text, w, h, size, icon, onClick)
         b.icon = LobbyIcon(b, icon, h * 0.62)
         local inset = math.max(h * 0.42, w * 0.1 + 2)
         b.icon:SetPoint("LEFT", inset, 0)
-        b.label:SetPoint("CENTER", h * 0.31, 0)
+        b.iconInset = inset
     else
         b.icon = false
         b.label:SetPoint("CENTER")
     end
-    b.label:SetText(text)
-    function b:SetText(t) self.label:SetText(t) end
+    -- The label sits in the middle of the button, or in the middle of the
+    -- space beside the icon when the middle would run into it.
+    function b:SetText(t)
+        self.label:SetText(t)
+        if not self.icon then return end
+        local sw = (self.label.GetStringWidth and self.label:GetStringWidth()) or 0
+        local iconRight = self.iconInset + h * 0.62 + 4
+        local x = 0
+        if (w - sw) / 2 < iconRight then x = (iconRight + (w - self.iconInset)) / 2 - w / 2 end
+        self.label:ClearAllPoints()
+        self.label:SetPoint("CENTER", x, 0)
+    end
+    b:SetText(text)
     b:SetScript("OnMouseDown", function(self) if self:IsEnabled() then self.bg:SetVertexColor(0.75, 0.75, 0.75) end end)
     b:SetScript("OnMouseUp", function(self) self.bg:SetVertexColor(1, 1, 1) end)
     b:SetScript("OnClick", onClick)
@@ -1113,7 +1124,7 @@ function UI.CreateLobby(f)
     -- Where to open it: your party or raid, or the whole guild.
     UI.scopeBtns = {}
     local function scopeBtn(scope, label, icon, x)
-        local b = PlaqueButton(l, label, 132, 38, 14, icon, function()
+        local b = PlaqueButton(l, label, 132, 38, 14, nil, function()
             db.scope = scope
             UI.RefreshLobby()
         end)
