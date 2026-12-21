@@ -2,6 +2,7 @@
 
 ## Unreleased (dev builds since 1.6.7)
 
+- The winner reveal at a showdown now shows all seven cards: the winner's two cards and the five table cards, with the five that make the hand lit and the other two dimmed.
 - Tournaments no longer start by themselves. The host presses Start once everyone has sat down, so nobody is locked out by the first deal. The blind clock begins with that first hand. Cash games still deal automatically as before.
 
 ## 1.6.7 (production, 2026-12-21)

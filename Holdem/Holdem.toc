@@ -3,7 +3,7 @@
 ## Notes: Texas Hold'em with friends in your party, raid or guild. Pretend chips only, no gold changes hands.
 ## IconTexture: Interface\AddOns\Holdem\Media\minimap
 ## Author: Tsuda
-## Version: 1.6.8-dev1
+## Version: 1.6.8-dev2
 ## SavedVariables: HoldemDB
 
 Sha256.lua

@@ -1264,12 +1264,18 @@ function UI.CreateShowcase(felt)
         c:SetFrameLevel(f:GetFrameLevel() + 2)
         f.five[i] = c
     end
+    f.note = LobbyText(f, 10, 0.75, 0.72, 0.62)
+    f.note:SetPoint("TOPLEFT", f, "TOPLEFT", 208, -142)
+    f.note:SetText("The five lit cards make the hand")
     f:Hide()
     f.gen = 0
     UI.showcase = f
 end
 
-function UI.ShowShowcase(hole, best, handName, title, delay)
+-- hole: the winner's two cards. best: the five that make the hand.
+-- board: the five cards on the table. All seven are shown, with the five
+-- that count lit and the other two dimmed.
+function UI.ShowShowcase(hole, best, handName, title, delay, board)
     local f = UI.showcase
     if not f then return end
     f.gen = f.gen + 1
@@ -1278,11 +1284,19 @@ function UI.ShowShowcase(hole, best, handName, title, delay)
         if f.gen ~= gen then return end
         f.title:SetText(title)
         f.hand:SetText(handName or "")
-        for i, c in ipairs(f.hole) do c:Reset() c:SetFace(hole[i]) end
-        for i, c in ipairs(f.five) do c:Reset() c:SetFace(best[i]) end
-        -- dim the board cards that aren't part of the winning hand
         local inBest = {}
         for _, card in ipairs(best) do inBest[card] = true end
+        local row = (board and #board == 5) and board or best
+        for i, c in ipairs(f.hole) do
+            c:Reset() c:SetFace(hole[i])
+            c:SetAlpha((row == best or inBest[hole[i]]) and 1 or 0.45)
+        end
+        for i, c in ipairs(f.five) do
+            c:Reset() c:SetFace(row[i])
+            c:SetAlpha((row == best or inBest[row[i]]) and 1 or 0.4)
+        end
+        f.note:SetShown(row ~= best)
+        -- dim the board cards that aren't part of the winning hand
         for _, c in ipairs(UI.board or {}) do
             if c.shown and c.shown ~= "back" then c:SetAlpha(inBest[c.shown] and 1 or 0.4) end
         end
@@ -2543,7 +2557,8 @@ local function PayWinners(v, handInfo, slotOf)
             for _, x in ipairs(handInfo.winners) do names[#names + 1] = x.name end
             title = "Split pot: " .. table.concat(names, " & ")
         end
-        UI.ShowShowcase(Cards.Split(holes), best or {}, w1.hand or Cards.HandName(cards), title, wait - 0.4)
+        UI.ShowShowcase(Cards.Split(holes), best or {}, w1.hand or Cards.HandName(cards), title, wait - 0.4,
+            Cards.Split(handInfo.fullBoard))
     elseif UI.ShowBanner then
         local w = handInfo.winners[1]
         local title = #handInfo.winners > 1 and "Split pot" or (w.name .. " wins " .. Comma(w.amount))

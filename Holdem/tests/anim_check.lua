@@ -58,9 +58,12 @@ alice.Log = function(self, t)
   lastEvent = t or lastEvent print(string.format("%6.2f %s", GetTime(), t or "")) return origLog(self, t) end
 local SS, SB = ns.UI.ShowShowcase, ns.UI.ShowBanner
 local showcases, banners = 0, 0
-ns.UI.ShowShowcase = function(hole, best, hand, title, d) showcases = showcases + 1
+ns.UI.ShowShowcase = function(hole, best, hand, title, d, board) showcases = showcases + 1
+  assert(board and #board == 5, "the reveal gets the five table cards")
+  local seen = {} for _, c in ipairs(hole) do seen[c] = true end for _, c in ipairs(board) do seen[c] = true end
+  for _, c in ipairs(best) do assert(seen[c], "winning card " .. c .. " is among the seven shown") end
   showcaseEnds[#showcaseEnds + 1] = GetTime() + (d or 0) + 0.45 + 6   -- at least 6 s on screen
-  print("   SHOWCASE", table.concat(hole, " "), "|", table.concat(best, " "), hand, title) return SS(hole, best, hand, title, d) end
+  print("   SHOWCASE", table.concat(hole, " "), "|", table.concat(best, " "), hand, title) return SS(hole, best, hand, title, d, board) end
 ns.UI.ShowBanner = function(t, s, d) banners = banners + 1 print("   BANNER", t, s) return SB(t, s, d) end
 bob:OpenTable{sb=10, bb=20, stack=1000, maxSeats=6, turnTime=30}
 pump()
