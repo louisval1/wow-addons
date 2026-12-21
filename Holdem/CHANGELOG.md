@@ -1,6 +1,6 @@
 # Hold'em changelog
 
-## Unreleased (dev builds since 1.6.7)
+## 1.6.8 (production, 2026-12-21)
 
 - The winner reveal at a showdown now shows all seven cards: the winner's two cards and the five table cards, with the five that make the hand lit and the other two dimmed.
 - Nothing names the winner before the cards are shown. At a showdown every hand is turned over and left for a couple of seconds first; only then do the winner panel, the WINNER tag, the chips, the chat line, the hand history and the standings change. This matters most in all-in hands, where the result used to show while the table cards were still being dealt. Tournament knock-out lines wait the same way.
