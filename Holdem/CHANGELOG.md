@@ -1,6 +1,10 @@
 # Hold'em changelog
 
-## Unreleased (dev builds since 1.6.6)
+## Unreleased (dev builds since 1.6.7)
+
+Nothing yet.
+
+## 1.6.7 (production, 2026-12-21)
 
 - New: version check. When a player joins with a different version of the addon, the host and that player are both told who needs to update.
 - New: a player who runs out of time two turns in a row is sat out automatically, so the table isn't held up every hand. They untick "Sit out next hand" to come back.
