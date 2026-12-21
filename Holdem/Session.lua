@@ -19,7 +19,8 @@
 --   H^hand^commit          host   -> group     new hand, sha256 of the secret
 --   D^hand^order^seeds     host   -> group     seat order and seeds used
 --   C^hand^cards           host   -> player    your two hole cards
---   R^hand^secret^winners^shown  host -> group reveal after the hand
+--   R^hand^secret^winners^shown^wait  host -> group  reveal after the hand
+--                          (wait: seconds until the next deal)
 --   W^name                 host   -> player    welcome: your seat name
 --   M^text                 host   -> player    error message for you
 --   X                      host   -> group     table closed
@@ -32,7 +33,9 @@ Session.__index = Session
 ns.Session = Session
 
 Session.SEED_WAIT = 2.5      -- seconds the host waits for players' seeds
-Session.NEXT_HAND = 8        -- seconds between hands
+Session.NEXT_HAND = 7        -- seconds between hands when everyone folded
+Session.SHOWDOWN_WAIT = 14   -- after a showdown: time to see what won,
+                             -- plus a second for each card still to run out
 Session.TABLE_TTL = 30       -- seconds a discovered table stays listed
 
 local SEP = "^"
@@ -198,6 +201,7 @@ function Session:BroadcastState(event)
     local h = self.engine.hand
     if h and h.street >= 0 and h.street < Engine.DONE then
         self:StartTurnTimer()
+        self.boardShown = #(h.board or "") / 2   -- board cards players have seen
     else
         self.deadline = nil
     end
@@ -271,16 +275,19 @@ function Session:AfterChange(event)
     local h = self.engine.hand
     if h and h.street == Engine.DONE and not h.revealed then
         h.revealed = true
+        local showdown = h.results.shown and #h.results.shown > 1
+        local runout = math.max(0, #(h.board or "") / 2 - (self.boardShown or 0))
+        local wait = showdown and (Session.SHOWDOWN_WAIT + runout) or Session.NEXT_HAND
         self:BroadcastState(event)
         local winners, shown = {}, {}
         for _, w in ipairs(h.results.winners) do
             winners[#winners + 1] = w.name .. ":" .. w.amount .. ":" .. (w.hand or "")
         end
         self:HostBroadcast(join("R", h.no, h.secret, table.concat(winners, ";"),
-            table.concat(h.results.shown, ",")))
+            table.concat(h.results.shown, ","), wait))
         local no = h.no
         self.nextHandPending = true
-        self.env.after(Session.NEXT_HAND, function()
+        self.env.after(wait, function()
             self.nextHandPending = nil
             if not self.isHost or self.paused then return end
             local cur = self.engine.hand
@@ -603,6 +610,8 @@ function Session:OnPlayerMessage(body, sender)
         if h.verified == false then self:Log("|cffff4040Deck check FAILED: " .. h.verifyText .. "|r") end
         self:RecordHistory(h)
         h.done = true
+        h.doneAt = self.env.now()
+        h.nextIn = tonumber(f[6]) or ((#h.shown > 1) and Session.SHOWDOWN_WAIT or Session.NEXT_HAND)
         self:Changed("hand")
     elseif kind == "M" then
         self:Log("|cffff8040" .. (f[2] or "") .. "|r")

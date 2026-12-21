@@ -48,10 +48,19 @@ PlaySoundFile = function(p, ch)
   if n == "chip_throw" or n == "allin" or n == "chip_sweep" then print(string.format("  %6.2f THROW(%s)  after: %s", GetTime(), n, lastEvent)) end
 end
 local origLog = alice.Log
-alice.Log = function(self, t) lastEvent = t or lastEvent print(string.format("%6.2f %s", GetTime(), t or "")) return origLog(self, t) end
+local tooSoon = 0
+local showcaseEnds = {}
+alice.Log = function(self, t)
+  if t and t:find(" dealt") then
+    for _, e in ipairs(showcaseEnds) do if e > GetTime() then tooSoon = tooSoon + 1 print("  !! next hand dealt before the showcase ended") end end
+    showcaseEnds = {}
+  end
+  lastEvent = t or lastEvent print(string.format("%6.2f %s", GetTime(), t or "")) return origLog(self, t) end
 local SS, SB = ns.UI.ShowShowcase, ns.UI.ShowBanner
 local showcases, banners = 0, 0
-ns.UI.ShowShowcase = function(hole, best, hand, title, d) showcases = showcases + 1 print("   SHOWCASE", table.concat(hole, " "), "|", table.concat(best, " "), hand, title) return SS(hole, best, hand, title, d) end
+ns.UI.ShowShowcase = function(hole, best, hand, title, d) showcases = showcases + 1
+  showcaseEnds[#showcaseEnds + 1] = GetTime() + (d or 0) + 0.45 + 6   -- at least 6 s on screen
+  print("   SHOWCASE", table.concat(hole, " "), "|", table.concat(best, " "), hand, title) return SS(hole, best, hand, title, d) end
 ns.UI.ShowBanner = function(t, s, d) banners = banners + 1 print("   BANNER", t, s) return SB(t, s, d) end
 bob:OpenTable{sb=10, bb=20, stack=1000, maxSeats=6, turnTime=30}
 pump()
@@ -100,4 +109,5 @@ assert(ns.UI.histRows[1]:IsShown(), "history row not shown")
 local sd = 0
 for _, e in ipairs(alice.history) do if e.showdown then sd = sd + 1 assert(e.winners[1].hole, "showdown without cards") else assert(not e.winners[1].hole, "fold win leaked cards") end end
 print("showdown rows", sd)
+assert(tooSoon == 0, "next hand came before the winning hand was shown")
 print("ANIM CHECK OK")

@@ -980,13 +980,9 @@ function UI.ShowShowcase(hole, best, handName, title, delay)
             if f.gen ~= gen then return end
             f:SetAlpha(p)
             f:SetScale(0.75 + 0.25 * p)
-        end, function()
-            C_Timer.After(UI.T.banner + 1.2, function()
-                if f.gen ~= gen then return end
-                UI.Tween(0.6, function(p) if f.gen == gen then f:SetAlpha(1 - p) end end,
-                    function() if f.gen == gen then f:Hide() end end)
-            end)
-        end, 0, nil, "out")
+        end, nil, 0, nil, "out")
+        -- It stays up until the next hand is dealt, so everyone has time to
+        -- see what won (the host waits longer after a showdown).
     end)
 end
 
@@ -1642,7 +1638,7 @@ local T = {
     boardFly = 0.42,    -- board cards sliding out from the deck
     boardWait = 0.6,    -- new board cards lie face down before turning
     boardGap = 0.55,    -- between flop cards turning
-    showWait = 0.85,    -- before showdown cards turn
+    showWait = 1.4,     -- before showdown cards turn
     payWait = 1.7,      -- before the pot slides to the winner
     payFly = 1.0,
     banner = 3.2,       -- how long the winner banner stays up
@@ -2082,6 +2078,12 @@ end
 function UI.UpdateTimer()
     local sess = UI.session
     local v = sess and sess.view
+    -- Between hands: count down to the next deal.
+    local h = sess and sess.hand
+    if v and h and h.done and h.doneAt and h.no == v.handNo and UI.waitText and not sess.paused then
+        local left = math.ceil(h.nextIn - (GetTime() - h.doneAt))
+        UI.waitText:SetText(left > 0 and ("Next hand in " .. left .. "s") or "")
+    end
     if UI.seats then for _, seat in ipairs(UI.seats) do seat.timer:Hide() end end
     if not v or not v.toAct or not v.timeLeft or not UI.slotOf then return end
     if v.street and v.street >= Engine.DONE then return end
