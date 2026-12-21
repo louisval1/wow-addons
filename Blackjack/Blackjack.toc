@@ -1,0 +1,15 @@
+## Interface: 16001
+## Title: Blackjack
+## Notes: Blackjack against the house with friends in your party, raid or guild. Pretend chips only, no gold changes hands.
+## IconTexture: Interface\AddOns\Blackjack\Media\minimap
+## Author: Tsuda
+## Version: 1.0.0-dev6
+## SavedVariables: BlackjackDB
+
+Sha256.lua
+Cards.lua
+Engine.lua
+Net.lua
+Session.lua
+UI.lua
+Blackjack.lua
