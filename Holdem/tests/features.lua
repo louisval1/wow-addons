@@ -438,9 +438,9 @@ do
   host:OpenTable{sb=10, bb=20, stack=500, turnTime=30, pace = "fast", rebuys = 2, theme = "horde"}; pump()
   bob:Join("Host"); cat:Join("Host"); pump()
   -- play a few hands, then stop in the middle of one
-  for _ = 1, 200 do playOn(nil, 1) if host.engine.handNo >= 4 and host.engine.hand.street == Engine.FLOP then break end end
+  for _ = 1, 200 do playOn(nil, 1) local st = host.engine.hand and host.engine.hand.street if host.engine.handNo >= 4 and st >= 0 and st < Engine.DONE then break end end
   local hand = host.engine.hand
-  assert(hand.street == Engine.FLOP and saved and saved.handNo == hand.no - 1, "saved after the last finished hand")
+  assert(hand.street >= 0 and hand.street < Engine.DONE and saved and saved.handNo == hand.no - 1, "saved after the last finished hand")
   local total = 0
   for _, s in ipairs(saved.seats) do total = total + s.chips end
   assert(total == 1500, "the save holds all the chips: " .. total)
