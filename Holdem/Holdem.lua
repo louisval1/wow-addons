@@ -51,6 +51,7 @@ local function OnLoad()
             if what == "state" and s.view and s.view.toAct == s.me and UI.frame and not UI.frame:IsShown() then
                 UI.frame:Show()      -- it's your turn: pop the table up
             end
+            if what == "history" then UI.OnHistory() end
             UI.Refresh()
         end,
     })

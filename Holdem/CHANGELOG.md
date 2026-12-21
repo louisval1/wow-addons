@@ -3,6 +3,7 @@
 ## Unreleased (dev builds since 1.6.4)
 
 - The window can be resized: drag its bottom-right corner. It keeps its shape and remembers its size and position.
+- New hand history panel: click the tab on the window's right edge to slide it out or back. Each hand shows the winner and the pot, and after a showdown the winning hand and the winner's two cards. Hands won because everyone folded never show cards.
 
 ## 1.6.4 (production, 2026-12-20)
 

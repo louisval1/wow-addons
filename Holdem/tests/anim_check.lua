@@ -89,4 +89,15 @@ end
 print("showcases", showcases, "banners", banners, "auto actions", autoActs, "auto shown", shownSteps)
 assert(showcases > 0 and banners > 0)
 assert(autoActs > 0, "auto actions never fired")
+-- hand history panel
+ns.UI.SetHistoryOpen(true, true)
+for i = 1, 100 do advance(0.1); pump() end
+ns.UI.RefreshHistory()
+local h1 = alice.history[1]
+print("history", #alice.history, "newest hand", h1 and h1.no, h1 and h1.winners[1].name, h1 and h1.pot, h1 and tostring(h1.showdown))
+assert(#alice.history > 0, "no history")
+assert(ns.UI.histRows[1]:IsShown(), "history row not shown")
+local sd = 0
+for _, e in ipairs(alice.history) do if e.showdown then sd = sd + 1 assert(e.winners[1].hole, "showdown without cards") else assert(not e.winners[1].hole, "fold win leaked cards") end end
+print("showdown rows", sd)
 print("ANIM CHECK OK")

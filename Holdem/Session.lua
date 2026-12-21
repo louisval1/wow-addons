@@ -148,6 +148,7 @@ end
 function Session:OpenTable(opts)
     if self.host then return false, "You are already at a table." end
     self.engine = Engine.New(opts)
+    self.history = {}
     self.engine:AddPlayer(self.me)
     self.isHost, self.host = true, self.me
     self.turnTime = opts.turnTime or 45
@@ -436,6 +437,7 @@ end
 function Session:Join(host)
     if self.host then return false, "You are already at a table." end
     self.pendingHost = host
+    self.history = {}
     local t = self.tables[host]
     self.scope = t and t.scope or self.scope or "group"
     self:SendToHost("J")
@@ -599,6 +601,7 @@ function Session:OnPlayerMessage(body, sender)
             self:Log(w.name .. " wins " .. w.amount .. (w.hand and (" with " .. w.hand) or "") .. ".")
         end
         if h.verified == false then self:Log("|cffff4040Deck check FAILED: " .. h.verifyText .. "|r") end
+        self:RecordHistory(h)
         h.done = true
         self:Changed("hand")
     elseif kind == "M" then
@@ -608,6 +611,27 @@ function Session:OnPlayerMessage(body, sender)
         self:Log(sender .. " closed the table.")
         self:Changed("table")
     end
+end
+
+-- Hand history, newest first, for the side panel. A winner's cards are kept
+-- only when the hand went to a showdown (the others paid to see them).
+Session.HISTORY_MAX = 50
+function Session:RecordHistory(h)
+    self.history = self.history or {}
+    local showdown = h.shown and #h.shown > 1 and h.revealedHoles ~= nil
+    local entry = { no = h.no, winners = {}, showdown = showdown, board = showdown and h.fullBoard or nil }
+    local pot = 0
+    for _, w in ipairs(h.winners or {}) do
+        pot = pot + (w.amount or 0)
+        entry.winners[#entry.winners + 1] = {
+            name = w.name, amount = w.amount or 0, hand = showdown and w.hand or nil,
+            hole = showdown and h.revealedHoles[w.name] or nil,
+        }
+    end
+    entry.pot = pot
+    table.insert(self.history, 1, entry)
+    while #self.history > Session.HISTORY_MAX do table.remove(self.history) end
+    self:Changed("history")
 end
 
 -- Rebuilds the deck from the revealed secret and checks what we were shown.

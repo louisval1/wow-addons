@@ -431,6 +431,7 @@ function UI.Create(session, db)
     UI.CreateLobby(f)
     UI.CreateTable(f)
     UI.CreateResizeGrip(f)
+    UI.CreateHistory(f)
 
     -- Event log, bottom left of the console.
     local log = CreateFrame("ScrollingMessageFrame", nil, f)
@@ -699,6 +700,168 @@ function UI.CreateResizeGrip(f)
         UI.db.pos = { point, rel, x, y }
     end)
     UI.resizeGrip = g
+end
+
+-- Hand history: a panel attached to the right of the window that slides
+-- out and back with the tab on its edge. One row per hand: the winner, the
+-- pot, and at a showdown the winning hand and the winner's two cards.
+local HIST_W, ROW_H, HIST_ROWS = 250, 62, 9
+function UI.CreateHistory(f)
+    local holder = CreateFrame("Frame", nil, f)
+    holder:SetPoint("TOPLEFT", f, "TOPRIGHT", -6, -24)
+    holder:SetPoint("BOTTOMLEFT", f, "BOTTOMRIGHT", -6, 24)
+    holder:SetWidth(1)
+    if holder.SetClipsChildren then holder:SetClipsChildren(true) end
+    UI.histHolder = holder
+
+    local p = CreateFrame("Frame", nil, holder, BACKDROP)
+    p:SetPoint("TOPRIGHT")
+    p:SetPoint("BOTTOMRIGHT")
+    p:SetWidth(HIST_W)
+    SetBackdrop(p, { 0.04, 0.04, 0.07, 0.96 }, "Interface\\DialogFrame\\UI-DialogBox-Border", 16)
+    p:EnableMouseWheel(true)
+    UI.histPanel = p
+
+    local title = LobbyText(p, 18, 1, 0.82, 0.35, HEADING_FONT)
+    title:SetPoint("TOP", 0, -14)
+    title:SetText("Hand history")
+
+    UI.histRows = {}
+    for i = 1, HIST_ROWS do
+        local r = CreateFrame("Frame", nil, p)
+        r:SetSize(HIST_W - 28, ROW_H)
+        r:SetPoint("TOP", 0, -44 - (i - 1) * ROW_H)
+        r.no = LobbyText(r, 11, 0.7, 0.68, 0.6)
+        r.no:SetPoint("TOPLEFT", 2, -4)
+        r.pot = LobbyText(r, 14, 1, 0.84, 0.3)
+        r.pot:SetPoint("TOPRIGHT", -2, -3)
+        r.name = LobbyText(r, 13, 1, 1, 1)
+        r.name:SetPoint("TOPLEFT", 2, -20)
+        r.name:SetWidth(HIST_W - 100)
+        r.name:SetJustifyH("LEFT")
+        if r.name.SetWordWrap then r.name:SetWordWrap(false) end
+        r.hand = LobbyText(r, 12, 1, 0.82, 0.45)
+        r.hand:SetPoint("TOPLEFT", 2, -38)
+        r.cards = {}
+        for c = 1, 2 do
+            local card = r:CreateTexture(nil, "ARTWORK")
+            card:SetSize(26, 37)
+            card:SetPoint("BOTTOMRIGHT", -2 - (2 - c) * 28, 6)
+            r.cards[c] = card
+        end
+        local d = r:CreateTexture(nil, "ARTWORK")
+        d:SetTexture(LOBBY .. "divider.blp")
+        d:SetSize(HIST_W - 30, 12)
+        d:SetPoint("BOTTOM", 0, -6)
+        r:Hide()
+        UI.histRows[i] = r
+    end
+    UI.histEmpty = LobbyText(p, 13, 0.75, 0.72, 0.62)
+    UI.histEmpty:SetPoint("TOP", 0, -64)
+    UI.histEmpty:SetWidth(HIST_W - 40)
+    UI.histEmpty:SetText("No hands played yet.\nWinners show up here after each hand.")
+    UI.histScroll = 0
+    p:SetScript("OnMouseWheel", function(_, delta)
+        local n = #(UI.session.history or {})
+        UI.histScroll = math.max(0, math.min(math.max(0, n - HIST_ROWS), UI.histScroll - delta))
+        UI.RefreshHistory()
+    end)
+
+    -- The tab that opens and closes it, riding on the panel's outer edge.
+    local tab = CreateFrame("Button", nil, f, BACKDROP)
+    tab:SetSize(26, 92)
+    tab:SetPoint("LEFT", holder, "RIGHT", -3, 0)
+    tab:SetFrameLevel(f:GetFrameLevel() + 80)
+    SetBackdrop(tab, { 0.1, 0.06, 0.04, 0.95 }, "Interface\\DialogFrame\\UI-DialogBox-Border", 12)
+    tab.arrow = tab:CreateTexture(nil, "ARTWORK")
+    tab.arrow:SetSize(24, 24)
+    tab.arrow:SetPoint("CENTER")
+    tab:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    tab:SetScript("OnClick", function() UI.SetHistoryOpen(not UI.db.historyOpen) end)
+    tab:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(UI.db.historyOpen and "Hide hand history" or "Show hand history")
+        GameTooltip:Show()
+    end)
+    tab:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    UI.histTab = tab
+    UI.SetHistoryOpen(UI.db.historyOpen, true)
+end
+
+function UI.SetHistoryOpen(open, instant)
+    UI.db.historyOpen = open and true or false
+    local holder, tab = UI.histHolder, UI.histTab
+    tab.arrow:SetTexture(open and "Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Up"
+        or "Interface\\Buttons\\UI-SpellbookIcon-NextPage-Up")
+    if open then UI.RefreshHistory() end
+    local from, to = holder:GetWidth(), open and HIST_W or 1
+    if instant then holder:SetWidth(to) return end
+    local t0 = GetTime()
+    holder:SetScript("OnUpdate", function(self)
+        local k = math.min(1, (GetTime() - t0) / 0.25)
+        k = 1 - (1 - k) * (1 - k)
+        self:SetWidth(from + (to - from) * k)
+        if k >= 1 then self:SetScript("OnUpdate", nil) end
+    end)
+end
+
+-- A new hand result arrived: keep it out of the panel until the table has
+-- shown who won, so the panel doesn't spoil the reveal.
+function UI.OnHistory()
+    local hist = UI.session.history or {}
+    local no = hist[1] and hist[1].no
+    UI.histHoldNo = no
+    UI.histScroll = 0
+    C_Timer.After(UI.T.showWait + UI.T.payWait + UI.T.payFly + 1.5, function()
+        if UI.histHoldNo == no then UI.histHoldNo = nil end
+        UI.RefreshHistory()
+    end)
+    UI.RefreshHistory()
+end
+
+function UI.RefreshHistory()
+    if not UI.histRows then return end
+    local hist = (UI.session and UI.session.history) or {}
+    -- hold back the newest hand until its chips have reached the winner
+    local first = 1
+    if hist[1] and UI.histHoldNo == hist[1].no then first = 2 end
+    UI.histEmpty:SetShown(#hist < first)
+    for i, r in ipairs(UI.histRows) do
+        local e = hist[first - 1 + i + UI.histScroll]
+        if e then
+            r.no:SetText("Hand #" .. e.no)
+            r.pot:SetText(Comma(e.pot))
+            local w1 = e.winners[1] or {}
+            if #e.winners > 1 then
+                local names = {}
+                for _, w in ipairs(e.winners) do names[#names + 1] = w.name end
+                r.name:SetText("Split: " .. table.concat(names, ", "))
+            else
+                r.name:SetText(w1.name or "?")
+            end
+            if e.showdown and w1.hand then
+                r.hand:SetText(w1.hand)
+                r.hand:SetTextColor(1, 0.82, 0.45)
+            else
+                r.hand:SetText("Everyone else folded")
+                r.hand:SetTextColor(0.6, 0.58, 0.52)
+            end
+            local cards = (e.showdown and w1.hole) and Cards.Split(w1.hole) or {}
+            for c = 1, 2 do
+                local tex = r.cards[c]
+                if cards[c] then
+                    tex:SetTexture(MEDIA .. "cards.blp")
+                    tex:SetTexCoord(CardCoords(cards[c]))
+                    tex:Show()
+                else
+                    tex:Hide()
+                end
+            end
+            r:Show()
+        else
+            r:Hide()
+        end
+    end
 end
 
 function UI.SetScale(v)
