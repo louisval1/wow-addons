@@ -127,7 +127,7 @@ local HELP = {
     "|cffffd100/blackjack scale 0.9|r sets the window size (0.5 to 1.6), or drag the bottom-right corner.",
     "|cffffd100/blackjack minimap|r shows or hides the minimap button.",
     "|cffffd100/blackjack notify|r turns the \"table opened\" chat notice on or off.",
-    "|cffffd100/blackjack dealer|r shows or hides the 3D dealer. |cffffd100/blackjack dealer up|r, |cffffd100down|r, |cffffd100bigger|r, |cffffd100smaller|r or |cffffd100reset|r adjusts it.",
+    "|cffffd100/blackjack dealer|r shows or hides the 3D dealer. |cffffd100/blackjack dealer up|r, |cffffd100down|r, |cffffd100bigger|r, |cffffd100smaller|r, a size such as |cffffd1001.2|r, or |cffffd100reset|r adjusts it.",
     "|cffffd100/blackjack debug|r prints every addon message.",
 }
 
@@ -169,6 +169,10 @@ SlashCmdList.BLACKJACK = function(msg)
             Print(("Dealer moved %s (offset %d)."):format(arg, db.dealerY))
         elseif arg == "bigger" or arg == "smaller" then
             db.dealerSize = math.max(0.5, math.min(2.5, (db.dealerSize or 1) * (arg == "bigger" and 1.1 or 1 / 1.1)))
+            UI.DealerCamera()
+            Print(("Dealer size %.2f."):format(db.dealerSize))
+        elseif tonumber(arg) then
+            db.dealerSize = math.max(0.5, math.min(2.5, tonumber(arg)))
             UI.DealerCamera()
             Print(("Dealer size %.2f."):format(db.dealerSize))
         elseif arg == "reset" then

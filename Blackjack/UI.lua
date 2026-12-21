@@ -1535,6 +1535,12 @@ function UI.CreateDealer(t)
     UI.PlaceDealer()
     m:SetFrameLevel(t:GetFrameLevel() + 1)
     UI.dealerModelId = nil
+    -- the camera and pose only stick once the model has loaded
+    pcall(m.SetScript, m, "OnModelLoaded", function()
+        UI.DealerCamera()
+        pcall(m.SetFacing, m, 0)
+        pcall(m.SetAnimation, m, ANIM.stand)
+    end)
     -- a model frame can drop its model while hidden: load it again on show
     m:SetScript("OnShow", function()
         UI.dealerModelId = nil
