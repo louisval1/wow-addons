@@ -190,4 +190,64 @@ do
   print("invite ok")
   reset()
 end
+-- Emotes ---------------------------------------------------------------------
+do
+  local seen = {}
+  local function watch(name) return { onChange = function(_, what, data) if what == "emote" then seen[#seen+1] = name .. ":" .. data.name .. ":" .. data.id end end } end
+  local host = mk("Host", nil, watch("Host")); local bob = mk("Bob", nil, watch("Bob")); local eve = mk("Eve", nil, watch("Eve"))
+  host:OpenTable{sb=10, bb=20, stack=500, turnTime=30}; pump(); host.paused = true
+  bob:Join("Host"); pump()
+  bob:Emote(3); pump()
+  table.sort(seen)
+  assert(#seen == 2 and seen[1] == "Bob:Bob:3" and seen[2] == "Host:Bob:3", table.concat(seen, " "))
+  bob:Emote(4); pump()
+  assert(#seen == 2, "one emote every couple of seconds")
+  now = now + 3
+  bob:Emote(99); bob:Emote(0); bob:Emote(1.5); pump()
+  assert(#seen == 2, "bad emote numbers ignored")
+  host:Emote(8); pump()
+  assert(#seen == 4, "host emotes too")
+  -- someone who isn't seated can't make the table show emotes
+  eve.host = "Host"; eve:Emote(2); pump(); eve.host = nil
+  assert(#seen == 4, "not seated: ignored")
+  print("emotes ok")
+  reset()
+end
+
+-- Stats and standings -----------------------------------------------------------
+do
+  local host = mk("Host"); local bob = mk("Bob"); local cat = mk("Cat")
+  host:OpenTable{sb=10, bb=20, stack=500, turnTime=30, pace = "fast"}; pump()
+  bob:Join("Host"); cat:Join("Host"); pump()
+  playOn(nil, 60)
+  local played = host.engine.handNo - ((host.engine.hand and host.engine.hand.street < Engine.DONE) and 1 or 0)
+  assert(played >= 3, "some hands were played")
+  for _, s in pairs(sessions) do
+    local st = s:Standings()
+    assert(#st == 3)
+    local net, won = 0, 0
+    for i, r in ipairs(st) do
+      net = net + r.net; won = won + r.won
+      if i > 1 then assert(st[i - 1].net >= r.net, "sorted best first") end
+      assert(r.hands == played, r.name .. " played " .. r.hands .. " of " .. played)
+    end
+    -- chips only move between players (the pot of a running hand is not in a stack)
+    local pot = (s.view.street and s.view.street < Engine.DONE) and s.view.pot or 0
+    assert(net + pot == 0, "nets cancel out: " .. net .. " pot " .. pot)
+    assert(won >= played, "each hand has a winner")
+  end
+  -- a rebuy counts against you
+  local _, bs = host.engine:FindSeat("Bob")
+  local before
+  for _, r in ipairs(host:Standings()) do if r.name == "Bob" then before = r.net end end
+  host.paused = true
+  playOn(nil, 20)
+  bs.chips = 0; bob:Rebuy(); pump()
+  for _, r in ipairs(bob:Standings()) do if r.name == "Bob" then assert(r.net == 500 - 1000, "net after rebuy " .. r.net) end end
+  assert(host:PostStandings() and #chat >= 1 and chat[1].text:find("^Hold'em standings after %d+ hands: 1%. "), chat[1] and chat[1].text)
+  assert(not host:PostStandings(), "throttled")
+  assert(not bob:PostStandings(), "host only")
+  print("stats and standings ok")
+  reset()
+end
 print("features ok")

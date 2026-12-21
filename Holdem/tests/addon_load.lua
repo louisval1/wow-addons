@@ -89,6 +89,50 @@ s:BroadcastState()
 assert(ns.UI.topupBtn:IsShown(), "short stack sees Top up")
 ns.UI.topupBtn:Click()
 assert(s.engine.seats[1].chips == 1000 and not ns.UI.topupBtn:IsShown(), "topped up between hands")
+-- batch 2 widgets
+local U = ns.UI
+U.gearBtn:Click(); assert(U.settings:IsShown() and not U.cheat:IsShown(), "settings open, cheat sheet shut")
+assert(U.settings.sound:GetChecked() == (HoldemDB.sound and true or false))
+U.settings.sound:Click(); assert(HoldemDB.sound == false and not U.settings.sound:GetChecked())
+U.settings.sound:Click(); assert(HoldemDB.sound == true)
+U.settings.minimap:Click(); assert(HoldemDB.minimapHidden == true)
+U.settings.minimap:Click(); assert(HoldemDB.minimapHidden == false)
+U.settings.notify:Click(); U.settings.notify:Click()
+assert(not HoldemDB.keys); U.settings.keys:Click(); assert(HoldemDB.keys == true)
+assert(s.pace == "slow"); U.settings.pace:Click(); assert(s.pace == "fast" and HoldemDB.pace == "fast", "pace cycles and applies to the table")
+U.settings.scale.GetValue = function() return 120 end
+U.settings.scale:GetScript("OnMouseUp")(U.settings.scale); assert(HoldemDB.scale == 1.2)
+U.SetScale(1)
+U.gearBtn:Click(); assert(not U.settings:IsShown())
+assert(U.emoteBtn:IsShown() and not U.emotePop:IsShown())
+U.emoteBtn:Click(); assert(U.emotePop:IsShown())
+U.sitBox:Click(); assert(s.engine.seats[1].away and U.sitBox:GetChecked(), "sit out box ticks once the host has it")
+U.sitBox:Click(); assert(not s.engine.seats[1].away and not U.sitBox:GetChecked())
+-- keyboard shortcuts: only when turned on, on your turn, out of combat
+do
+  local acted, prop = {}, {}
+  local realOpt, realAct = s.MyOptions, s.Act
+  s.Act = function(_, kind) acted[#acted+1] = kind end
+  U.keyFrame.SetPropagateKeyboardInput = function(_, v) prop[#prop+1] = v end
+  local key = U.keyFrame:GetScript("OnKeyDown")
+  s.MyOptions = function() return { check = false, call = 20, minTo = 40, maxTo = 500, canRaise = true } end
+  U.foldBtn:Show(); U.callBtn:Show(); U.raiseBtn:Show()
+  HoldemDB.keys = false; key(U.keyFrame, "F"); assert(#acted == 0 and prop[#prop] == true, "off: key passes through")
+  HoldemDB.keys = true
+  key(U.keyFrame, "W"); assert(#acted == 0 and prop[#prop] == true, "other keys pass through")
+  key(U.keyFrame, "F"); assert(acted[1] == "fold" and prop[#prop] == false, "F folds and is swallowed")
+  key(U.keyFrame, "C"); assert(acted[2] == "call")
+  key(U.keyFrame, "R"); assert(acted[3] == "raise")
+  InCombatLockdown = function() return true end
+  local n = #prop; key(U.keyFrame, "F"); assert(#acted == 3 and #prop == n, "in combat: untouched")
+  InCombatLockdown = function() return false end
+  s.MyOptions = function() return nil end
+  key(U.keyFrame, "F"); assert(#acted == 3 and prop[#prop] == true, "not your turn: key passes through")
+  s.MyOptions, s.Act = realOpt, realAct
+  HoldemDB.keys = false
+end
+assert(#U.histTabs == 2); U.histTabs[2]:Click(); assert(U.histPage == "standings" and U.standRows[1]:IsShown() and not U.standRows[2]:IsShown())
+assert(U.standPost:IsShown()); U.histTabs[1]:Click(); assert(U.histPage == "hands")
 SlashCmdList.HOLDEM("leave")
 print("ADDON LOAD TEST OK")
 -- themes cycle

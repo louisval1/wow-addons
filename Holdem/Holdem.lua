@@ -6,7 +6,7 @@ local Net, Session, UI = ns.Net, ns.Session, ns.UI
 
 local DEFAULTS = {
     stack = 1000, sb = 10, bb = 20, maxSeats = 6, turnTime = 45, rebuys = -1,
-    scope = "group", scale = 1, sound = true, notify = true, pace = "normal",
+    scope = "group", scale = 1, sound = true, notify = true, pace = "normal", keys = false,
 }
 
 local function Print(msg)
@@ -58,6 +58,7 @@ local function OnLoad()
             end
             if what == "history" then UI.OnHistory() end
             if what == "notice" and data then Print(data) end
+            if what == "emote" and data then UI.ShowEmote(data.name, data.id) end
             UI.Refresh()
         end,
     })
@@ -115,6 +116,7 @@ local HELP = {
     "|cffffd100/holdem table|r changes the table style for everyone at your table.",
     "|cffffd100/holdem sound|r turns the sound effects on or off.",
     "|cffffd100/holdem scale 0.9|r sets the window size (0.5 to 1.6), or drag the bottom-right corner.",
+    "|cffffd100/holdem settings|r opens the settings (sound, size, shortcuts, pause between hands).",
     "|cffffd100/holdem minimap|r shows or hides the minimap button.",
     "|cffffd100/holdem pace fast|r sets the pause between hands at your table (fast, normal or slow).",
     "|cffffd100/holdem invite|r tells your group or guild in chat that your table is open.",
@@ -146,6 +148,13 @@ SlashCmdList.HOLDEM = function(msg)
         else
             Print(("Window scale is %.2f. Use /holdem scale 0.9 to change it."):format(HoldemDB.scale))
         end
+    elseif cmd == "settings" or cmd == "options" or cmd == "config" then
+        UI.frame:Show()
+        UI.ToggleSettings(true)
+    elseif cmd == "keys" then
+        HoldemDB.keys = not HoldemDB.keys
+        UI.Refresh()
+        Print("Keyboard shortcuts on your turn (F fold, C check or call, R raise) " .. (HoldemDB.keys and "on." or "off."))
     elseif cmd == "minimap" then
         HoldemDB.minimapHidden = not HoldemDB.minimapHidden
         UI.UpdateMinimapButton()

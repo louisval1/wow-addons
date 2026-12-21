@@ -7,6 +7,12 @@
 - New: the host can set the pause between hands with `/holdem pace fast`, `normal` or `slow` (4, 7 or 10 seconds after a fold, 9, 14 or 20 after a showdown).
 - New "Top up" button: brings a short stack back to the starting amount. It uses one of your rebuys and only happens between hands; pressed during a hand it waits for the next deal.
 - New "Invite" button for the host (also `/holdem invite`): posts a line in party, raid or guild chat saying the table is open.
+- New bet slider: drag the ruby knob between the smallest raise and all-in (it snaps to whole small blinds), or roll the mouse wheel over it. The Min, 1/2, Pot and All-in buttons and the amount box still work and follow each other.
+- New keyboard shortcuts on your turn: F folds, C checks or calls, R raises the amount shown. Off until you turn them on in Settings (or `/holdem keys`), and never active in combat.
+- New Settings window (gear button, or `/holdem settings`): sound, minimap button, table-opened notice, keyboard shortcuts, window size, and the pause between hands for the host.
+- New emotes: eight painted faces (thumbs up, laughing, shocked, crying, angry, clapping, heart, skull) that pop up over your seat for everyone at the table.
+- New Standings page in the side panel: who is up and who is down against what they bought in for, hands won and biggest pot. The host can post the standings to chat.
+- New painted art for the side panel, its pull-tab, the checkboxes and the slider.
 - New "?" button (also `/holdem hands`): a hand rankings sheet with an example of each hand.
 - Fixed: a big all-in that lost to a shorter stack was announced as a "Split pot", because the unmatched chips coming back counted as a win. Uncalled bets now simply go back.
 - Fixed: when everyone folded to a bet, the amount "won" included the winner's own uncalled bet (for example 520 instead of the 50 in blinds).

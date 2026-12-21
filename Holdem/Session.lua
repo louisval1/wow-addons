@@ -15,6 +15,8 @@
 --   J^version / L / B      player -> host      join / leave / rebuy
 --   B^t                    player -> host      top up a short stack
 --   S^1 / S^0              player -> host      sit out from next hand / back
+--   E^n                    player -> host      emote n (1 to 8)
+--   O^name^n               host   -> group     name shows emote n
 --   K^hand^seed            player -> host      my random seed for this hand
 --   A^hand^kind^amount     player -> host      fold / check / call / raise
 --   U^...                  host   -> group     public table state
@@ -44,6 +46,8 @@ Session.TABLE_TTL = 30       -- seconds a discovered table stays listed
 Session.PACES = { fast = { 4, 9 }, normal = { 7, 14 }, slow = { 10, 20 } }
 Session.PACE_ORDER = { "fast", "normal", "slow" }
 Session.AFK_TIMEOUTS = 2     -- turns missed in a row before you're sat out
+Session.EMOTES = 8           -- how many emotes there are
+Session.EMOTE_EVERY = 2      -- seconds between one player's emotes
 Session.INVITE_EVERY = 30    -- seconds between invite lines in chat
 
 -- Versions look like 1.6.7 or 1.6.7-dev2 (a dev build comes before its
@@ -164,7 +168,7 @@ end
 function Session:OnMessage(body, sender, isWhisper)
     if not isWhisper and self:IsMe(sender) then return end   -- our own broadcast echo
     local kind = body:sub(1, 1)
-    if kind == "Q" or kind == "J" or kind == "L" or kind == "B" or kind == "K" or kind == "A" or kind == "Y" or kind == "S" then
+    if kind == "Q" or kind == "J" or kind == "L" or kind == "B" or kind == "K" or kind == "A" or kind == "Y" or kind == "S" or kind == "E" then
         if self.isHost then self:OnHostMessage(body, sender) end
     else
         self:OnPlayerMessage(body, sender)
@@ -178,7 +182,7 @@ end
 function Session:OpenTable(opts)
     if self.host then return false, "You are already at a table." end
     self.engine = Engine.New(opts)
-    self.history = {}
+    self.history, self.stats = {}, {}
     self.engine:AddPlayer(self.me)
     self.isHost, self.host = true, self.me
     self.turnTime = opts.turnTime or 45
@@ -497,6 +501,16 @@ function Session:OnHostMessage(body, sender)
         end
     elseif kind == "Y" then
         self:HostSetTheme(f[2], sender)
+    elseif kind == "E" then
+        -- Emotes: seated players only, one every couple of seconds each.
+        local n = tonumber(f[2])
+        local now = self.env.now()
+        self.emoteAt = self.emoteAt or {}
+        if n and n >= 1 and n <= Session.EMOTES and n == math.floor(n) and e:FindSeat(sender)
+            and now - (self.emoteAt[sender] or -100) >= Session.EMOTE_EVERY then
+            self.emoteAt[sender] = now
+            self:HostBroadcast(join("O", sender, n))
+        end
     elseif kind == "A" then
         local no = tonumber(f[2])
         if not e.hand or e.hand.no ~= no then return end
@@ -578,7 +592,7 @@ end
 function Session:Join(host)
     if self.host then return false, "You are already at a table." end
     self.pendingHost = host
-    self.history = {}
+    self.history, self.stats = {}, {}
     local t = self.tables[host]
     self.scope = t and t.scope or self.scope or "group"
     self:SendToHost(join("J", self.env.version or ""))
@@ -608,6 +622,10 @@ end
 
 function Session:Rebuy()
     self:SendToHost("B")
+end
+
+function Session:Emote(n)
+    if self.host then self:SendToHost(join("E", n)) end
 end
 
 function Session:TopUp()
@@ -767,10 +785,14 @@ function Session:OnPlayerMessage(body, sender)
         end
         if h.verified == false then self:Log("|cffff4040Deck check FAILED: " .. h.verifyText .. "|r") end
         self:RecordHistory(h)
+        self:RecordStats(h)
         h.done = true
         h.doneAt = self.env.now()
         h.nextIn = tonumber(f[6]) or ((#h.shown > 1) and Session.SHOWDOWN_WAIT or Session.NEXT_HAND)
         self:Changed("hand")
+    elseif kind == "O" then
+        local n = tonumber(f[3])
+        if f[2] and n then self:Changed("emote", { name = f[2], id = n }) end
     elseif kind == "M" then
         self:Log("|cffff8040" .. (f[2] or "") .. "|r")
     elseif kind == "X" then
@@ -799,6 +821,79 @@ function Session:RecordHistory(h)
     table.insert(self.history, 1, entry)
     while #self.history > Session.HISTORY_MAX do table.remove(self.history) end
     self:Changed("history")
+end
+
+-- Session stats, kept by every player from what the table was shown:
+-- hands played and won and the biggest pot taken, per player.
+function Session:RecordStats(h)
+    self.stats = self.stats or {}
+    local function st(name)
+        local t = self.stats[name]
+        if not t then t = { hands = 0, won = 0, biggest = 0 } self.stats[name] = t end
+        return t
+    end
+    for _, name in ipairs(h.order or {}) do
+        local t = st(name)
+        t.hands = t.hands + 1
+    end
+    for _, w in ipairs(h.winners or {}) do
+        local t = st(w.name)
+        t.won = t.won + 1
+        t.biggest = math.max(t.biggest, w.amount or 0)
+    end
+end
+
+-- The leaderboard: everyone seated, best first. "net" is chips won or lost
+-- against everything they bought in for (first stack, rebuys, top-ups).
+function Session:Standings()
+    local v = self.view
+    local out = {}
+    if not v then return out end
+    for i, s in ipairs(v.seats) do
+        local t = (self.stats or {})[s.name] or {}
+        out[#out + 1] = {
+            name = s.name, chips = s.chips, seat = i,
+            net = s.chips - (v.stack or 0) * (1 + (s.rebuys or 0)),
+            hands = t.hands or 0, won = t.won or 0, biggest = t.biggest or 0,
+        }
+    end
+    table.sort(out, function(a, b)
+        if a.net ~= b.net then return a.net > b.net end
+        return a.seat < b.seat
+    end)
+    return out
+end
+
+-- Host: post the standings to group or guild chat.
+function Session:PostStandings()
+    if not self.isHost or not self.view then return false end
+    local now = self.env.now()
+    local wait = Session.INVITE_EVERY - (now - (self.lastStandings or -1000))
+    if wait > 0 then
+        self:Log(("You can post the standings again in %d seconds."):format(math.ceil(wait)))
+        return false
+    end
+    local parts = {}
+    for i, r in ipairs(self:Standings()) do
+        parts[#parts + 1] = ("%d. %s %s%d"):format(i, r.name, r.net >= 0 and "+" or "", r.net)
+    end
+    local chat = self.env.net.Chat
+    local lines, line = {}, "Hold'em standings after " .. (self.view.handNo or 0) .. " hands: "
+    for i, part in ipairs(parts) do
+        local add = part .. (i < #parts and ", " or "")
+        if #line + #add > 240 then lines[#lines + 1] = line line = "" end
+        line = line .. add
+    end
+    lines[#lines + 1] = line
+    for _, l in ipairs(lines) do
+        if not chat or not chat(l, self.scope) then
+            self:Log(self.scope == "guild" and "You're not in a guild to post to." or "You're not in a group to post to.")
+            return false
+        end
+    end
+    self.lastStandings = now
+    self:Log("Standings posted to " .. (self.scope == "guild" and "guild" or "group") .. " chat.")
+    return true
 end
 
 -- Rebuilds the deck from the revealed secret and checks what we were shown.

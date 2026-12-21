@@ -591,6 +591,80 @@ local function GoldBox(parent, w, h)
     return e
 end
 
+local PANEL = MEDIA .. "panel\\"
+
+-- A painted checkbox with a label to its right. onClick(self, wanted) gets
+-- the state the click asked for; the box has already switched to it.
+local function CheckBox(parent, size, text, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(size, size)
+    b.off = b:CreateTexture(nil, "ARTWORK")
+    b.off:SetAllPoints()
+    b.off:SetTexture(PANEL .. "checkbox.blp")
+    b.off:SetTexCoord(0, 0.5, 0, 1)
+    b.on = b:CreateTexture(nil, "ARTWORK", nil, 1)
+    b.on:SetAllPoints()
+    b.on:SetTexture(PANEL .. "checkbox.blp")
+    b.on:SetTexCoord(0.5, 1, 0, 1)
+    b.on:Hide()
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetTexture(PANEL .. "checkbox.blp")
+    hl:SetTexCoord(0, 0.5, 0, 1)
+    hl:SetBlendMode("ADD")
+    hl:SetAlpha(0.35)
+    b.label = Text(b, 12, "OUTLINE", 1, 0.93, 0.8)
+    b.label:SetPoint("LEFT", b, "RIGHT", 5, 0)
+    b.label:SetText(text or "")
+    local lw = (b.label.GetStringWidth and b.label:GetStringWidth()) or 0
+    if b.SetHitRectInsets then b:SetHitRectInsets(0, -(tonumber(lw) or 0) - 6, 0, 0) end
+    b.checked = false
+    function b:SetChecked(v)
+        self.checked = v and true or false
+        self.on:SetShown(self.checked)
+    end
+    function b:GetChecked() return self.checked end
+    b:SetScript("OnClick", function(self)
+        self:SetChecked(not self.checked)
+        if onClick then onClick(self, self.checked) end
+    end)
+    return b
+end
+
+-- A painted slider: gold track, ruby knob. onChange(value, byUser).
+local function ArtSlider(parent, w, onChange)
+    local s = CreateFrame("Slider", nil, parent)
+    s:SetSize(w, 24)
+    s:SetOrientation("HORIZONTAL")
+    local track = s:CreateTexture(nil, "BACKGROUND")
+    track:SetTexture(PANEL .. "slider_track.blp")
+    track:SetPoint("LEFT", -6, 0)
+    track:SetPoint("RIGHT", 6, 0)
+    track:SetHeight(16)
+    s:SetThumbTexture(PANEL .. "slider_knob.blp")
+    local thumb = s:GetThumbTexture()
+    if thumb and thumb.SetSize then thumb:SetSize(26, 26) end
+    s:SetMinMaxValues(0, 1)
+    s:SetValueStep(1)
+    s:SetScript("OnValueChanged", function(self, v)
+        if self.quiet then return end
+        onChange(v, true)
+    end)
+    -- Set without calling onChange (for following another control).
+    function s:Follow(v)
+        self.quiet = true
+        self:SetValue(v)
+        self.quiet = false
+    end
+    return s
+end
+
+local function SetEmote(tex, i)
+    local col, row = (i - 1) % 4, math.floor((i - 1) / 4)
+    tex:SetTexture(PANEL .. "emotes.blp")
+    tex:SetTexCoord(col * 0.25, (col + 1) * 0.25, row * 0.5, (row + 1) * 0.5)
+end
+
 local function Divider(parent, x1, x2, y)
     local t = parent:CreateTexture(nil, "ARTWORK")
     t:SetTexture(LOBBY .. "divider.blp")
@@ -681,6 +755,40 @@ function UI.CreateChrome(f)
     end)
     help:SetScript("OnLeave", function() GameTooltip:Hide() end)
     UI.helpBtn = help
+
+    -- Gear opens the settings.
+    local gear = CreateFrame("Button", nil, f)
+    gear:SetSize(30, 30)
+    gear:SetPoint("LEFT", help, "RIGHT", 8, 0)
+    local gring = gear:CreateTexture(nil, "BACKGROUND", nil, -1)
+    gring:SetTexture(MEDIA .. "circlemask.blp")
+    gring:SetPoint("TOPLEFT", -2, 2)
+    gring:SetPoint("BOTTOMRIGHT", 2, -2)
+    gring:SetVertexColor(0.85, 0.65, 0.25, 1)
+    local gbg = gear:CreateTexture(nil, "BACKGROUND")
+    gbg:SetTexture(MEDIA .. "circlemask.blp")
+    gbg:SetAllPoints()
+    gbg:SetVertexColor(0.12, 0.08, 0.05, 0.95)
+    local gi = gear:CreateTexture(nil, "ARTWORK")
+    gi:SetTexture("Interface\\Buttons\\UI-OptionsButton")
+    gi:SetSize(18, 18)
+    gi:SetPoint("CENTER")
+    gi:SetVertexColor(1, 0.86, 0.45)
+    local ghl = gear:CreateTexture(nil, "HIGHLIGHT")
+    ghl:SetTexture(MEDIA .. "circlemask.blp")
+    ghl:SetAllPoints()
+    ghl:SetBlendMode("ADD")
+    ghl:SetVertexColor(1, 0.85, 0.4, 0.25)
+    gear:SetScript("OnClick", function() UI.ToggleSettings() end)
+    gear:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+        GameTooltip:SetText("Settings")
+        GameTooltip:AddLine("Sound, window size, minimap button, shortcuts and more.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    gear:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    UI.gearBtn = gear
+    UI.CreateKeys(f)
 end
 
 -- Hand rankings, best first, each with an example.
@@ -707,7 +815,7 @@ function UI.ToggleCheatSheet(show)
         c:SetPoint("CENTER", f, "CENTER", 0, 30)
         c:SetFrameLevel(f:GetFrameLevel() + 120)
         c:EnableMouse(true)
-        SetBackdrop(c, { 0.04, 0.04, 0.07, 0.97 }, "Interface\\DialogFrame\\UI-DialogBox-Border", 16)
+        SetBackdrop(c, { 0.04, 0.04, 0.07, 0.97 }, "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", 16)
         local title = LobbyText(c, 19, 1, 0.82, 0.35, HEADING_FONT)
         title:SetPoint("TOP", 0, -14)
         title:SetText("Hand rankings")
@@ -749,6 +857,7 @@ function UI.ToggleCheatSheet(show)
     end
     if show == nil then show = not c:IsShown() end
     c:SetShown(show)
+    if show and UI.settings then UI.settings:Hide() end
 end
 
 function UI.SetSound(on)
@@ -805,7 +914,8 @@ end
 -- Hand history: a panel attached to the right of the window that slides
 -- out and back with the tab on its edge. One row per hand: the winner, the
 -- pot, and at a showdown the winning hand and the winner's two cards.
-local HIST_W, ROW_H, HIST_ROWS = 250, 66, 8
+local HIST_W, ROW_H, HIST_ROWS = 250, 66, 6
+local HIST_TABS_Y, HIST_TOP, STAND_H = 30, 112, 64
 function UI.CreateHistory(f)
     local holder = CreateFrame("Frame", nil, f)
     holder:SetPoint("TOPLEFT", f, "TOPRIGHT", -6, -24)
@@ -814,30 +924,45 @@ function UI.CreateHistory(f)
     if holder.SetClipsChildren then holder:SetClipsChildren(true) end
     UI.histHolder = holder
 
-    local p = CreateFrame("Frame", nil, holder, BACKDROP)
+    local p = CreateFrame("Frame", nil, holder)
     p:SetPoint("TOPRIGHT")
     p:SetPoint("BOTTOMRIGHT")
     p:SetWidth(HIST_W)
-    SetBackdrop(p, { 0.04, 0.04, 0.07, 0.96 }, "Interface\\DialogFrame\\UI-DialogBox-Border", 16)
+    local art = p:CreateTexture(nil, "BACKGROUND")
+    art:SetAllPoints()
+    art:SetTexture(PANEL .. "frame.blp")
+    p:EnableMouse(true)
     p:EnableMouseWheel(true)
     UI.histPanel = p
 
-    local title = LobbyText(p, 18, 1, 0.82, 0.35, HEADING_FONT)
-    title:SetPoint("TOP", 0, -14)
-    title:SetText("Hand history")
+    -- Two pages: the hands that were played, and the standings.
+    UI.histTabs = {}
+    for i, def in ipairs({ { "hands", "Hands" }, { "standings", "Standings" } }) do
+        local b = PlaqueButton(p, def[2], 78, 26, 11, nil, function(self) UI.SetHistoryPage(self.page) end)
+        b.page = def[1]
+        b:SetPoint("TOPLEFT", 16 + (i - 1) * 80, -HIST_TABS_Y)
+        UI.histTabs[i] = b
+    end
+    UI.histCaption = LobbyText(p, 11, 0.75, 0.72, 0.62)
+    UI.histCaption:SetPoint("TOPLEFT", 18, -(HIST_TABS_Y + 32))
+    UI.histCaption:SetWidth(150)
+    UI.histCaption:SetJustifyH("LEFT")
 
+    local handsPage = CreateFrame("Frame", nil, p)
+    handsPage:SetAllPoints()
+    UI.histHands = handsPage
     UI.histRows = {}
     for i = 1, HIST_ROWS do
-        local r = CreateFrame("Frame", nil, p)
-        r:SetSize(HIST_W - 28, ROW_H)
-        r:SetPoint("TOP", 0, -44 - (i - 1) * ROW_H)
+        local r = CreateFrame("Frame", nil, handsPage)
+        r:SetSize(HIST_W - 36, ROW_H)
+        r:SetPoint("TOP", 0, -HIST_TOP - (i - 1) * ROW_H)
         r.no = LobbyText(r, 11, 0.7, 0.68, 0.6)
         r.no:SetPoint("TOPLEFT", 2, -10)
         r.pot = LobbyText(r, 14, 1, 0.84, 0.3)
         r.pot:SetPoint("TOPRIGHT", -2, -9)
         r.name = LobbyText(r, 13, 1, 1, 1)
         r.name:SetPoint("TOPLEFT", 2, -25)
-        r.name:SetWidth(HIST_W - 100)
+        r.name:SetWidth(HIST_W - 108)
         r.name:SetJustifyH("LEFT")
         if r.name.SetWordWrap then r.name:SetWordWrap(false) end
         r.hand = LobbyText(r, 12, 1, 0.82, 0.45)
@@ -851,41 +976,123 @@ function UI.CreateHistory(f)
         end
         local d = r:CreateTexture(nil, "ARTWORK")
         d:SetTexture(LOBBY .. "divider.blp")
-        d:SetSize(HIST_W - 30, 12)
+        d:SetSize(HIST_W - 40, 12)
         d:SetPoint("CENTER", r, "BOTTOM", 0, 0)
         r:Hide()
         UI.histRows[i] = r
     end
-    UI.histEmpty = LobbyText(p, 13, 0.75, 0.72, 0.62)
-    UI.histEmpty:SetPoint("TOP", 0, -64)
-    UI.histEmpty:SetWidth(HIST_W - 40)
+    UI.histEmpty = LobbyText(handsPage, 13, 0.75, 0.72, 0.62)
+    UI.histEmpty:SetPoint("TOP", 0, -HIST_TOP - 20)
+    UI.histEmpty:SetWidth(HIST_W - 50)
     UI.histEmpty:SetText("No hands played yet.\nWinners show up here after each hand.")
     UI.histScroll = 0
     p:SetScript("OnMouseWheel", function(_, delta)
+        if UI.histPage ~= "hands" then return end
         local n = #(UI.session.history or {})
         UI.histScroll = math.max(0, math.min(math.max(0, n - HIST_ROWS), UI.histScroll - delta))
         UI.RefreshHistory()
     end)
 
+    -- Standings: one row per seated player, best first.
+    local sp = CreateFrame("Frame", nil, p)
+    sp:SetAllPoints()
+    UI.histStandings = sp
+    UI.standRows = {}
+    for i = 1, 6 do
+        local r = CreateFrame("Frame", nil, sp)
+        r:SetSize(HIST_W - 36, STAND_H)
+        r:SetPoint("TOP", 0, -HIST_TOP - (i - 1) * STAND_H)
+        r.rank = LobbyText(r, 15, 1, 0.82, 0.35, HEADING_FONT)
+        r.rank:SetPoint("TOPLEFT", 2, -9)
+        r.name = LobbyText(r, 13, 1, 1, 1)
+        r.name:SetPoint("TOPLEFT", 22, -10)
+        r.name:SetWidth(HIST_W - 128)
+        r.name:SetJustifyH("LEFT")
+        if r.name.SetWordWrap then r.name:SetWordWrap(false) end
+        r.net = LobbyText(r, 15, 1, 0.84, 0.3)
+        r.net:SetPoint("TOPRIGHT", -2, -9)
+        r.line = LobbyText(r, 11, 0.78, 0.76, 0.7)
+        r.line:SetPoint("TOPLEFT", 22, -28)
+        r.best = LobbyText(r, 11, 0.78, 0.76, 0.7)
+        r.best:SetPoint("TOPLEFT", 22, -42)
+        local d = r:CreateTexture(nil, "ARTWORK")
+        d:SetTexture(LOBBY .. "divider.blp")
+        d:SetSize(HIST_W - 40, 12)
+        d:SetPoint("CENTER", r, "BOTTOM", 0, 0)
+        r:Hide()
+        UI.standRows[i] = r
+    end
+    UI.standEmpty = LobbyText(sp, 13, 0.75, 0.72, 0.62)
+    UI.standEmpty:SetPoint("TOP", 0, -HIST_TOP - 20)
+    UI.standEmpty:SetWidth(HIST_W - 50)
+    UI.standEmpty:SetText("Sit at a table to see\nwho is up and who is down.")
+    UI.standPost = PlaqueButton(sp, "Post to chat", 128, 26, 12, nil, function()
+        UI.session:PostStandings()
+        UI.Refresh()
+    end)
+    UI.standPost:SetPoint("BOTTOMLEFT", 16, 20)
+
     -- The tab that opens and closes it, riding on the panel's outer edge.
-    local tab = CreateFrame("Button", nil, f, BACKDROP)
-    tab:SetSize(26, 92)
+    local tab = CreateFrame("Button", nil, f)
+    tab:SetSize(27, 104)
     tab:SetPoint("LEFT", holder, "RIGHT", -3, 0)
     tab:SetFrameLevel(f:GetFrameLevel() + 80)
-    SetBackdrop(tab, { 0.1, 0.06, 0.04, 0.95 }, "Interface\\DialogFrame\\UI-DialogBox-Border", 12)
+    local tabArt = tab:CreateTexture(nil, "BACKGROUND")
+    tabArt:SetAllPoints()
+    tabArt:SetTexture(PANEL .. "tab.blp")
     tab.arrow = tab:CreateTexture(nil, "ARTWORK")
-    tab.arrow:SetSize(24, 24)
-    tab.arrow:SetPoint("CENTER")
-    tab:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    tab.arrow:SetSize(22, 22)
+    tab.arrow:SetPoint("CENTER", -1, 0)
+    local thl = tab:CreateTexture(nil, "HIGHLIGHT")
+    thl:SetAllPoints()
+    thl:SetTexture(PANEL .. "tab.blp")
+    thl:SetBlendMode("ADD")
+    thl:SetAlpha(0.3)
     tab:SetScript("OnClick", function() UI.SetHistoryOpen(not UI.db.historyOpen) end)
     tab:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:AddLine(UI.db.historyOpen and "Hide hand history" or "Show hand history")
+        GameTooltip:AddLine(UI.db.historyOpen and "Hide hand history and standings" or "Show hand history and standings")
         GameTooltip:Show()
     end)
     tab:SetScript("OnLeave", function() GameTooltip:Hide() end)
     UI.histTab = tab
+    UI.SetHistoryPage(UI.db.historyPage == "standings" and "standings" or "hands")
     UI.SetHistoryOpen(UI.db.historyOpen, true)
+end
+
+function UI.SetHistoryPage(page)
+    UI.histPage = page
+    UI.db.historyPage = page
+    for _, b in ipairs(UI.histTabs) do b:SetSelected(b.page == page) end
+    UI.histHands:SetShown(page == "hands")
+    UI.histStandings:SetShown(page == "standings")
+    UI.histCaption:SetText(page == "hands" and "Newest first. Scroll for older hands."
+        or "Chips won or lost against what each player bought in for.")
+    UI.RefreshHistory()
+end
+
+function UI.RefreshStandings()
+    if not UI.standRows then return end
+    local sess = UI.session
+    local list = sess and sess:Standings() or {}
+    UI.standEmpty:SetShown(#list == 0)
+    UI.standPost:SetShown(#list > 0 and sess.isHost or false)
+    for i, r in ipairs(UI.standRows) do
+        local e = list[i]
+        if e then
+            r.rank:SetText(i)
+            r.name:SetText(e.name)
+            r.net:SetText((e.net > 0 and "+" or (e.net < 0 and "-" or "")) .. Comma(math.abs(e.net)))
+            if e.net > 0 then r.net:SetTextColor(0.45, 0.95, 0.45)
+            elseif e.net < 0 then r.net:SetTextColor(1, 0.42, 0.38)
+            else r.net:SetTextColor(0.85, 0.85, 0.85) end
+            r.line:SetText(("Won %d of %d hands"):format(e.won, e.hands))
+            r.best:SetText(e.biggest > 0 and ("Biggest pot " .. Comma(e.biggest)) or ("Stack " .. Comma(e.chips)))
+            r:Show()
+        else
+            r:Hide()
+        end
+    end
 end
 
 function UI.SetHistoryOpen(open, instant)
@@ -921,6 +1128,7 @@ end
 
 function UI.RefreshHistory()
     if not UI.histRows then return end
+    UI.RefreshStandings()
     local hist = (UI.session and UI.session.history) or {}
     -- hold back the newest hand until its chips have reached the winner
     local first = 1
@@ -1091,6 +1299,270 @@ function UI.HideShowcase()
 end
 
 -- Minimap button: click to open, drag to move around the minimap.
+---------------------------------------------------------------------------
+-- Settings
+---------------------------------------------------------------------------
+
+local PACE_LABEL = { fast = "Fast", normal = "Normal", slow = "Slow" }
+
+function UI.RefreshSettings()
+    local c = UI.settings
+    if not c or not c:IsShown() then return end
+    local db, sess = UI.db, UI.session
+    c.sound:SetChecked(db.sound)
+    c.minimap:SetChecked(not db.minimapHidden)
+    c.notify:SetChecked(db.notify)
+    c.keys:SetChecked(db.keys)
+    c.scale:Follow(math.floor((db.scale or 1) * 100 + 0.5))
+    c.scaleValue:SetText(math.floor((db.scale or 1) * 100 + 0.5) .. "%")
+    local pace = (sess.isHost and sess.pace) or db.pace or "normal"
+    c.pace:SetText(PACE_LABEL[pace] or "Normal")
+    c.pace:SetActive(sess.isHost or not sess.host)
+    c.paceNote:SetText(sess.isHost and "Changes your table now."
+        or (sess.host and "Set by the host of this table." or "Used when you host a table."))
+end
+
+function UI.ToggleSettings(show)
+    local c = UI.settings
+    if not c then
+        local f, db = UI.frame, UI.db
+        c = CreateFrame("Frame", nil, f, BACKDROP)
+        c:SetSize(360, 372)
+        c:SetPoint("CENTER", f, "CENTER", 0, 30)
+        c:SetFrameLevel(f:GetFrameLevel() + 120)
+        c:EnableMouse(true)
+        SetBackdrop(c, { 0.04, 0.04, 0.07, 0.97 }, "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", 16)
+        local title = LobbyText(c, 19, 1, 0.82, 0.35, HEADING_FONT)
+        title:SetPoint("TOP", 0, -14)
+        title:SetText("Settings")
+        local close = CreateFrame("Button", nil, c, "UIPanelCloseButton")
+        close:SetPoint("TOPRIGHT", 0, 0)
+
+        local y = -50
+        local function box(text, note, onClick)
+            local b = CheckBox(c, 26, text, onClick)
+            b.label:SetFont(FONT, 13, "")
+            b:SetPoint("TOPLEFT", 26, y)
+            if note then
+                local n = LobbyText(c, 11, 0.75, 0.72, 0.62)
+                n:SetPoint("TOPLEFT", 58, y - 26)
+                n:SetWidth(280)
+                n:SetJustifyH("LEFT")
+                n:SetText(note)
+                y = y - 30
+            end
+            y = y - 36
+            return b
+        end
+        c.sound = box("Sound effects", nil, function(_, on) UI.SetSound(on) end)
+        c.minimap = box("Minimap button", nil, function(_, on)
+            db.minimapHidden = not on
+            UI.UpdateMinimapButton()
+        end)
+        c.notify = box("Tell me in chat when a table opens", nil, function(_, on) db.notify = on end)
+        c.keys = box("Keyboard shortcuts on my turn", "F folds, C checks or calls, R raises the amount shown. Only while this window is open and it is your turn.",
+            function(_, on)
+                db.keys = on
+                UI.Refresh()
+            end)
+
+        y = y - 12
+        local sl = LobbyText(c, 13, 1, 0.93, 0.8)
+        sl:SetPoint("TOPLEFT", 28, y)
+        sl:SetText("Window size")
+        c.scaleValue = LobbyText(c, 13, 1, 0.84, 0.3)
+        c.scaleValue:SetPoint("TOPRIGHT", -30, y)
+        c.scale = ArtSlider(c, 290, function(v)
+            c.scaleValue:SetText(math.floor(v + 0.5) .. "%")
+        end)
+        c.scale:SetMinMaxValues(50, 160)
+        c.scale:SetValueStep(5)
+        if c.scale.SetObeyStepOnDrag then c.scale:SetObeyStepOnDrag(true) end
+        c.scale:SetPoint("TOPLEFT", 34, y - 20)
+        -- Resizing while dragging would move the slider under the mouse,
+        -- so the new size is applied when the knob is let go.
+        c.scale:SetScript("OnMouseUp", function(self)
+            local v = tonumber(self:GetValue())
+            if v then UI.SetScale(v / 100) end
+            UI.RefreshSettings()
+        end)
+
+        y = y - 66
+        local pl = LobbyText(c, 13, 1, 0.93, 0.8)
+        pl:SetPoint("TOPLEFT", 28, y - 6)
+        pl:SetText("Pause between hands")
+        c.pace = PlaqueButton(c, "Normal", 110, 28, 13, nil, function()
+            local sess = UI.session
+            local order = ns.Session.PACE_ORDER
+            local cur = (sess.isHost and sess.pace) or db.pace or "normal"
+            local idx = 1
+            for i, id in ipairs(order) do if id == cur then idx = i end end
+            local nxt = order[(idx % #order) + 1]
+            db.pace = nxt
+            if sess.isHost then sess:SetPace(nxt) end
+            UI.RefreshSettings()
+        end)
+        c.pace:SetPoint("TOPRIGHT", -26, y)
+        c.paceNote = LobbyText(c, 11, 0.75, 0.72, 0.62)
+        c.paceNote:SetPoint("TOPLEFT", 28, y - 26)
+        c:Hide()
+        UI.settings = c
+    end
+    if show == nil then show = not c:IsShown() end
+    c:SetShown(show)
+    if show and UI.cheat then UI.cheat:Hide() end
+    UI.RefreshSettings()
+end
+
+---------------------------------------------------------------------------
+-- Keyboard shortcuts (off unless turned on in Settings): F fold, C check
+-- or call, R raise. Keys are only taken while it is your turn, and never
+-- in combat.
+---------------------------------------------------------------------------
+
+UI.KEYS = { F = "foldBtn", C = "callBtn", R = "raiseBtn" }
+
+function UI.CreateKeys(f)
+    local k = CreateFrame("Frame", nil, f)
+    UI.keyFrame = k
+    k.safe = pcall(function()
+        k:EnableKeyboard(false)
+        k:SetPropagateKeyboardInput(true)
+    end)
+    local function inCombat() return InCombatLockdown and InCombatLockdown() end
+    k:SetScript("OnKeyDown", function(self, key)
+        if inCombat() then return end
+        local name = UI.db.keys and UI.KEYS[key]
+        local btn = name and UI[name]
+        local take = btn and btn:IsShown() and UI.session:MyOptions() ~= nil
+        self:SetPropagateKeyboardInput(not take)
+        if take then
+            btn:Click()
+            -- hand the keyboard straight back
+            C_Timer.After(0, function()
+                if not inCombat() then pcall(self.SetPropagateKeyboardInput, self, true) end
+            end)
+        end
+    end)
+    -- Entering combat: let go of the keyboard while that is still allowed.
+    k:RegisterEvent("PLAYER_REGEN_DISABLED")
+    k:SetScript("OnEvent", function(self)
+        pcall(self.SetPropagateKeyboardInput, self, true)
+        pcall(self.EnableKeyboard, self, false)
+        self.on = false
+    end)
+end
+
+-- Called on every refresh: listen for keys only while they could do something.
+function UI.UpdateKeys(myTurn)
+    local k = UI.keyFrame
+    if not k or not k.safe then return end
+    local want = (UI.db.keys and myTurn and UI.frame:IsShown()) and true or false
+    for key, name in pairs(UI.KEYS) do
+        local b = UI[name]
+        if b and b.keyHint then b.keyHint:SetShown(UI.db.keys and true or false) end
+    end
+    if want == (k.on or false) then return end
+    if InCombatLockdown and InCombatLockdown() then return end
+    k.on = want
+    pcall(k.EnableKeyboard, k, want)
+    if not want then pcall(k.SetPropagateKeyboardInput, k, true) end
+end
+
+---------------------------------------------------------------------------
+-- Emotes: a small picture that pops up over your seat for everyone.
+---------------------------------------------------------------------------
+
+UI.EMOTES = { "Thumbs up", "Laughing", "Shocked", "Crying", "Angry", "Clapping", "Heart", "Skull" }
+
+function UI.CreateEmotes(t)
+    local btn = CreateFrame("Button", nil, t)
+    btn:SetSize(30, 30)
+    btn:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", -138, 136)
+    btn.icon = btn:CreateTexture(nil, "ARTWORK")
+    btn.icon:SetAllPoints()
+    SetEmote(btn.icon, 2)
+    local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    SetEmote(hl, 2)
+    hl:SetBlendMode("ADD")
+    hl:SetAlpha(0.35)
+    UI.emoteBtn = btn
+
+    local pop = CreateFrame("Frame", nil, t, BACKDROP)
+    pop:SetSize(4 * 44 + 16, 2 * 44 + 16)
+    pop:SetPoint("BOTTOMRIGHT", btn, "TOPRIGHT", 60, 6)
+    pop:SetFrameLevel(t:GetFrameLevel() + 60)
+    pop:EnableMouse(true)
+    SetBackdrop(pop, { 0.04, 0.04, 0.07, 0.96 }, "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", 12)
+    for i, label in ipairs(UI.EMOTES) do
+        local e = CreateFrame("Button", nil, pop)
+        e:SetSize(40, 40)
+        e:SetPoint("TOPLEFT", 10 + ((i - 1) % 4) * 44, -10 - math.floor((i - 1) / 4) * 44)
+        local tex = e:CreateTexture(nil, "ARTWORK")
+        tex:SetAllPoints()
+        SetEmote(tex, i)
+        local ehl = e:CreateTexture(nil, "HIGHLIGHT")
+        ehl:SetAllPoints()
+        SetEmote(ehl, i)
+        ehl:SetBlendMode("ADD")
+        ehl:SetAlpha(0.4)
+        e:SetScript("OnClick", function()
+            UI.session:Emote(i)
+            pop:Hide()
+        end)
+        e:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(label)
+            GameTooltip:Show()
+        end)
+        e:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    pop:Hide()
+    UI.emotePop = pop
+    btn:SetScript("OnClick", function() pop:SetShown(not pop:IsShown()) end)
+    btn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Emotes")
+        GameTooltip:AddLine("Pops up over your seat for everyone at the table.", 0.8, 0.8, 0.8, true)
+        GameTooltip:Show()
+    end)
+    btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    UI.emoteSprites = {}
+end
+
+function UI.ShowEmote(name, id)
+    if not UI.felt or not UI.slotOf or not UI.frame:IsShown() then return end
+    local slot = UI.slotOf[name]
+    if not slot or not UI.EMOTES[id] then return end
+    local sp = UI.emoteSprites[slot]
+    if not sp then
+        sp = CreateFrame("Frame", nil, UI.felt)
+        sp:SetFrameLevel(UI.felt:GetFrameLevel() + 40)
+        sp.tex = sp:CreateTexture(nil, "OVERLAY")
+        sp.tex:SetAllPoints()
+        UI.emoteSprites[slot] = sp
+    end
+    local x, y = UI.SeatXY(slot)
+    sp:ClearAllPoints()
+    sp:SetPoint("CENTER", UI.felt, "CENTER", x, y + 42)
+    SetEmote(sp.tex, id)
+    sp.gen = (sp.gen or 0) + 1
+    local gen = sp.gen
+    sp:SetAlpha(1)
+    sp:SetSize(24, 24)
+    sp:Show()
+    Sound("emote")
+    -- pop in a little past full size, settle, hold, then fade
+    Tween(0.22, function(p) if sp.gen == gen then local s = 24 + 44 * p sp:SetSize(s, s) end end, function()
+        Tween(0.12, function(p) if sp.gen == gen then local s = 68 - 8 * p sp:SetSize(s, s) end end, function()
+            Tween(0.5, function(p) if sp.gen == gen then sp:SetAlpha(1 - p) end end, function()
+                if sp.gen == gen then sp:Hide() end
+            end, 2.4)
+        end)
+    end, 0, nil, "out")
+end
+
 function UI.CreateMinimapButton()
     if not Minimap or UI.minimapBtn then return end
     local b = CreateFrame("Button", "HoldemMinimapButton", Minimap)
@@ -1598,7 +2070,7 @@ function UI.CreateTable(f)
     local function clampRaise(o, v)
         return math.max(o.minTo, math.min(o.maxTo, math.floor(v)))
     end
-    UI.raiseBox = GoldBox(bar, 100, 30)
+    UI.raiseBox = GoldBox(bar, 76, 30)
     UI.raiseBox:SetPoint("TOPRIGHT", -46, -24)
     UI.raiseBox:SetScript("OnTextChanged", function() UI.UpdateRaiseLabel() end)
     local function preset(label, w, fn)
@@ -1611,14 +2083,32 @@ function UI.CreateTable(f)
         local toCall = o.currentBet - o.myBet
         return o.currentBet + (o.pot + toCall) * frac
     end
-    UI.minBtn = preset("Min", 52, function(o) return o.minTo end)
-    UI.halfBtn = preset("1/2 Pot", 70, function(o) return potTo(o, 0.5) end)
-    UI.potBtn = preset("Pot", 52, function(o) return potTo(o, 1) end)
-    UI.allinBtn = preset("All-in", 62, function(o) return o.maxTo end)
-    UI.allinBtn:SetPoint("RIGHT", UI.raiseBox, "LEFT", -14, 0)
-    UI.potBtn:SetPoint("RIGHT", UI.allinBtn, "LEFT", -6, 0)
-    UI.halfBtn:SetPoint("RIGHT", UI.potBtn, "LEFT", -6, 0)
-    UI.minBtn:SetPoint("RIGHT", UI.halfBtn, "LEFT", -6, 0)
+    UI.minBtn = preset("Min", 38, function(o) return o.minTo end)
+    UI.halfBtn = preset("1/2", 38, function(o) return potTo(o, 0.5) end)
+    UI.potBtn = preset("Pot", 38, function(o) return potTo(o, 1) end)
+    UI.allinBtn = preset("All-in", 50, function(o) return o.maxTo end)
+    UI.allinBtn:SetPoint("RIGHT", UI.raiseBox, "LEFT", -8, 0)
+    UI.potBtn:SetPoint("RIGHT", UI.allinBtn, "LEFT", -4, 0)
+    UI.halfBtn:SetPoint("RIGHT", UI.potBtn, "LEFT", -4, 0)
+    UI.minBtn:SetPoint("RIGHT", UI.halfBtn, "LEFT", -4, 0)
+    -- Bet slider: drag between the smallest raise and all-in. It snaps to
+    -- whole small blinds, and to all-in at the far end.
+    UI.betSlider = ArtSlider(bar, 178, function(v)
+        local o = s():MyOptions()
+        if not o then return end
+        local step = math.max(1, (s().view and s().view.sb) or 1)
+        local amt = math.floor(v / step + 0.5) * step
+        if v >= o.maxTo - (o.maxTo - o.minTo) * 0.015 then amt = o.maxTo end
+        UI.raiseBox:SetText(tostring(clampRaise(o, amt)))
+    end)
+    UI.betSlider:SetPoint("RIGHT", UI.minBtn, "LEFT", -16, 0)
+    UI.betSlider:EnableMouseWheel(true)
+    UI.betSlider:SetScript("OnMouseWheel", function(_, d)
+        local o = s():MyOptions()
+        if not o then return end
+        local cur = tonumber(UI.raiseBox:GetText()) or o.minTo
+        UI.raiseBox:SetText(tostring(clampRaise(o, cur + d * ((s().view and s().view.bb) or 1))))
+    end)
 
     UI.foldBtn = ActionButton(bar, "FOLD", 120, 46, 0.78, 0.2, 0.2, function() s():Act("fold") end, "red")
     UI.foldBtn:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 352, 20)
@@ -1633,8 +2123,17 @@ function UI.CreateTable(f)
         s():Act("raise", clampRaise(o, tonumber(UI.raiseBox:GetText()) or o.minTo))
     end, "orange")
     UI.raiseBtn:SetPoint("LEFT", UI.callBtn, "RIGHT", 10, 0)
-    UI.actionWidgets = { UI.foldBtn, UI.callBtn, UI.raiseBtn, UI.raiseBox, UI.minBtn, UI.halfBtn, UI.potBtn, UI.allinBtn }
-    UI.raiseWidgets = { UI.raiseBtn, UI.raiseBox, UI.minBtn, UI.halfBtn, UI.potBtn, UI.allinBtn }
+    UI.actionWidgets = { UI.foldBtn, UI.callBtn, UI.raiseBtn, UI.raiseBox, UI.minBtn, UI.halfBtn, UI.potBtn, UI.allinBtn, UI.betSlider }
+    UI.raiseWidgets = { UI.raiseBtn, UI.raiseBox, UI.minBtn, UI.halfBtn, UI.potBtn, UI.allinBtn, UI.betSlider }
+    for key, name in pairs(UI.KEYS) do
+        local b = UI[name]
+        b.keyHint = Text(b, 10, "OUTLINE", 1, 1, 1)
+        b.keyHint:SetPoint("TOPRIGHT", -7, -5)
+        b.keyHint:SetText(key)
+        b.keyHint:SetAlpha(0.75)
+        b.keyHint:Hide()
+    end
+    UI.CreateEmotes(t)
 
     -- Table controls live in the top-right corner, away from the action
     -- buttons, so a mis-click can't fold or leave by accident.
@@ -1681,18 +2180,12 @@ function UI.CreateTable(f)
 
     -- Sit out: stays on until unticked. The box shows what the host has
     -- recorded, so it is only ticked once the host has taken it.
-    local sit = CreateFrame("CheckButton", nil, UI.tablePanel, "UICheckButtonTemplate")
-    sit:SetSize(26, 26)
-    sit:SetPoint("BOTTOMLEFT", UI.tablePanel, "BOTTOMLEFT", 16, 138)
-    sit:SetFrameLevel(bar:GetFrameLevel() + 5)
-    sit.label = Text(sit, 12, "OUTLINE", 1, 0.93, 0.8)
-    sit.label:SetPoint("LEFT", sit, "RIGHT", 2, 1)
-    sit.label:SetText("Sit out next hand")
-    sit:SetScript("OnClick", function(self)
-        local want = self:GetChecked() and true or false
+    local sit = CheckBox(UI.tablePanel, 26, "Sit out next hand", function(self, want)
         self:SetChecked(not want)            -- wait for the host to confirm
         UI.session:SetAway(want)
     end)
+    sit:SetPoint("BOTTOMLEFT", UI.tablePanel, "BOTTOMLEFT", 16, 138)
+    sit:SetFrameLevel(bar:GetFrameLevel() + 5)
     sit:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Sit out")
@@ -1763,6 +2256,7 @@ function UI.UpdateRaiseLabel()
     if not o then return end
     local amt = tonumber(UI.raiseBox:GetText()) or o.minTo
     amt = math.max(o.minTo, math.min(o.maxTo, amt))
+    if UI.betSlider then UI.betSlider:Follow(amt) end
     if amt >= o.maxTo then
         UI.raiseBtn:SetLabel("ALL-IN " .. Comma(amt))
     else
@@ -1800,6 +2294,7 @@ UI.T = T
 local function SeatXY(slot, dx, dy)
     return SLOTS[slot][1] + (dx or 0), SLOTS[slot][2] + (dy or 0)
 end
+UI.SeatXY = SeatXY
 
 -- Holds a bet label until the thrown chips land on it.
 UI.betHold = {}
@@ -1980,6 +2475,11 @@ local function PayWinners(v, handInfo, slotOf)
         end
         UI.ShowBanner(title, sub, wait)
     end
+end
+
+local function mySeatNow(sess, v)
+    for _, seat in ipairs(v.seats) do if seat.name == sess.me then return true end end
+    return false
 end
 
 function UI.RefreshTable()
@@ -2168,9 +2668,11 @@ function UI.RefreshTable()
     if o then
         UI.callBtn:SetLabel(o.check and "CHECK" or ("CALL " .. Comma(o.call)))
         for _, w in ipairs(UI.raiseWidgets) do w:SetShown(o.canRaise) end
+        if o.maxTo <= o.minTo then UI.betSlider:Hide() end
         local key = v.handNo .. ":" .. v.street .. ":" .. v.currentBet
         if UI.lastPrompt ~= key then
             UI.lastPrompt = key
+            UI.betSlider:SetMinMaxValues(o.minTo, math.max(o.minTo, o.maxTo))
             UI.raiseBox:SetText(tostring(o.minTo))
             if not UI.RunAutoAction(o, v) then Sound("your_turn") end
         end
@@ -2179,6 +2681,9 @@ function UI.RefreshTable()
     else
         UI.waitText:SetText(v.toAct and not done and (v.toAct .. " is thinking...") or "")
     end
+    UI.UpdateKeys(o ~= nil)
+    UI.emoteBtn:SetShown(mySeatNow(sess, v))
+    if not UI.emoteBtn:IsShown() then UI.emotePop:Hide() end
     -- Auto action boxes: only while you're still in a running hand and
     -- it isn't your turn.
     local meP
@@ -2283,6 +2788,9 @@ function UI.Refresh()
     local atTable = sess.host ~= nil
     UI.lobby:SetShown(not atTable)
     UI.tablePanel:SetShown(atTable)
+    if not atTable then UI.UpdateKeys(false) end
+    UI.RefreshStandings()
+    UI.RefreshSettings()
     if atTable then UI.RefreshTable() else
         UI.frame.title:SetText("Hold'em")
         UI.RefreshLobby()

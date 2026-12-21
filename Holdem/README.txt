@@ -1,4 +1,4 @@
-Hold'em 1.6.7-dev2 for World of Warcraft: Forever
+Hold'em 1.6.7-dev3 for World of Warcraft: Forever
 ============================================
 
 No-Limit Texas Hold'em with friends in your party, raid or guild.
@@ -29,6 +29,8 @@ Play
    you can, otherwise you fold.
 6. Out of chips? Click Rebuy between hands for a fresh stack (if the host allows rebuys).
    Short on chips? Top up brings you back to the starting amount for one rebuy.
+   You can also drag the bet slider. Keyboard shortcuts (F fold, C check or
+   call, R raise) can be turned on in Settings, the gear button at the top left.
 7. The "?" button at the top left shows which hand beats which. The host's
    Invite button tells your group or guild in chat that the table is open.
 

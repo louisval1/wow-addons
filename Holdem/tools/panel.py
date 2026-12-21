@@ -1,0 +1,88 @@
+"""Builds the side panel, pull-tab, checkbox, slider and emote textures from
+the Codex art in ART_SRC (default art-source). The art is painted on black
+with near-black navy insides, so the background is cut by flood-filling
+from the image edge instead of by a brightness threshold.
+
+    python3 tools/panel.py && python3 tools/blp.py Media/panel
+"""
+import os
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+SRC = os.environ.get("ART_SRC", os.path.join(os.path.dirname(__file__), "..", "art-source"))
+OUT = os.path.join(os.path.dirname(__file__), "..", "Media", "panel")
+os.makedirs(OUT, exist_ok=True)
+
+
+def cut(im, thresh=30):
+    """RGBA copy of im with the black connected to the border made clear."""
+    rgb = np.array(im.convert("RGB")).astype(np.int16)
+    dark = rgb.max(axis=2) < thresh
+    # a dark one-pixel border joins every outside region, then one fill
+    mask = Image.fromarray(np.pad(np.where(dark, 0, 255).astype(np.uint8), 1)).copy()
+    ImageDraw.floodfill(mask, (0, 0), 128)
+    outside = np.array(mask)[1:-1, 1:-1] == 128
+    alpha = Image.fromarray(np.where(outside, 0, 255).astype(np.uint8))
+    alpha = alpha.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.GaussianBlur(0.8))
+    out = im.convert("RGBA")
+    out.putalpha(alpha)
+    return out
+
+
+def save(im, name, size):
+    im = im.crop(im.getbbox()).resize(size, Image.LANCZOS)
+    im.save(os.path.join(OUT, name + ".tga"))
+    print("wrote", name, size)
+
+
+def load(name):
+    return Image.open(os.path.join(SRC, name + ".png"))
+
+
+save(cut(load("panel_frame")), "frame", (512, 1024))
+save(cut(load("panel_tab")), "tab", (128, 512))
+
+def bolder(im, grow=11):
+    """Thickens the gold line work so it still reads at 26 px on screen."""
+    a = np.array(im).astype(np.int16)
+    r, g, bl = a[..., 0], a[..., 1], a[..., 2]
+    gold = (r > 120) & (g > 70) & (r - bl > 60) & (a[..., 3] > 200)
+    mask = Image.fromarray((gold * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(grow))
+    mask = mask.filter(ImageFilter.GaussianBlur(1.2))
+    under = Image.new("RGBA", im.size, (214, 160, 52, 255))
+    shade = Image.new("RGBA", im.size, (120, 78, 20, 255))
+    under = Image.composite(under, shade, mask.filter(ImageFilter.MinFilter(5)))
+    under.putalpha(mask)
+    out = im.copy()
+    out.alpha_composite(under)
+    out.alpha_composite(im.copy().filter(ImageFilter.MaxFilter(3)) if False else Image.composite(im, Image.new("RGBA", im.size, (0, 0, 0, 0)), Image.fromarray((gold * 255).astype(np.uint8))))
+    return out
+
+
+box = load("checkbox")
+atlas = Image.new("RGBA", (256, 128), (0, 0, 0, 0))
+for i in range(2):
+    half = cut(box.crop((i * box.width // 2, 0, (i + 1) * box.width // 2, box.height)))
+    half = bolder(half.crop(half.getbbox()))
+    atlas.paste(half.resize((128, 128), Image.LANCZOS), (i * 128, 0))
+atlas.save(os.path.join(OUT, "checkbox.tga"))
+print("wrote checkbox", atlas.size)
+
+sl = load("slider")
+save(cut(sl.crop((0, 0, sl.width // 2, sl.height))), "slider_track", (256, 32))
+save(cut(sl.crop((sl.width // 2, 0, sl.width, sl.height))), "slider_knob", (64, 64))
+
+em = load("emotes")
+cell = 128
+atlas = Image.new("RGBA", (4 * cell, 2 * cell), (0, 0, 0, 0))
+for r in range(2):
+    for c in range(4):
+        piece = cut(em.crop((c * em.width // 4, r * em.height // 2, (c + 1) * em.width // 4, (r + 1) * em.height // 2)))
+        piece = piece.crop(piece.getbbox())
+        side = max(piece.size)
+        sq = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+        sq.paste(piece, ((side - piece.width) // 2, (side - piece.height) // 2))
+        atlas.paste(sq.resize((cell - 4, cell - 4), Image.LANCZOS), (c * cell + 2, r * cell + 2))
+atlas.save(os.path.join(OUT, "emotes.tga"))
+print("wrote emotes", atlas.size)

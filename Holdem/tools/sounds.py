@@ -241,6 +241,17 @@ def tick():
     return m.buf
 
 
+def emote():
+    """A soft pop: a quick upward blip with a breath of air."""
+    m = Mix(0.3)
+    t = secs(0.09)
+    freq = 520 + 520 * (t / t[-1]) ** 0.6
+    blip = np.sin(2 * np.pi * np.cumsum(freq) / SR) * np.exp(-t / 0.03) * np.minimum(1, t / 0.004)
+    air = norm(band(rng.standard_normal(len(t)), 1500, 6000)) * np.exp(-t / 0.012) * 0.25
+    m.put(norm(blip + air), 0.0, 0.7)
+    return m.buf
+
+
 # ---------------------------------------------------------------- output
 
 def write(name, stereo, peak_db=-3.0, wet=0.14):
@@ -278,3 +289,4 @@ if __name__ == "__main__":
     write("your_turn", your_turn(), -11, wet=0.2)
     write("notify", notify(), -12, wet=0.2)
     write("tick", tick(), -14, wet=0.05)
+    write("emote", emote(), -13, wet=0.1)
