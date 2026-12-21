@@ -1,0 +1,1301 @@
+-- TamaWOW: what happens on the screen: the pet's little world, the menus
+-- (overlay) and every care action with its animation.
+local ADDON, ns = ...
+local Screens = {}
+ns.Screens = Screens
+local Sim, Art, Anim, Device = ns.Sim, ns.Art, ns.Anim, ns.Device
+local Fire = ns.Fire
+local rand = math.random
+
+local S = {}          -- widgets
+Screens.S = S
+local W, H           -- screen size
+local GROUND = 18    -- pet feet above the screen bottom
+local PET_SIZE = 132
+
+local function pet() return ns.db.pet end
+local function sound(n) ns.Sound(n) end
+
+local function text(parent, size, layer, r, g, b)
+    local fs = parent:CreateFontString(nil, layer or "OVERLAY")
+    fs:SetFont(STANDARD_TEXT_FONT, size, "OUTLINE")
+    fs:SetTextColor(r or 1, g or 1, b or 1, 1)
+    fs:SetShadowOffset(1, -1)
+    fs:SetShadowColor(0, 0, 0, 0.8)
+    return fs
+end
+Screens.Text = text
+
+local function nameOf(p) return p.name or "Your murloc" end
+
+---------------------------------------------------------------- toast
+local function toast(msg, secs)
+    local t = S.toast
+    t.text:SetText(msg)
+    local w = math.min(W - 16, t.text:GetStringWidth() + 26)
+    t:SetWidth(w)
+    t.left = secs or 2.6
+    t.a = t.a or 0
+end
+Screens.Toast = toast
+
+local function updateToast(dt)
+    local t = S.toast
+    local target = (t.left or 0) > 0 and 1 or 0
+    if t.left then t.left = t.left - dt end
+    t.a = ns.Approach(t.a or 0, target, 10, dt)
+    t:SetAlpha(t.a)
+    t:SetShown(t.a > 0.02)
+end
+
+---------------------------------------------------------------- overlay
+-- One panel over the screen for menus, cards, status pages and naming.
+local ROWS, ROW_H = 5, 36
+
+local function pill(parent, w)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(w or 100, 26)
+    b.bg = b:CreateTexture(nil, "BACKGROUND")
+    b.bg:SetTexture(ns.MEDIA .. "pill")
+    b.bg:SetAllPoints(b)
+    b.label = text(b, 12, "OVERLAY", 1, 0.92, 0.7)
+    b.label:SetPoint("CENTER", 0, 1)
+    b:SetScript("OnEnter", function(self) self.bg:SetVertexColor(1.25, 1.2, 1) end)
+    b:SetScript("OnLeave", function(self) self.bg:SetVertexColor(1, 1, 1) end)
+    b:SetScript("OnMouseDown", function(self) self.label:SetPoint("CENTER", 1, 0) end)
+    b:SetScript("OnMouseUp", function(self) self.label:SetPoint("CENTER", 0, 1) end)
+    return b
+end
+Screens.Pill = pill
+
+local function buildOverlay(screen)
+    local ov = CreateFrame("Frame", nil, screen)
+    ov:SetAllPoints(screen)
+    ov:SetFrameLevel(screen:GetFrameLevel() + 20)
+    ov:EnableMouse(true)
+    ov:EnableMouseWheel(true)
+    local dim = ov:CreateTexture(nil, "BACKGROUND")
+    dim:SetColorTexture(0.02, 0.04, 0.08, 0.55)
+    dim:SetAllPoints(ov)
+    local panel = ov:CreateTexture(nil, "BORDER")
+    panel:SetTexture(ns.MEDIA .. "panel")
+    panel:SetPoint("TOPLEFT", 5, -5)
+    panel:SetPoint("BOTTOMRIGHT", -5, 5)
+    ov.title = text(ov, 14, "OVERLAY", 1, 0.84, 0.35)
+    ov.title:SetPoint("TOP", ov, "TOP", 0, -13)
+
+    ov.rows = {}
+    for i = 1, ROWS do
+        local r = CreateFrame("Button", nil, ov)
+        r:SetSize(W - 28, ROW_H - 2)
+        r:SetPoint("TOP", ov, "TOP", 0, -34 - (i - 1) * ROW_H)
+        r.hl = r:CreateTexture(nil, "BACKGROUND")
+        r.hl:SetColorTexture(1, 0.8, 0.3, 0.16)
+        r.hl:SetAllPoints(r)
+        r.hl:Hide()
+        r.icon = r:CreateTexture(nil, "ARTWORK")
+        r.icon:SetSize(30, 30)
+        r.icon:SetPoint("LEFT", 4, 0)
+        r.label = text(r, 12, "OVERLAY")
+        r.label:SetPoint("TOPLEFT", r, "TOPLEFT", 40, -3)
+        r.label:SetJustifyH("LEFT")
+        r.sub = text(r, 10, "OVERLAY", 0.75, 0.85, 0.9)
+        r.sub:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 40, 3)
+        r.sub:SetJustifyH("LEFT")
+        r.right = text(r, 12, "OVERLAY", 1, 0.86, 0.45)
+        r.right:SetPoint("RIGHT", r, "RIGHT", -6, 0)
+        r.right:SetJustifyH("RIGHT")
+        r:SetScript("OnEnter", function(self) self.hover = true; Screens.PaintRows() end)
+        r:SetScript("OnLeave", function(self) self.hover = false; Screens.PaintRows() end)
+        r:SetScript("OnClick", function(self) Screens.PickRow(self.index) end)
+        ov.rows[i] = r
+    end
+    ov.more = text(ov, 10, "OVERLAY", 0.8, 0.8, 0.8)
+    ov.more:SetPoint("BOTTOMRIGHT", ov, "BOTTOMRIGHT", -14, 10)
+    ov:SetScript("OnMouseWheel", function(_, d) Screens.Scroll(-d) end)
+
+    ov.icon = ov:CreateTexture(nil, "ARTWORK")
+    ov.icon:SetSize(64, 64)
+    ov.body = text(ov, 12, "OVERLAY", 0.95, 0.95, 0.95)
+    ov.body:SetWidth(W - 44)
+    ov.body:SetWordWrap(true)
+    ov.body:SetJustifyH("CENTER")
+
+    ov.btns = {}
+    for i = 1, 3 do
+        local b = pill(ov, 96)
+        b:SetScript("OnClick", function(self) sound("tap"); if self.fn then self.fn() end end)
+        ov.btns[i] = b
+    end
+
+    ov.tabs = {}
+    for i, name in ipairs({"Care", "Info", "Shop", "Hall"}) do
+        local b = CreateFrame("Button", nil, ov)
+        local tw = (W - 28) / 4
+        b:SetSize(tw - 4, 22)
+        b:SetPoint("TOPLEFT", ov, "TOPLEFT", 14 + (i - 1) * tw + 2, -9)
+        b.bg = b:CreateTexture(nil, "BACKGROUND")
+        b.bg:SetColorTexture(1, 0.8, 0.3, 0.18)
+        b.bg:SetAllPoints(b)
+        b.label = text(b, 12, "OVERLAY")
+        b.label:SetPoint("CENTER")
+        b.label:SetText(name)
+        b:SetScript("OnClick", function() sound("tap"); Screens.Status(i) end)
+        ov.tabs[i] = b
+    end
+
+    -- Care page widgets
+    ov.care = {}
+    local labels = {"Hunger", "Happy", "Discipline", "Weight"}
+    for i, l in ipairs(labels) do
+        local fs = text(ov, 13, "OVERLAY", 0.9, 0.95, 1)
+        fs:SetPoint("TOPLEFT", ov, "TOPLEFT", 24, -48 - (i - 1) * 42)
+        fs:SetText(l)
+        ov.care[i] = fs
+    end
+    ov.hearts = {}
+    for row = 1, 2 do
+        ov.hearts[row] = {}
+        for i = 1, 4 do
+            local h = ov:CreateTexture(nil, "ARTWORK")
+            h:SetSize(30, 30)
+            h:SetPoint("TOPLEFT", ov, "TOPLEFT", 130 + (i - 1) * 40, -40 - (row - 1) * 42)
+            ov.hearts[row][i] = h
+        end
+    end
+    ov.disc = {}
+    for i = 1, 4 do
+        local seg = ov:CreateTexture(nil, "ARTWORK")
+        seg:SetSize(34, 14)
+        seg:SetPoint("TOPLEFT", ov, "TOPLEFT", 130 + (i - 1) * 40, -134)
+        ov.disc[i] = seg
+    end
+    ov.weight = text(ov, 13, "OVERLAY", 1, 0.86, 0.45)
+    ov.weight:SetPoint("TOPLEFT", ov, "TOPLEFT", 132, -174)
+    ov.weight:SetJustifyH("LEFT")
+
+    -- Info page: two columns of text
+    ov.info = {}
+    for i = 1, 7 do
+        local l = text(ov, 12, "OVERLAY", 0.75, 0.85, 0.95)
+        l:SetPoint("TOPLEFT", ov, "TOPLEFT", 22, -40 - (i - 1) * 26)
+        l:SetJustifyH("LEFT")
+        local v = text(ov, 12, "OVERLAY", 1, 1, 1)
+        v:SetPoint("TOPRIGHT", ov, "TOPRIGHT", -22, -40 - (i - 1) * 26)
+        v:SetJustifyH("RIGHT")
+        ov.info[i] = {l, v}
+    end
+
+    -- Naming
+    ov.edit = CreateFrame("EditBox", nil, ov, "InputBoxTemplate")
+    ov.edit:SetSize(170, 24)
+    ov.edit:SetAutoFocus(false)
+    ov.edit:SetMaxLetters(16)
+    ov.edit:SetScript("OnEnterPressed", function() Screens.ConfirmName() end)
+    ov.edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+
+    ov:Hide()
+    return ov
+end
+
+local function resetOverlay()
+    local ov = S.ov
+    ov.mode, ov.list, ov.cursor, ov.offset, ov.onBack = nil, nil, nil, 0, nil
+    ov.page, ov.settings = nil, nil
+    ov.title:SetText("")
+    ov.title:Show()
+    for _, r in ipairs(ov.rows) do r:Hide() end
+    for _, b in ipairs(ov.btns) do b:Hide(); b.fn = nil end
+    for _, b in ipairs(ov.tabs) do b:Hide() end
+    for _, fs in ipairs(ov.care) do fs:Hide() end
+    for _, row in ipairs(ov.hearts) do for _, h in ipairs(row) do h:Hide() end end
+    for _, s in ipairs(ov.disc) do s:Hide() end
+    ov.weight:Hide()
+    for _, pair in ipairs(ov.info) do pair[1]:Hide(); pair[2]:Hide() end
+    ov.icon:Hide(); ov.body:Hide(); ov.more:Hide()
+    ov.edit:Hide(); ov.edit:ClearFocus()
+end
+
+function Screens.CloseOverlay()
+    if not S.ov:IsShown() then return end
+    local back = S.ov.onBack
+    resetOverlay()
+    S.ov:Hide()
+    if back then back() end
+end
+
+local function openOverlay()
+    S.toast.left, S.toast.a = 0, 0
+    S.toast:Hide()
+    resetOverlay()
+    S.ov:Show()
+    return S.ov
+end
+
+-- rows: {label, sub, right, icon = function(tex), disabled, pick}
+function Screens.List(title, rows, onBack)
+    local ov = openOverlay()
+    ov.mode, ov.list, ov.cursor, ov.offset, ov.onBack = "list", rows, nil, 0, onBack
+    ov.title:SetText(title)
+    Screens.PaintRows()
+    return ov
+end
+
+function Screens.PaintRows()
+    local ov = S.ov
+    if ov.mode ~= "list" then return end
+    local rows = ov.list
+    for i = 1, ROWS do
+        local r = ov.rows[i]
+        local idx = i + ov.offset
+        local d = rows[idx]
+        if d then
+            r.index = idx
+            r.label:SetText(d.label or "")
+            r.sub:SetText(d.sub or "")
+            r.right:SetText(d.right or "")
+            if d.icon then d.icon(r.icon); r.icon:Show() else r.icon:Hide() end
+            local dim = d.disabled and 0.45 or 1
+            r.label:SetAlpha(dim); r.sub:SetAlpha(dim); r.icon:SetAlpha(dim); r.right:SetAlpha(dim)
+            r.hl:SetShown(r.hover or ov.cursor == idx)
+            r:Show()
+        else
+            r:Hide()
+        end
+    end
+    local hidden = #rows - ROWS
+    ov.more:SetShown(hidden > 0)
+    if hidden > 0 then
+        ov.more:SetText(string.format("%d-%d of %d  (scroll)", ov.offset + 1, math.min(#rows, ov.offset + ROWS), #rows))
+    end
+end
+
+function Screens.Scroll(d)
+    local ov = S.ov
+    if ov.mode ~= "list" then return end
+    ov.offset = ns.Clamp(ov.offset + d, 0, math.max(0, #ov.list - ROWS))
+    Screens.PaintRows()
+end
+
+function Screens.PickRow(idx)
+    local d = S.ov.list and S.ov.list[idx]
+    if not d then return end
+    if d.disabled then sound("nope"); if d.why then toast(d.why) end return end
+    sound("tap")
+    d.pick()
+end
+
+-- A card: title, optional icon, body text, up to three buttons {label, fn}.
+function Screens.Card(title, body, buttons, icon, onBack)
+    local ov = openOverlay()
+    ov.mode, ov.onBack = "card", onBack
+    ov.title:SetText(title)
+    ov.icon:SetSize(64, 64)
+    local top = -36
+    if icon then
+        icon(ov.icon)
+        ov.icon:ClearAllPoints()
+        ov.icon:SetPoint("TOP", ov, "TOP", 0, top)
+        ov.icon:Show()
+        top = top - ov.icon:GetHeight() - 2
+    end
+    ov.body:ClearAllPoints()
+    ov.body:SetPoint("TOP", ov, "TOP", 0, top - 4)
+    ov.body:SetText(body or "")
+    ov.body:Show()
+    buttons = buttons or {{"OK", function() Screens.CloseOverlay() end}}
+    local n = #buttons
+    for i, b in ipairs(buttons) do
+        local btn = ov.btns[i]
+        btn.label:SetText(b[1])
+        btn.fn = b[2]
+        btn:SetWidth(n == 3 and 88 or 104)
+        btn:ClearAllPoints()
+        btn:SetPoint("BOTTOM", ov, "BOTTOM", (i - (n + 1) / 2) * (n == 3 and 94 or 112), 14)
+        btn:Show()
+    end
+    ov.cursor = 1
+    return ov
+end
+
+---------------------------------------------------------------- the world
+local function hudText()
+    local p = pet()
+    if p.stage == "egg" then return "Generation " .. p.gen end
+    local t = nameOf(p) .. "  |cffbbccdd" .. Sim.Title(p) .. "|r"
+    if p.elder then t = t .. " |cffaaaaaa(elder)|r" end
+    return t
+end
+
+local function buildWorld(screen)
+    S.bg = screen:CreateTexture(nil, "BACKGROUND")
+    S.bg:SetAllPoints(screen)
+    S.night = screen:CreateTexture(nil, "BORDER")
+    S.night:SetColorTexture(0.03, 0.05, 0.16, 1)
+    S.night:SetAllPoints(screen)
+    S.night:SetAlpha(0)
+    S.nightA = 0
+
+    -- Props: egg, grave, food, potion, ghost
+    S.egg = screen:CreateTexture(nil, "ARTWORK")
+    S.grave = screen:CreateTexture(nil, "ARTWORK")
+    Art.Item(S.grave, "grave")
+    S.grave:Hide()
+    S.food = screen:CreateTexture(nil, "OVERLAY")
+    S.food:Hide()
+    S.ghost = screen:CreateTexture(nil, "OVERLAY")
+    Art.Item(S.ghost, "ghost")
+    S.ghost:Hide()
+
+    -- Poops are buttons: click one to scoop it.
+    S.poops = {}
+    for i = 1, 4 do
+        local b = CreateFrame("Button", nil, screen)
+        b:SetSize(30, 30)
+        b.tex = b:CreateTexture(nil, "ARTWORK")
+        Art.Icon(b.tex, "poop")
+        b.tex:SetAllPoints(b)
+        b:SetScript("OnClick", function(self) Screens.ScoopOne(self.index) end)
+        b:SetScript("OnEnter", function(self) Device.Tooltip(self, "Poop", "Click to scoop it, or use Clean for all of them.") end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        b:Hide()
+        S.poops[i] = b
+    end
+
+    S.actor = Anim.Actor(screen, PET_SIZE)
+    S.actor.ground = GROUND
+    -- Click the pet to give it a pat.
+    S.patBtn = CreateFrame("Button", nil, screen)
+    S.patBtn:SetSize(PET_SIZE * 0.55, PET_SIZE * 0.6)
+    S.patBtn:SetScript("OnClick", function() Screens.Pat() end)
+    S.patBtn:SetScript("OnEnter", function(self)
+        local p = pet()
+        if p.stage == "egg" then Device.Tooltip(self, "Egg", "Click to keep it warm. It hatches sooner.")
+        elseif Sim.Awake(p) then Device.Tooltip(self, nameOf(p), "Click to give it a pat.") end
+    end)
+    S.patBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    S.fx = Anim.Particles(screen, 48)
+    S.tw = Anim.Tweens()
+
+    -- Speech bubble above the head: what it needs.
+    local bub = CreateFrame("Frame", nil, screen)
+    bub:SetSize(44, 40)
+    bub:SetFrameLevel(screen:GetFrameLevel() + 5)
+    bub.bg = bub:CreateTexture(nil, "ARTWORK")
+    bub.bg:SetTexture(ns.MEDIA .. "bubble")
+    bub.bg:SetAllPoints(bub)
+    bub.icon = bub:CreateTexture(nil, "OVERLAY")
+    bub.icon:SetSize(26, 26)
+    bub.icon:SetPoint("CENTER", 0, 3)
+    bub:Hide()
+    S.bubble = bub
+
+    -- Wave for cleaning
+    S.wave = CreateFrame("Frame", nil, screen)
+    S.wave:SetFrameLevel(screen:GetFrameLevel() + 8)
+    S.wave:SetSize(W * 0.9, H * 0.62)
+    S.wave.tex = S.wave:CreateTexture(nil, "OVERLAY")
+    S.wave.tex:SetTexture(ns.MEDIA .. "wave")
+    S.wave.tex:SetAllPoints(S.wave)
+    S.wave:Hide()
+
+    -- Flash for hatching and growing up
+    S.flash = screen:CreateTexture(nil, "OVERLAY", nil, 7)
+    S.flash:SetColorTexture(1, 1, 0.92, 1)
+    S.flash:SetAllPoints(screen)
+    S.flash:SetAlpha(0)
+
+    -- HUD
+    local hud = CreateFrame("Frame", nil, screen)
+    hud:SetAllPoints(screen)
+    hud:SetFrameLevel(screen:GetFrameLevel() + 10)
+    S.hud = hud
+    local plaque = hud:CreateTexture(nil, "BACKGROUND")
+    plaque:SetColorTexture(0, 0, 0, 0.35)
+    plaque:SetPoint("TOPLEFT", 0, 0)
+    plaque:SetPoint("TOPRIGHT", 0, 0)
+    plaque:SetHeight(20)
+    S.name = text(hud, 12, "OVERLAY")
+    S.name:SetPoint("TOPLEFT", 7, -4)
+    S.name:SetJustifyH("LEFT")
+    S.shellIcon = hud:CreateTexture(nil, "ARTWORK")
+    Art.Icon(S.shellIcon, "shell")
+    S.shellIcon:SetSize(18, 18)
+    S.shellIcon:SetPoint("TOPRIGHT", -26, -1)
+    -- Settings gear in the corner of the name strip.
+    local gear = CreateFrame("Button", nil, hud)
+    gear:SetSize(18, 18)
+    gear:SetPoint("TOPRIGHT", -4, -1)
+    gear.tex = gear:CreateTexture(nil, "ARTWORK")
+    Art.Icon(gear.tex, "settings")
+    gear.tex:SetAllPoints(gear)
+    gear:SetScript("OnClick", function() sound("tap"); Screens.OpenSettings() end)
+    gear:SetScript("OnEnter", function(self) self.tex:SetVertexColor(1.3, 1.2, 1); Device.Tooltip(self, "Settings", "Pace while away, sounds, alerts and more.") end)
+    gear:SetScript("OnLeave", function(self) self.tex:SetVertexColor(1, 1, 1); GameTooltip:Hide() end)
+    S.gear = gear
+    S.shells = text(hud, 12, "OVERLAY", 1, 0.86, 0.5)
+    S.shells:SetPoint("RIGHT", S.shellIcon, "LEFT", -2, 0)
+    S.shells:SetJustifyH("RIGHT")
+
+    local t = CreateFrame("Frame", nil, hud)
+    t:SetSize(200, 22)
+    t:SetPoint("TOP", hud, "TOP", 0, -24)
+    t.bg = t:CreateTexture(nil, "BACKGROUND")
+    t.bg:SetTexture(ns.MEDIA .. "pill")
+    t.bg:SetAllPoints(t)
+    t.text = text(t, 12, "OVERLAY")
+    t.text:SetPoint("CENTER", 0, 1)
+    t:Hide()
+    S.toast = t
+end
+
+local function layoutPoops()
+    local p = pet()
+    for i, b in ipairs(S.poops) do
+        local d = p.poops[i]
+        if d and not b.washing then
+            b.index = i
+            b:ClearAllPoints()
+            b:SetPoint("BOTTOM", S.screen, "BOTTOMLEFT", d.x * W, GROUND - 4)
+            b:Show()
+        elseif not d then
+            b:Hide()
+        end
+    end
+end
+
+local bubbleIcon = {
+    hungry = function(t) Art.Icon(t, "feed") end,
+    unhappy = function(t) Art.Icon(t, "heartEmpty") end,
+    sick = function(t) Art.Icon(t, "sick") end,
+    lights = function(t) Art.Icon(t, "lights") end,
+    fake = function(t) Art.Fx(t, "bang") end,
+}
+
+---------------------------------------------------------------- behaviour
+local brain = {wander = 2, look = 4, zzz = 0, stink = 0, sickfx = 0, wobble = 3}
+
+local function basePose(p)
+    if p.asleep then return "sleep", "sleep" end
+    if p.sick > 0 then return "sick", "sad" end
+    if p.refused then return "angry", "idle" end
+    if p.hunger < 1 or p.happy < 1 then return "sad", "sad" end
+    return "idle", "idle"
+end
+
+-- Plays a little scene; the idle brain waits until it ends.
+local function busyFor(secs)
+    S.busyUntil = math.max(S.busyUntil or 0, (S.clock or 0) + secs)
+end
+local function busy() return (S.busyUntil or 0) > (S.clock or 0) end
+Screens.Busy = busy
+
+local function updateEgg(p, dt)
+    local a = S.actor
+    a:SetShown(false)
+    S.grave:Hide()
+    S.egg:Show()
+    local left = math.max(0, p.eggT) / Sim.EGG_TIME
+    Art.Item(S.egg, left > 0.55 and "egg" or left > 0.2 and "egg2" or "egg3")
+    -- Wobble bursts get more frequent as hatching nears.
+    brain.wobble = brain.wobble - dt
+    if brain.wobble <= 0 then
+        brain.wobble = 0.8 + left * 3.5 + rand()
+        brain.wobT = 0
+    end
+    local x, sx, sy = 0, 1, 1
+    if brain.wobT then
+        brain.wobT = brain.wobT + dt
+        local k = brain.wobT / 0.7
+        if k >= 1 then brain.wobT = nil
+        else
+            local s = math.sin(k * math.pi * 6) * (1 - k)
+            x = s * 5
+            sx, sy = 1 + math.abs(s) * 0.05, 1 - math.abs(s) * 0.05
+        end
+    end
+    local size = 96 * (1 + math.sin((S.clock or 0) * 2) * 0.012)
+    S.egg:ClearAllPoints()
+    S.egg:SetSize(size * sx, size * sy)
+    S.egg:SetPoint("BOTTOM", S.screen, "BOTTOMLEFT", W / 2 + x, GROUND - size * 0.12)
+    S.patBtn:ClearAllPoints()
+    S.patBtn:SetPoint("BOTTOM", S.screen, "BOTTOMLEFT", W / 2, GROUND)
+end
+
+local function updatePet(p, dt)
+    local a = S.actor
+    S.egg:Hide()
+    a:SetSheet(Art.SheetFor(p))
+    a.scale = p.elder and 0.96 or 1
+    if p.stage == "dead" then
+        a:SetShown(false)
+        S.bubble:Hide()
+        return
+    end
+    a:SetShown(true)
+    if not busy() and not S.game then
+        local pose, mode = basePose(p)
+        a:SetPose(pose)
+        if mode ~= "idle" and a.mode ~= mode and a.mode ~= "walk" then a:Do(mode) end
+        if mode == "idle" and (a.mode == "sleep" or a.mode == "sad") then a:Do("idle") end
+        if mode == "sleep" and a.mode == "walk" then a:Do("sleep") end
+        if mode == "idle" then
+            brain.wander = brain.wander - dt
+            if brain.wander <= 0 and a.mode == "idle" then
+                brain.wander = 2.5 + rand() * 4
+                local r = rand()
+                if r < 0.55 then
+                    a:WalkTo(W * (0.2 + rand() * 0.6))
+                elseif r < 0.75 and p.happy >= 3 then
+                    a:SetPose("happy")
+                    a:Do("hop", {hops = 2, done = function() a:SetPose("idle") end})
+                    busyFor(1.1)
+                else
+                    a.facing = -a.facing
+                end
+            end
+        elseif mode == "sad" and a.mode == "sad" then
+            brain.wander = brain.wander - dt
+            if brain.wander <= 0 then
+                brain.wander = 6 + rand() * 4
+                a:WalkTo(W * (0.3 + rand() * 0.4))
+            end
+        end
+    end
+    -- Ambient particles
+    if p.asleep then
+        brain.zzz = brain.zzz - dt
+        if brain.zzz <= 0 then
+            brain.zzz = 1.1
+            S.fx:Emit({kind = "z", x = a.x + 22 * a.facing, y = GROUND + PET_SIZE * 0.55, vx = 10, vy = 18,
+                       life = 2.2, size = 16, grow = 0.6, wobble = 6, color = {0.85, 0.9, 1}})
+        end
+    end
+    if p.sick > 0 and not p.asleep then
+        brain.sickfx = brain.sickfx - dt
+        if brain.sickfx <= 0 then
+            brain.sickfx = 0.9
+            S.fx:Emit({kind = "bubble", x = a.x + (rand() - 0.5) * 30, y = GROUND + PET_SIZE * 0.6, vy = 16,
+                       life = 1.6, size = 10, wobble = 4, color = {0.55, 1, 0.45}})
+        end
+    end
+    -- Speech bubble with the first need.
+    local calls = Sim.Calling(p)
+    local need = calls[1]
+    if need and not S.game then
+        S.bubble.icon:SetTexCoord(0, 1, 0, 1)
+        bubbleIcon[need](S.bubble.icon)
+        local bob = math.sin((S.clock or 0) * 3.2) * 2
+        S.bubble:ClearAllPoints()
+        local side = p.asleep and -1 or 1
+        local bx = ns.Clamp(a.x + 34 * a.facing * side, 26, W - 26)
+        S.bubble:SetPoint("BOTTOM", S.screen, "BOTTOMLEFT", bx, GROUND + a.y + PET_SIZE * a.scale * 0.68 + bob)
+        S.bubble:Show()
+    else
+        S.bubble:Hide()
+    end
+    S.patBtn:ClearAllPoints()
+    S.patBtn:SetPoint("BOTTOM", S.screen, "BOTTOMLEFT", a.x, GROUND + a.y)
+end
+
+local function updateStink(p, dt)
+    if #p.poops == 0 then return end
+    brain.stink = brain.stink - dt
+    if brain.stink <= 0 then
+        brain.stink = 0.7
+        local d = p.poops[rand(1, #p.poops)]
+        if d then
+            S.fx:Emit({kind = "stink", x = d.x * W, y = GROUND + 30, vy = 14, life = 1.5, size = 14,
+                       wobble = 3, color = {0.7, 0.85, 0.4}})
+        end
+    end
+end
+
+function Screens.Update(dt)
+    if not S.screen then return end
+    S.clock = (S.clock or 0) + dt
+    local p = pet()
+    S.tw:Update(dt)
+    if S.queued and not busy() then
+        local key = S.queued
+        S.queued = nil
+        Screens.Icon(key)
+    end
+    if p.stage == "egg" then updateEgg(p, dt) else updatePet(p, dt) end
+    S.actor:Update(dt)
+    if p.stage ~= "egg" then
+        updateStink(p, dt)
+    end
+    S.fx:Update(dt)
+    layoutPoops()
+    -- Lights
+    local dark = (not p.lights and p.stage ~= "egg") and 0.62 or 0
+    S.nightA = ns.Approach(S.nightA, dark, 6, dt)
+    S.night:SetAlpha(S.nightA)
+    S.name:SetText(hudText())
+    S.shells:SetText(ns.db.shells)
+    updateToast(dt)
+    if S.ov:IsShown() and S.ov.mode == "status" then Screens.PaintStatus() end
+    if ns.Games and S.game then ns.Games.Update(dt) end
+end
+
+function Screens.SetBackground(key)
+    ns.db.settings.bg = key
+    Art.Background(S.bg, key)
+end
+
+---------------------------------------------------------------- actions
+local function feedAnim(food, done)
+    local a = S.actor
+    local fx = ns.Clamp(a.x + a.facing * PET_SIZE * 0.36, 20, W - 20)
+    Art.Item(S.food, food.item)
+    S.food:Show()
+    local size = 40
+    S.tw:Add(0.3, function(k)
+        local s = size * ns.EaseOutBack(k)
+        S.food:ClearAllPoints()
+        S.food:SetSize(s, s)
+        S.food:SetPoint("BOTTOM", S.screen, "BOTTOMLEFT", fx, GROUND + PET_SIZE * 0.32 + (1 - k) * 30)
+        S.food:SetAlpha(k)
+    end)
+    a:SetPose("eat")
+    a:Do("eat", {dur = 1.7, done = function() a:SetPose("idle") end})
+    for i = 1, 3 do
+        S.tw:Add(0.12, function(k)
+            local s = size * (1 - (i - 1 + k) / 3)
+            S.food:SetSize(math.max(1, s), math.max(1, s))
+            if i == 3 and k >= 1 then S.food:Hide() end
+        end, function()
+            S.fx:Burst("dot", fx, GROUND + PET_SIZE * 0.35, 4, {speed = 40, size = 5, life = 0.5, gravity = 160, color = {0.95, 0.8, 0.5}})
+            sound("chomp")
+        end, 0.35 + (i - 1) * 0.45)
+    end
+    busyFor(1.9)
+    S.tw:Add(0.01, function() end, done, 1.85)
+end
+
+local function refuse(msg)
+    local a = S.actor
+    a:SetPose("angry")
+    a:Do("shake", {done = function() end})
+    S.fx:Emit({kind = "bang", x = a.x + 26 * a.facing, y = GROUND + PET_SIZE * 0.75, vy = 10, life = 1.2, size = 22, color = {1, 0.4, 0.3}})
+    sound("nope")
+    busyFor(1.4)
+    toast(msg, 3)
+end
+Screens.Refuse = refuse
+
+local function cheer(n)
+    local a = S.actor
+    a:SetPose("happy")
+    a:Do("hop", {hops = n or 2, done = function() a:SetPose("idle") end})
+    S.fx:Burst("heart", a.x, GROUND + PET_SIZE * 0.6, 5, {speed = 50, size = 14, life = 1.1, gravity = -10, lift = 30})
+    busyFor((n or 2) * 0.5 + 0.1)
+end
+Screens.Cheer = cheer
+
+local function reasonText(p, reason)
+    local n = nameOf(p)
+    if reason == "asleep" then return n .. " is asleep. Shh!" end
+    if reason == "refuse" then return n .. " refuses! Discipline it." end
+    if reason == "full" then return n .. " is full." end
+    if reason == "sick" then return n .. " is too sick to play." end
+    if reason == "healthy" then return n .. " isn't sick." end
+    return "Not now."
+end
+
+function Screens.Feed(key)
+    local p = pet()
+    local food = Sim.FOOD[key]
+    local pantry = ns.db.pantry
+    if (food.cost or food.fished) and (pantry[key] or 0) <= 0 then return end
+    Screens.CloseOverlay()
+    local ok, why = Sim.Feed(p, key)
+    if not ok then
+        if why == "full" then
+            S.actor:Do("shake"); busyFor(0.7); toast(reasonText(p, why)); sound("nope")
+        elseif why == "refuse" then refuse(reasonText(p, why))
+        else toast(reasonText(p, why)) end
+        return
+    end
+    if food.cost or food.fished then pantry[key] = pantry[key] - 1 end
+    feedAnim(food, function()
+        if why == "tummy" then
+            toast("Too many snacks! " .. nameOf(p) .. " has a tummy ache.", 3.5)
+            S.actor:SetPose("sick")
+        elseif food.kind == "snack" or p.hunger >= Sim.MAX - 0.05 then
+            cheer(1)
+        end
+    end)
+end
+
+function Screens.OpenFeed()
+    local p = pet()
+    if not Sim.Awake(p) then toast(reasonText(p, p.asleep and "asleep" or "none")) return end
+    local rows = {}
+    local pantry = ns.db.pantry
+    for _, f in ipairs(Sim.FOODS) do
+        local have = pantry[f.key] or 0
+        if not (f.cost or f.fished) or have > 0 then
+            local fx = {}
+            if f.hunger then fx[#fx + 1] = "+" .. f.hunger .. " hunger" end
+            if f.happy then fx[#fx + 1] = "+" .. f.happy .. " happy" end
+            if f.weight and f.weight ~= 0 then fx[#fx + 1] = (f.weight > 0 and "+" or "") .. f.weight .. " oz" end
+            table.insert(rows, {
+                label = f.name, sub = (f.kind == "meal" and "Meal" or "Snack") .. "  " .. table.concat(fx, ", "),
+                right = (f.cost or f.fished) and ("x" .. have) or nil,
+                icon = function(t) Art.Item(t, f.item) end,
+                pick = function() Screens.Feed(f.key) end,
+            })
+        end
+    end
+    Screens.List("Feed", rows)
+end
+
+function Screens.Pat()
+    local p = pet()
+    if p.stage == "egg" then
+        p.eggT = math.max(0.5, p.eggT - 4)
+        brain.wobT = 0
+        S.fx:Burst("sparkle", W / 2, GROUND + 50, 5, {speed = 45, size = 12, life = 0.8, gravity = 20, add = true, color = {1, 0.85, 0.5}})
+        sound("tap")
+        return
+    end
+    if busy() or not Sim.Awake(p) then return end
+    if Sim.Pat(p) then
+        S.actor.facing = 1
+        cheer(1)
+        sound("happy")
+    else
+        S.fx:Emit({kind = "heart", x = S.actor.x, y = GROUND + PET_SIZE * 0.7, vy = 24, life = 1, size = 12})
+    end
+end
+
+function Screens.Medicine()
+    local p = pet()
+    local ok, why = Sim.Medicine(p)
+    if not ok then
+        if why == "healthy" then refuse(reasonText(p, why)) end
+        return
+    end
+    local a = S.actor
+    Art.Item(S.food, "potion")
+    S.food:Show()
+    local x0, y0 = W - 30, H - 30
+    local x1, y1 = a.x, GROUND + PET_SIZE * 0.45
+    S.tw:Add(0.65, function(k)
+        local e = ns.Smooth(k)
+        S.food:ClearAllPoints()
+        S.food:SetSize(34, 34)
+        S.food:SetPoint("CENTER", S.screen, "BOTTOMLEFT", ns.Lerp(x0, x1, e), ns.Lerp(y0, y1, e) + math.sin(k * math.pi) * 40)
+        S.food:SetAlpha(1 - math.max(0, k - 0.85) / 0.15)
+    end, function()
+        S.food:Hide()
+        S.fx:Burst("sparkle", x1, y1, 10, {speed = 70, size = 14, life = 0.9, gravity = 10, add = true, color = {0.5, 1, 0.6}})
+        sound("heal")
+        if why == "cured" then
+            toast(nameOf(p) .. " feels better!")
+            cheer(2)
+        else
+            toast("One more dose needed.")
+        end
+    end)
+    busyFor(0.8)
+end
+
+function Screens.Clean()
+    local p = pet()
+    if p.stage == "egg" or #p.poops == 0 then toast("Nothing to clean.") return end
+    S.wave:Show()
+    sound("wave")
+    local list = {}
+    for i, d in ipairs(p.poops) do list[i] = d.x end
+    for i, b in ipairs(S.poops) do b.washing = list[i] and true or nil end
+    S.tw:Add(1.5, function(k)
+        local x = ns.Lerp(-W * 0.5, W * 1.5, k)
+        S.wave:ClearAllPoints()
+        S.wave:SetPoint("BOTTOM", S.screen, "BOTTOMLEFT", x, -6 + math.sin(k * math.pi * 3) * 4)
+        for i, b in ipairs(S.poops) do
+            if b.washing == true and list[i] and x + W * 0.4 >= list[i] * W then
+                b:Hide(); b.washing = "gone"
+                S.fx:Burst("drop", list[i] * W, GROUND + 10, 4, {speed = 60, size = 9, life = 0.6, gravity = 200, color = {0.7, 0.9, 1}})
+            end
+        end
+    end, function()
+        S.wave:Hide()
+        for _, b in ipairs(S.poops) do b.washing = nil end
+        Sim.Clean(p)
+        S.fx:Burst("sparkle", W / 2, GROUND + 20, 8, {speed = 90, size = 12, life = 0.8, gravity = 0, add = true})
+        if Sim.Awake(p) then cheer(1) end
+    end)
+    busyFor(1.6)
+end
+
+function Screens.ScoopOne(i)
+    local p = pet()
+    if not p.poops[i] then return end
+    local x = p.poops[i].x * W
+    Sim.CleanOne(p, i)
+    S.fx:Burst("sparkle", x, GROUND + 12, 5, {speed = 40, size = 10, life = 0.6, gravity = 0, add = true})
+    sound("tap")
+end
+
+function Screens.Lights()
+    local p = pet()
+    if p.stage == "egg" or p.stage == "dead" then return end
+    local on = Sim.Lights(p)
+    sound("click")
+    if not on and p.asleep then toast("Sweet dreams, " .. nameOf(p) .. ".") end
+    if not on and not p.asleep then toast("Lights off. It's dark in here!") end
+end
+
+function Screens.Scold()
+    local p = pet()
+    if not Sim.Awake(p) then return end
+    local ok = Sim.Scold(p)
+    local a = S.actor
+    a:SetPose("angry")
+    a:Do("shake")
+    S.fx:Emit({kind = "bang", x = a.x, y = GROUND + PET_SIZE * 0.85, vy = 8, life = 1.1, size = 24, color = {1, 0.85, 0.3}})
+    busyFor(1.3)
+    if ok then
+        sound("scold")
+        toast("Discipline up! (" .. p.discipline .. "%)")
+    else
+        sound("nope")
+        toast("That was unfair. " .. nameOf(p) .. " is upset.")
+        S.tw:Add(0.01, function() end, function() a:SetPose("sad") end, 0.7)
+    end
+end
+
+function Screens.Attention()
+    local p = pet()
+    local calls = Sim.Calling(p)
+    if #calls == 0 then toast("All good! " .. nameOf(p) .. " doesn't need anything.") return end
+    local parts = {}
+    for _, k in ipairs(calls) do parts[#parts + 1] = Sim.CALLS[k].text end
+    toast(nameOf(p) .. " " .. table.concat(parts, ", "), 4)
+end
+
+---------------------------------------------------------------- status pages
+local function hearts(row, value, active)
+    for i, h in ipairs(S.ov.hearts[row]) do
+        Art.Icon(h, value >= i - 0.99 and value > 0.01 and "heart" or "heartEmpty")
+        h:Show()
+    end
+end
+
+function Screens.PaintStatus()
+    local ov, p = S.ov, pet()
+    for i, b in ipairs(ov.tabs) do
+        b.label:SetTextColor(i == ov.page and 1 or 0.75, i == ov.page and 0.85 or 0.75, i == ov.page and 0.35 or 0.75)
+        b.bg:SetShown(i == ov.page)
+    end
+    if ov.page == 1 then
+        hearts(1, p.hunger); hearts(2, p.happy)
+        local seg = math.floor(p.discipline / 25 + 0.001)
+        for i, s in ipairs(ov.disc) do
+            if i <= seg then s:SetColorTexture(1, 0.78, 0.25, 1) else s:SetColorTexture(0.25, 0.3, 0.4, 0.9) end
+            s:Show()
+        end
+        ov.weight:SetText(p.weight .. " oz")
+    elseif ov.page == 2 then
+        local st = Sim.STAGES[p.stage]
+        local grow
+        if p.stage == "egg" then grow = "Hatching in " .. ns.FormatTime(p.eggT)
+        elseif st and st.until_ then grow = ns.FormatTime(st.until_ - p.age)
+        elseif p.lifespan then grow = p.elder and "Elder" or "Adult" end
+        local nap = p.asleep and ("waking in " .. ns.FormatTime(p.sleepLeft))
+            or (st and ("sleepy in " .. ns.FormatTime(math.max(0, st.awake - p.awakeFor)))) or "-"
+        local lines = {
+            {"Name", p.name or "-"},
+            {"Stage", Sim.Title(p)},
+            {"Generation", tostring(p.gen)},
+            {"Age", ns.FormatAge(p.age)},
+            {p.stage == "adult" and "Life stage" or "Grows up in", grow or "-"},
+            {"Nap", nap},
+            {"Care mistakes", tostring(p.total)},
+        }
+        for i, pair in ipairs(ov.info) do
+            pair[1]:SetText(lines[i][1]); pair[2]:SetText(lines[i][2])
+            pair[1]:Show(); pair[2]:Show()
+        end
+    end
+end
+
+local shopRows, hallRows
+
+function Screens.Status(page)
+    page = page or 1
+    if page == 3 then
+        Screens.List("", shopRows())
+    elseif page == 4 then
+        Screens.List("", hallRows())
+    else
+        local ov = openOverlay()
+        ov.mode = "status"
+        if page == 1 then
+            for _, fs in ipairs(ov.care) do fs:Show() end
+            ov.weight:Show()
+        end
+    end
+    local ov = S.ov
+    ov.page = page
+    ov.title:Hide()
+    for _, b in ipairs(ov.tabs) do b:Show() end
+    Screens.PaintStatus()
+end
+
+function shopRows()
+    local db, rows = ns.db, {}
+    local function buy(cost, fn)
+        if db.shells < cost then sound("nope"); toast("Not enough shells.") return end
+        db.shells = db.shells - cost
+        fn()
+        sound("buy")
+        Screens.Status(3)
+    end
+    for _, f in ipairs(Sim.FOODS) do
+        if f.cost then
+            table.insert(rows, {
+                label = f.name, sub = (f.kind == "meal" and "Meal" or "Snack") .. ", you have " .. (db.pantry[f.key] or 0),
+                right = f.cost .. " shells", icon = function(t) Art.Item(t, f.item) end,
+                pick = function() buy(f.cost, function() db.pantry[f.key] = (db.pantry[f.key] or 0) + 1 end) end,
+            })
+        end
+    end
+    table.insert(rows, {
+        label = "Rubber Duck", sub = db.owned.duck and "Owned: boredom drains slower" or "Boredom drains 20% slower",
+        right = db.owned.duck and "Owned" or "80 shells", disabled = db.owned.duck,
+        icon = function(t) Art.Item(t, "duck") end,
+        pick = function() buy(80, function() db.owned.duck = true; Sim.mods.happyRate = 0.8 end) end,
+    })
+    for _, bg in ipairs(Art.BACKGROUNDS) do
+        local own = db.owned[bg.key]
+        local using = db.settings.bg == bg.key
+        table.insert(rows, {
+            label = bg.name, sub = using and "In use" or (own and "Click to use" or "New home"),
+            right = own and (using and "" or "Use") or (bg.cost .. " shells"),
+            icon = function(t) Art.Background(t, bg.key) end,
+            pick = function()
+                if own then Screens.SetBackground(bg.key); Screens.Status(3)
+                else buy(bg.cost, function() db.owned[bg.key] = true; Screens.SetBackground(bg.key) end) end
+            end,
+        })
+    end
+    return rows
+end
+
+function hallRows()
+    local rows = {}
+    local list = ns.db.memorial
+    for i = #list, 1, -1 do
+        local m = list[i]
+        table.insert(rows, {
+            label = m.name .. "  |cffaabbcc" .. m.form .. "|r",
+            sub = "Gen " .. m.gen .. ", lived " .. ns.FormatAge(m.age) .. (m.cause and (", " .. m.cause) or ""),
+            icon = function(t) Art.Item(t, "grave") end,
+            pick = function() end,
+        })
+    end
+    if #rows == 0 then
+        rows[1] = {label = "No one here yet.", sub = "Murlocs you raise are remembered here.", pick = function() end}
+    end
+    return rows
+end
+
+---------------------------------------------------------------- settings
+function Screens.OpenSettings()
+    local s = ns.db.settings
+    if not Device.frame:IsShown() then Device.Show() end
+    local paceName = s.awayPace == 0 and "Paused" or s.awayPace >= 1 and "Real time" or "Slow (1/4)"
+    local rows = {
+        {label = "Time while away", sub = "Growth while logged out", right = paceName,
+         icon = function(t) Art.Icon(t, "lights") end,
+         pick = function()
+             s.awayPace = s.awayPace == 0.25 and 0 or s.awayPace == 0 and 1 or 0.25
+             Screens.OpenSettings()
+         end},
+        {label = "Neglect can end a life", sub = "Off: hunger and illness never kill", right = s.canDie and "On" or "Off",
+         icon = function(t) Art.Item(t, "grave") end,
+         pick = function() s.canDie = not s.canDie; Screens.OpenSettings() end},
+        {label = "Sounds", sub = "Beeps, chomps and splashes", right = s.sound and "On" or "Off",
+         icon = function(t) Art.Icon(t, "attention") end,
+         pick = function() s.sound = not s.sound; Screens.OpenSettings() end},
+        {label = "Chat alerts", sub = "Tell me in chat when it needs me", right = s.chatAlerts and "On" or "Off",
+         icon = function(t) Art.Icon(t, "status") end,
+         pick = function() s.chatAlerts = not s.chatAlerts; Screens.OpenSettings() end},
+        {label = "Mini pet", sub = "Little bubble while the device is closed", right = s.mini and "On" or "Off",
+         icon = function(t) Art.Icon(t, "feed") end,
+         pick = function() s.mini = not s.mini; ns.Mini.Refresh(); Screens.OpenSettings() end},
+        {label = "Device size", sub = "Click to cycle", right = math.floor(s.scale * 100 + 0.5) .. "%",
+         icon = function(t) Art.Icon(t, "settings") end,
+         pick = function()
+             s.scale = s.scale >= 1.29 and 0.8 or s.scale + 0.1
+             Device.frame:SetScale(s.scale)
+             Screens.OpenSettings()
+         end},
+    }
+    local ov = S.ov
+    local offset = ov:IsShown() and ov.mode == "list" and ov.settings and ov.offset or 0
+    local cursor = ov:IsShown() and ov.settings and ov.cursor or nil
+    Screens.List("Settings", rows)
+    ov.settings = true
+    ov.offset, ov.cursor = offset, cursor
+    Screens.PaintRows()
+end
+
+---------------------------------------------------------------- games menu
+function Screens.OpenPlay()
+    local p = pet()
+    local ok, why = Sim.CanPlay(p)
+    if not ok then
+        if why == "refuse" then refuse(reasonText(p, why)) else toast(reasonText(p, why)) end
+        return
+    end
+    local rows = {}
+    for _, g in ipairs(ns.Games.LIST) do
+        table.insert(rows, {label = g.name, sub = g.blurb, icon = function(t) g.icon(t) end,
+                            pick = function() Screens.CloseOverlay(); ns.Games.Start(g.key) end})
+    end
+    Screens.List("Play", rows)
+end
+
+---------------------------------------------------------------- hatch, name, grow, die
+local NAMES = {"Mrrgl", "Blub", "Gurgle", "Finn", "Murky", "Splish", "Grubby", "Glib", "Puddle", "Nibbles",
+               "Squelch", "Bloop", "Mudge", "Kelpie", "Wobble", "Gilly", "Plonk", "Snorkel"}
+
+function Screens.AskName()
+    local ov = Screens.Card("Name your murloc", "It hatched! What will you call it?", {
+        {"Random", function() S.ov.edit:SetText(NAMES[rand(#NAMES)]) end},
+        {"Name it", function() Screens.ConfirmName() end},
+    })
+    ov.mode = "name"
+    ov.edit:ClearAllPoints()
+    ov.edit:SetPoint("CENTER", ov, "CENTER", 0, 6)
+    ov.edit:SetText(NAMES[rand(#NAMES)])
+    ov.edit:Show()
+    ov.edit:SetFocus()
+    ov.edit:HighlightText()
+    ov.cursor = 2
+end
+
+function Screens.ConfirmName()
+    local name = strtrim(S.ov.edit:GetText() or "")
+    name = name:gsub("[|\n]", "")
+    if name == "" then name = NAMES[rand(#NAMES)] end
+    local p = pet()
+    p.name = name:sub(1, 16)
+    S.ov.edit:ClearFocus()
+    resetOverlay()
+    S.ov:Hide()
+    toast("Welcome to the world, " .. p.name .. "!", 3)
+    cheer(3)
+    sound("fanfare")
+end
+
+local function flash(peak, after)
+    S.tw:Add(0.35, function(k) S.flash:SetAlpha(k * peak) end, function()
+        if after then after() end
+        S.tw:Add(0.6, function(k) S.flash:SetAlpha((1 - k) * peak) end)
+    end)
+end
+
+local function onHatch(p)
+    if not S.screen then return end
+    busyFor(1.6)
+    sound("hatch")
+    S.fx:Burst("sparkle", W / 2, GROUND + 50, 14, {speed = 110, size = 16, life = 1, gravity = 40, add = true, color = {1, 0.9, 0.6}})
+    flash(0.9, function()
+        S.egg:Hide()
+        local a = S.actor
+        a.x, a.facing = W / 2, 1
+        a:SetSheet("baby")
+        a:SetPose("happy", true)
+        a:Do("pop")
+        a:SetShown(true)
+        S.tw:Add(0.01, function() end, function() a:SetPose("idle") end, 0.9)
+    end)
+    S.tw:Add(0.01, function() end, function()
+        if not p.name then Screens.AskName() end
+    end, 1.5)
+end
+
+local function onEvolve(p, from, to)
+    if not S.screen then return end
+    local a = S.actor
+    busyFor(2)
+    sound("evolve")
+    a:SetPose("happy")
+    a:Do("hop", {hops = 2})
+    S.tw:Add(0.01, function() end, function()
+        S.fx:Burst("sparkle", a.x, GROUND + 50, 16, {speed = 120, size = 16, life = 1.1, gravity = 30, add = true, color = {0.6, 1, 1}})
+        flash(1, function()
+            a:SetSheet(Art.SheetFor(p))
+            a:SetPose("happy", true)
+            a:Do("pop")
+        end)
+    end, 0.9)
+    S.tw:Add(0.01, function() end, function()
+        a:SetPose("idle")
+        if to == "adult" then
+            local f = Sim.FORMS[p.form]
+            Screens.Card(nameOf(p) .. " grew up!", "It became a " .. f.name .. ".\n" .. f.blurb, nil,
+                function(t) Art.Pet(t, p.form, "happy"); t:SetSize(96, 96) end)
+        else
+            toast(nameOf(p) .. " grew into a " .. Sim.Title(p) .. "!", 3.5)
+        end
+    end, 2.2)
+end
+
+local CAUSE = {illness = "It was sick for too long.", hunger = "It went hungry for too long.", ["old age"] = "It lived a full, happy life."}
+
+function Screens.ShowGrave(p, animate)
+    local a = S.actor
+    S.grave:ClearAllPoints()
+    S.grave:SetSize(90, 90)
+    S.grave:SetPoint("BOTTOM", S.screen, "BOTTOMLEFT", W / 2, GROUND - 10)
+    S.grave:Show()
+    if animate then
+        S.ghost:Show()
+        local x0 = a.x
+        S.tw:Add(3.6, function(k)
+            S.ghost:ClearAllPoints()
+            S.ghost:SetSize(80, 80)
+            S.ghost:SetPoint("BOTTOM", S.screen, "BOTTOMLEFT", x0 + math.sin(k * 9) * 10, GROUND + 10 + k * (H * 0.55))
+            S.ghost:SetAlpha(0.9 * (k < 0.15 and k / 0.15 or k > 0.7 and (1 - k) / 0.3 or 1))
+        end, function() S.ghost:Hide() end)
+        S.grave:SetAlpha(0)
+        S.tw:Add(0.8, function(k) S.grave:SetAlpha(k) end, nil, 0.6)
+    end
+    local body = (p.name or "It") .. " returned to the sea after " .. ns.FormatAge(p.age) .. " as a " .. Sim.Title(p) .. ".\n" .. (CAUSE[p.cause] or "")
+    S.tw:Add(0.01, function() end, function()
+        Screens.Card("Farewell, " .. (p.name or "little one"), body, {{"New egg", function() Screens.NewEgg() end}},
+            nil, nil)
+        S.ov.onBack = nil
+    end, animate and 3.8 or 0)
+end
+
+local function onDie(p)
+    if not S.screen then return end
+    sound("farewell")
+    busyFor(4)
+    Screens.ShowGrave(p, true)
+end
+
+function Screens.NewEgg()
+    local db = ns.db
+    local old = db.pet
+    if old and old.stage == "dead" and not old.remembered then
+        old.remembered = true
+        table.insert(db.memorial, Sim.Memorial(old))
+        while #db.memorial > 50 do table.remove(db.memorial, 1) end
+        db.stats.raised = db.stats.raised + 1
+    end
+    db.gen = (db.gen or 0) + 1
+    db.pet = Sim.New(db.gen, old and old.form == "oracle")
+    resetOverlay()
+    S.ov:Hide()
+    S.grave:Hide()
+    S.actor:SetShown(false)
+    toast("A new egg washed ashore!", 3)
+end
+
+---------------------------------------------------------------- input routing
+function Screens.Icon(key)
+    local p = pet()
+    if S.game then ns.Games.Stop() end
+    if S.ov:IsShown() and (S.ov.mode == "name" or (p.stage == "dead" and S.ov.mode == "card")) then return end
+    Screens.CloseOverlay()
+    if busy() and (key == "medicine" or key == "clean" or key == "scold") then
+        S.queued = key -- runs as soon as the current little scene ends
+        return
+    end
+    if p.stage == "dead" then return end
+    if p.stage == "egg" and key ~= "status" then toast("Wait for the egg to hatch. Click it to keep it warm!") return end
+    if key == "feed" then Screens.OpenFeed()
+    elseif key == "lights" then Screens.Lights()
+    elseif key == "play" then Screens.OpenPlay()
+    elseif key == "medicine" then Screens.Medicine()
+    elseif key == "clean" then Screens.Clean()
+    elseif key == "status" then Screens.Status(1)
+    elseif key == "scold" then Screens.Scold()
+    elseif key == "attention" then Screens.Attention() end
+end
+
+function Screens.Button(letter)
+    if S.game then ns.Games.Button(letter) return end
+    local ov = S.ov
+    if ov:IsShown() then
+        if letter == "C" then
+            if ov.mode == "name" or ov.mode == "card" and pet().stage == "dead" then return end
+            Screens.CloseOverlay()
+        elseif ov.mode == "list" then
+            local n = #ov.list
+            if letter == "A" then
+                ov.cursor = (ov.cursor or 0) % n + 1
+                if ov.cursor > ov.offset + ROWS then ov.offset = ov.cursor - ROWS end
+                if ov.cursor <= ov.offset then ov.offset = ov.cursor - 1 end
+                Screens.PaintRows()
+            elseif letter == "B" then
+                Screens.PickRow(ov.cursor or 1)
+            end
+        elseif ov.mode == "status" or (ov.page and ov.mode == "list") then
+            if letter == "A" then Screens.Status((ov.page or 1) % 4 + 1) end
+        elseif ov.mode == "card" or ov.mode == "name" then
+            local visible = {}
+            for _, b in ipairs(ov.btns) do if b:IsShown() then visible[#visible + 1] = b end end
+            if letter == "A" then ov.cursor = (ov.cursor or 0) % math.max(1, #visible) + 1
+            elseif letter == "B" then
+                local b = visible[ov.cursor or 1]
+                if b and b.fn then b.fn() end
+            end
+        end
+        return
+    end
+    if letter == "A" then Device.SelectNext()
+    elseif letter == "B" then if Device.sel then Device.Activate(Device.sel) else Device.SelectNext() end
+    elseif letter == "C" then Device.Select(nil) end
+end
+
+---------------------------------------------------------------- setup
+function Screens.Create()
+    local screen = Device.screen
+    S.screen = screen
+    W, H = screen:GetWidth(), screen:GetHeight()
+    Screens.W, Screens.H, Screens.GROUND, Screens.PET_SIZE = W, H, GROUND, PET_SIZE
+    buildWorld(screen)
+    S.ov = buildOverlay(screen)
+    Screens.SetBackground(ns.db.settings.bg or "shore")
+    S.actor.x = W / 2
+    local p = pet()
+    if p.stage == "dead" then Screens.ShowGrave(p, false)
+    elseif p.stage ~= "egg" and not p.name then Screens.AskName() end
+
+    ns.On("HATCH", onHatch)
+    ns.On("EVOLVE", onEvolve)
+    ns.On("DIE", onDie)
+    ns.On("POOP", function(p2, n)
+        local d = p2.poops[n]
+        if d and S.screen then
+            S.fx:Burst("puff", d.x * W, GROUND + 6, 5, {speed = 30, size = 14, life = 0.6, gravity = 0, color = {0.85, 0.8, 0.7}})
+            sound("plop")
+        end
+    end)
+    ns.On("SLEEP", function(p2)
+        toast(nameOf(p2) .. " fell asleep. Turn off the lights!", 3.5)
+        S.actor:SetPose("sleep"); S.actor:Do("sleep")
+    end)
+    ns.On("WAKE", function(p2)
+        toast(nameOf(p2) .. " woke up!")
+        S.actor:SetPose("happy")
+        S.actor:Do("hop", {hops = 1, done = function() S.actor:SetPose("idle") end})
+    end)
+    ns.On("SICK", function(p2, why)
+        if why == "dirty" then toast(nameOf(p2) .. " got sick from the mess! Give medicine.", 3.5) end
+    end)
+    ns.On("FAKE", function(p2) toast(nameOf(p2) .. " is calling... but does it need anything?", 3) end)
+    ns.On("MISTAKE", function(p2, k) toast("Care mistake: " .. nameOf(p2) .. " " .. Sim.CALLS[k].text .. " for too long.", 4) end)
+    ns.On("ELDER", function(p2) toast(nameOf(p2) .. " is getting old. Cherish it.", 4) end)
+end

@@ -1,0 +1,157 @@
+-- TamaWOW: start-up, the clock, slash commands and WoW events.
+local ADDON, ns = ...
+local Sim = ns.Sim
+
+local driver = CreateFrame("Frame")
+local acc = 0
+
+local function busy()
+    local S = ns.Screens.S
+    return S.game ~= nil or (S.ov and S.ov:IsShown())
+end
+
+local function tick(dt)
+    local db = ns.db
+    acc = acc + dt
+    while acc >= 1 do
+        acc = acc - 1
+        Sim.Tick(db.pet, 1, true, db.settings.canDie, busy())
+        db.lastSeen = time()
+    end
+end
+
+local function onUpdate(_, dt)
+    dt = math.min(dt, 0.1) -- after a loading screen, don't jump
+    tick(dt)
+    local shown = ns.Device.frame:IsShown()
+    if shown then
+        ns.Screens.Update(dt)
+        local p = ns.db.pet
+        ns.Device.Update(dt, p.stage ~= "egg" and p.stage ~= "dead" and #Sim.Calling(p) > 0)
+    end
+    ns.Mini.Update(dt)
+end
+
+-- Time spent logged out, at the chosen pace. Returns a short summary.
+local function catchUp()
+    local db = ns.db
+    local away = db.lastSeen and (time() - db.lastSeen) or 0
+    if away < 5 then return end
+    local secs = away * (db.settings.awayPace or 0.25)
+    local p = db.pet
+    local before = {stage = p.stage, poops = #p.poops}
+    local news = {}
+    ns.catchingUp = true
+    local function grew(_, from, to) news[#news + 1] = "grew into a " .. Sim.Title(p) end
+    ns.On("EVOLVE", function(...) if ns.catchingUp then grew(...) end end)
+    Sim.CatchUp(p, secs, db.settings.canDie)
+    ns.catchingUp = false
+    if p.stage == "dead" then return end
+    if #p.poops > before.poops then news[#news + 1] = "made a mess" end
+    if p.hunger < 1 then news[#news + 1] = "is hungry" end
+    if p.happy < 1 then news[#news + 1] = "is bored" end
+    if before.stage == "egg" and p.stage ~= "egg" then news = {"hatched!"} end
+    if #news > 0 and p.stage ~= "egg" then
+        ns.Print("While you were away, " .. (p.name or "your murloc") .. " " .. table.concat(news, ", ") .. ". |cffaaaaaa(/tama)|r")
+    end
+end
+
+local function init()
+    local db = ns.InitDB()
+    if not db.pet then
+        db.gen = 1
+        db.pet = Sim.New(1)
+        db.lastSeen = time()
+    end
+    Sim.mods.happyRate = db.owned.duck and 0.8 or 1
+    catchUp()
+    db.lastSeen = time()
+    ns.Device.Create()
+    ns.Screens.Create()
+    ns.Mini.Create()
+    ns.On("CALL", ns.Mini.OnCall)
+    ns.On("DEVICE_SHOWN", ns.Mini.Refresh)
+    ns.On("DEVICE_HIDDEN", function()
+        ns.Mini.Refresh()
+        if ns.Games then ns.Games.Stop() end
+    end)
+    driver:SetScript("OnUpdate", onUpdate)
+    if db.firstRun == nil then
+        db.firstRun = false
+        ns.Print("A murloc egg washed ashore! Type |cffffd060/tama|r to look after it.")
+    end
+end
+
+local function help()
+    ns.Print("/tama - open or close the device")
+    ns.Print("/tama mini - show or hide the little pet bubble")
+    ns.Print("/tama scale 0.8-1.4 - device size")
+    ns.Print("/tama status - how your murloc is doing")
+    ns.Print("/tama reset - start over with a new egg (asks first)")
+end
+
+SLASH_TAMAWOW1 = "/tama"
+SLASH_TAMAWOW2 = "/tamawow"
+SlashCmdList.TAMAWOW = function(msg)
+    msg = strtrim((msg or ""):lower())
+    local cmd, arg = msg:match("^(%S*)%s*(.-)$")
+    local db = ns.db
+    if cmd == "" then ns.Device.Toggle()
+    elseif cmd == "mini" then db.settings.mini = not db.settings.mini; ns.Mini.Refresh()
+    elseif cmd == "scale" then
+        local v = tonumber(arg)
+        if v then
+            db.settings.scale = ns.Clamp(v, 0.6, 1.6)
+            ns.Device.frame:SetScale(db.settings.scale)
+        end
+    elseif cmd == "status" then
+        local p = db.pet
+        if p.stage == "egg" then ns.Print("Your egg hatches in " .. ns.FormatTime(p.eggT) .. ".")
+        else
+            ns.Print(string.format("%s the %s, %s old. Hunger %d/4, happy %d/4, discipline %d%%, %d oz, %d care mistakes.",
+                p.name or "?", Sim.Title(p), ns.FormatAge(p.age), math.ceil(p.hunger - 0.01), math.ceil(p.happy - 0.01),
+                p.discipline, p.weight, p.total))
+        end
+    elseif cmd == "reset" then
+        if arg == "confirm" then
+            local p = db.pet
+            if p.stage ~= "egg" and p.stage ~= "dead" then p.cause = "given away"; p.stage = "dead" end
+            ns.Screens.NewEgg()
+            ns.Print("A new egg washed ashore.")
+        else
+            ns.Print("This gives your murloc away and starts a new egg. Type |cffffd060/tama reset confirm|r to do it.")
+        end
+    else help() end
+end
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("PLAYER_LOGIN")
+events:RegisterEvent("PLAYER_LOGOUT")
+events:RegisterEvent("PLAYER_LEVEL_UP")
+events:RegisterEvent("LOOT_OPENED")
+events:SetScript("OnEvent", function(_, event, ...)
+    if event == "PLAYER_LOGIN" then
+        init()
+    elseif not ns.db then
+        return
+    elseif event == "PLAYER_LOGOUT" then
+        ns.db.lastSeen = time()
+    elseif event == "PLAYER_LEVEL_UP" then
+        local p = ns.db.pet
+        ns.db.shells = ns.db.shells + 10
+        if Sim.Awake(p) then
+            p.happy = math.min(Sim.MAX, p.happy + 1)
+            if ns.Device.frame:IsShown() then ns.Screens.Cheer(3) end
+            ns.Print((p.name or "Your murloc") .. " cheers for your level up! +1 happy, +10 shells.")
+        end
+    elseif event == "LOOT_OPENED" then
+        if IsFishingLoot and IsFishingLoot() then
+            local pantry = ns.db.pantry
+            if (pantry.catch or 0) < 10 then
+                pantry.catch = (pantry.catch or 0) + 1
+                local p = ns.db.pet
+                if Sim.Awake(p) then ns.Print((p.name or "Your murloc") .. " saw you fish! +1 Fresh Catch in the Feed menu.") end
+            end
+        end
+    end
+end)
