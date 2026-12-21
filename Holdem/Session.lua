@@ -13,6 +13,7 @@
 -- A table is either a group table (party or raid channel) or a guild table
 -- (guild channel). Whispers carry everything private either way.
 --   J / L / B              player -> host      join / leave / rebuy
+--   S^1 / S^0              player -> host      sit out from next hand / back
 --   K^hand^seed            player -> host      my random seed for this hand
 --   A^hand^kind^amount     player -> host      fold / check / call / raise
 --   U^...                  host   -> group     public table state
@@ -137,7 +138,7 @@ end
 function Session:OnMessage(body, sender, isWhisper)
     if not isWhisper and self:IsMe(sender) then return end   -- our own broadcast echo
     local kind = body:sub(1, 1)
-    if kind == "Q" or kind == "J" or kind == "L" or kind == "B" or kind == "K" or kind == "A" or kind == "Y" then
+    if kind == "Q" or kind == "J" or kind == "L" or kind == "B" or kind == "K" or kind == "A" or kind == "Y" or kind == "S" then
         if self.isHost then self:OnHostMessage(body, sender) end
     else
         self:OnPlayerMessage(body, sender)
@@ -180,7 +181,7 @@ function Session:EncodeState(event)
     local st = self.engine:PublicState()
     local seats = {}
     for _, s in ipairs(self.engine.seats) do
-        seats[#seats + 1] = s.name .. ":" .. s.chips .. ":" .. (s.rebuys or 0)
+        seats[#seats + 1] = s.name .. ":" .. s.chips .. ":" .. (s.rebuys or 0) .. ":" .. (s.away and "a" or "")
     end
     local players = {}
     for _, p in ipairs(st.players or {}) do
@@ -350,6 +351,22 @@ function Session:OnHostMessage(body, sender)
         end
     elseif kind == "L" then
         self:RemovePlayer(sender, sender .. " left the table.")
+    elseif kind == "S" then
+        local away = f[2] == "1"
+        local _, seat = e:FindSeat(sender)
+        if seat and (seat.away or false) ~= away and e:SetAway(sender, away) then
+            local h = e.hand
+            local running = h and h.street < Engine.DONE
+            self:BroadcastState(sender .. (away and (running and " will sit out from the next hand." or " is sitting out.")
+                or " is back in."))
+            -- Someone coming back may let a stalled game deal again.
+            if not away and not self.nextHandPending and not self.paused and e:CanStart() then
+                self.env.after(2, function()
+                    local cur = e.hand
+                    if self.isHost and (not cur or cur.street == Engine.DONE) and e:CanStart() then self:StartHand() end
+                end)
+            end
+        end
     elseif kind == "B" then
         local ok, err = e:Rebuy(sender)
         if not ok then
@@ -476,6 +493,10 @@ function Session:Rebuy()
     self:SendToHost("B")
 end
 
+function Session:SetAway(away)
+    self:SendToHost(join("S", away and "1" or "0"))
+end
+
 local function decodeState(f)
     local v = {
         handNo = tonumber(f[2]) or 0, sb = tonumber(f[3]), bb = tonumber(f[4]), stack = tonumber(f[5]),
@@ -489,7 +510,7 @@ local function decodeState(f)
     }
     for entry in (f[14] or ""):gmatch("[^;]+") do
         local p = split(entry, ":")
-        v.seats[#v.seats + 1] = { name = p[1], chips = tonumber(p[2]) or 0, rebuys = tonumber(p[3]) or 0 }
+        v.seats[#v.seats + 1] = { name = p[1], chips = tonumber(p[2]) or 0, rebuys = tonumber(p[3]) or 0, away = p[4] == "a" }
     end
     for entry in (f[15] or ""):gmatch("[^;]+") do
         local p = split(entry, ":")

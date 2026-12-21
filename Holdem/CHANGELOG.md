@@ -3,6 +3,7 @@
 ## Unreleased (dev builds since 1.6.5)
 
 - Fixed: an auto action (such as Check / Fold) picked in one hand could act on the first decision of the next hand and fold you straight away. It now only ever applies to the hand you picked it in.
+- New "Sit out next hand" checkbox: you keep your seat and chips but aren't dealt in (no cards, no blinds) until you untick it. The hand you're in plays on as normal. Your seat shows SITTING OUT to everyone, and if too few players are left in, dealing waits until someone comes back.
 
 ## 1.6.5 (production, 2026-12-20)
 

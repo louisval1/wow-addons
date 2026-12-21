@@ -98,13 +98,26 @@ end
 -- Starting a hand: BeginHand (commit) -> AddSeed (per player) -> Deal
 ---------------------------------------------------------------------------
 
+-- A seat is dealt in when it has chips and isn't sitting out.
+local function Active(s) return s.chips > 0 and not s.away end
+Engine.Active = Active
+
+-- Sit out from the next hand on (or come back). A hand in progress is not
+-- affected: you play it out, or fold it yourself.
+function Engine:SetAway(name, away)
+    local _, s = self:FindSeat(name)
+    if not s then return false end
+    s.away = away and true or nil
+    return true
+end
+
 function Engine:CanStart()
     if self.hand and self.hand.street < Engine.DONE then return false, "A hand is in progress." end
     local n = 0
     for _, s in ipairs(self.seats) do
-        if s.chips > 0 then n = n + 1 end
+        if Active(s) then n = n + 1 end
     end
-    if n < 2 then return false, "Need at least 2 players with chips." end
+    if n < 2 then return false, "Need at least 2 players with chips who aren't sitting out." end
     return true
 end
 
@@ -116,13 +129,13 @@ function Engine:BeginHand(secret)
     local n = #self.seats
     for step = 1, n do
         local i = ((self.button + step - 1) % n) + 1
-        if self.seats[i].chips > 0 then self.button = i break end
+        if Active(self.seats[i]) then self.button = i break end
     end
     -- Players in this hand, starting left of the button, button last.
     local order = {}
     for step = 1, n do
         local s = self.seats[((self.button + step - 1) % n) + 1]
-        if s.chips > 0 then
+        if Active(s) then
             order[#order + 1] = { name = s.name, seat = s, bet = 0, total = 0 }
         end
     end

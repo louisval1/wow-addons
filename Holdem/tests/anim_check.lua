@@ -118,5 +118,18 @@ assert(ns.UI.histRows[1]:IsShown(), "history row not shown")
 local sd = 0
 for _, e in ipairs(alice.history) do if e.showdown then sd = sd + 1 assert(e.winners[1].hole, "showdown without cards") else assert(not e.winners[1].hole, "fold win leaked cards") end end
 print("showdown rows", sd)
+-- sit out: with two players, sitting out stops the deals; coming back restarts them
+alice:SetAway(true)
+for i = 1, 300 do advance(0.1); pump(); local o = alice:MyOptions() if o then alice:Act("fold") pump() end local bo = bob:MyOptions() if bo then bob:Act("call") pump() end end
+local function mine(v) for _, s in ipairs(v.seats) do if s.name == alice.me then return s end end end
+assert(mine(alice.view).away, "host recorded sit out")
+local stalledAt = bob.engine.handNo
+for i = 1, 300 do advance(0.1); pump() end
+assert(bob.engine.handNo == stalledAt, "dealt while only one player is in")
+assert(ns.UI.sitBox:IsShown())
+alice:SetAway(false)
+for i = 1, 100 do advance(0.1); pump() end
+assert(bob.engine.handNo > stalledAt, "game did not resume after coming back")
+print("sit out ok, resumed at hand", bob.engine.handNo)
 assert(tooSoon == 0, "next hand came before the winning hand was shown")
 print("ANIM CHECK OK")

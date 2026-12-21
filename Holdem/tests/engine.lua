@@ -136,4 +136,25 @@ do
   assert(not ok and err:find("off"), "rebuys off")
   print("rebuy rules ok")
 end
+
+-- Sitting out: skipped from the next deal, the current hand plays on.
+do
+  local e = E.New{sb=5,bb=10,stack=100}
+  e:AddPlayer("A"); e:AddPlayer("B"); e:AddPlayer("C")
+  start(e, "so1")
+  e:SetAway("B", true)
+  assert(e:InHand("B"), "sitting out must not touch the running hand")
+  e.hand.street = E.DONE
+  start(e, "so2")
+  assert(not e:InHand("B"), "B sits out the next hand")
+  assert(e.seats[e.button].name ~= "B", "button skips B")
+  e.hand.street = E.DONE
+  e:SetAway("C", true)
+  assert(not e:CanStart(), "one active player can't start")
+  e:SetAway("B", false)
+  assert(e:CanStart())
+  start(e, "so3")
+  assert(e:InHand("B") and not e:InHand("C"))
+  print("sit out ok")
+end
 print("engine ok")

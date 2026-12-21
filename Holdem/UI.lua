@@ -1556,6 +1556,29 @@ function UI.CreateTable(f)
     UI.waitText = Text(bar, 13, "OUTLINE", 0.9, 0.9, 0.95)
     UI.waitText:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 470, 36)
 
+    -- Sit out: stays on until unticked. The box shows what the host has
+    -- recorded, so it is only ticked once the host has taken it.
+    local sit = CreateFrame("CheckButton", nil, UI.tablePanel, "UICheckButtonTemplate")
+    sit:SetSize(26, 26)
+    sit:SetPoint("BOTTOMLEFT", UI.tablePanel, "BOTTOMLEFT", 16, 138)
+    sit:SetFrameLevel(bar:GetFrameLevel() + 5)
+    sit.label = Text(sit, 12, "OUTLINE", 1, 0.93, 0.8)
+    sit.label:SetPoint("LEFT", sit, "RIGHT", 2, 1)
+    sit.label:SetText("Sit out next hand")
+    sit:SetScript("OnClick", function(self)
+        local want = self:GetChecked() and true or false
+        self:SetChecked(not want)            -- wait for the host to confirm
+        UI.session:SetAway(want)
+    end)
+    sit:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Sit out")
+        GameTooltip:AddLine("You keep your seat and chips but aren't dealt in.\nThe hand you're in plays on as normal. Untick to come back.", 0.8, 0.8, 0.8, true)
+        GameTooltip:Show()
+    end)
+    sit:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    UI.sitBox = sit
+
     -- Auto actions, picked before your turn (like online poker rooms):
     --   Check/Fold  checks when it's free, folds to a bet; lasts the hand.
     --   Check       checks once; cancelled if someone bets.
@@ -1967,6 +1990,8 @@ function UI.RefreshTable()
                 seat:SetTag("SITTING OUT", 0.3, 0.3, 0.32)
             elseif s.chips == 0 then
                 seat:SetTag("OUT OF CHIPS", 0.3, 0.3, 0.32)
+            elseif s.away then
+                seat:SetTag("SITTING OUT", 0.3, 0.3, 0.32)
             else
                 seat:SetTag(nil)
             end
@@ -2051,6 +2076,8 @@ function UI.RefreshTable()
     end
     local mySeat
     for _, seat in ipairs(v.seats) do if seat.name == sess.me then mySeat = seat end end
+    UI.sitBox:SetShown(mySeat ~= nil)
+    if mySeat then UI.sitBox:SetChecked(mySeat.away and true or false) end
     -- Rebuy: only when you're out of chips, the table allows it, and you
     -- have rebuys left. It works between hands only.
     local limit = v.rebuys or -1
