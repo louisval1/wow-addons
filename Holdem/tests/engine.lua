@@ -157,4 +157,80 @@ do
   assert(e:InHand("B") and not e:InHand("C"))
   print("sit out ok")
 end
+
+-- Uncalled bets go back and are not "won".
+do
+  -- everyone folds to a raise: the winner wins the blinds, not their own raise
+  local e = E.New{sb=10,bb=20,stack=1000}
+  e:AddPlayer("A"); e:AddPlayer("B"); e:AddPlayer("C")
+  start(e, "ub1")
+  local first = toAct(e)
+  assert(e:Act(first, "raise", 500))
+  assert(e:Act(toAct(e), "fold")); assert(e:Act(toAct(e), "fold"))
+  local r = e.hand.results
+  assert(#r.winners == 1 and r.winners[1].name == first)
+  assert(r.winners[1].amount <= 50 + 20, "won " .. r.winners[1].amount .. ", should be about the blinds")
+  assert(total(e) == 3000)
+  -- deep all-in against a short stack: one winner, never a "split"
+  for i = 1, 200 do
+    local e2 = E.New{sb=10,bb=20,stack=1000}
+    e2:AddPlayer("A"); e2:AddPlayer("B")
+    e2.seats[2].chips = 300
+    start(e2, "ub" .. i)
+    local guard = 0
+    while e2.hand.street < E.DONE and guard < 20 do
+      guard = guard + 1
+      local o = e2:Options()
+      if o.canRaise then assert(e2:Act(o.name, "raise", o.maxTo)) else assert(e2:Act(o.name, "call")) end
+    end
+    local w = e2.hand.results.winners
+    local tie = e2.hand.order[1].score == e2.hand.order[2].score
+    assert(#w == 1 or tie, "false split pot on run " .. i)
+    assert(total(e2) == 1300)
+  end
+  print("uncalled bet ok")
+end
+
+-- A short all-in does not reopen raising for players who already acted.
+do
+  local e = E.New{sb=10,bb=20,stack=1000}
+  e:AddPlayer("A"); e:AddPlayer("B"); e:AddPlayer("C")
+  start(e, "sa1")
+  -- find the player order and make the last to act short-stacked
+  local p1 = toAct(e)
+  assert(e:Act(p1, "raise", 200))                 -- full raise
+  local p2 = toAct(e)
+  assert(e:Act(p2, "call"))
+  local p3 = toAct(e)
+  local _, s3 = e:FindSeat(p3)
+  local in3 = e:InHand(p3)
+  s3.chips = 250 - in3.bet - (200 - in3.bet) + (200 - in3.bet)   -- can reach 250 at most
+  s3.chips = 250 - in3.bet
+  assert(e:Act(p3, "raise", 250))                 -- all-in, only 50 more: not a full raise
+  local o = e:Options()
+  assert(o.name == p1 and not o.canRaise and o.call == 50, "p1 may only call or fold")
+  local ok = e:Act(p1, "raise", 600)
+  assert(not ok, "re-raise after a short all-in must be refused")
+  assert(e:Act(p1, "call"))
+  o = e:Options()
+  if o then assert(o.name == p2 and not o.canRaise) end
+  print("short all-in ok")
+end
+
+-- Leaving between the seal and the deal calls the hand off cleanly.
+do
+  local e = E.New{sb=10,bb=20,stack=1000}
+  e:AddPlayer("A"); e:AddPlayer("B"); e:AddPlayer("C")
+  assert(e:BeginHand("lv1"))
+  e:RemovePlayer("B")
+  assert(not e:FindSeat("B") and e.hand == nil and e:CanStart())
+  start(e, "lv2")
+  assert(not e:InHand("B") and e:InHand("A"))
+  local e2 = E.New{sb=10,bb=20,stack=1000}
+  e2:AddPlayer("A"); e2:AddPlayer("B")
+  assert(e2:BeginHand("lv3"))
+  e2:RemovePlayer("B")
+  assert(e2.hand == nil and total(e2) == 1000)
+  print("leave before deal ok")
+end
 print("engine ok")

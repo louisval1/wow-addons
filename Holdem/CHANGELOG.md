@@ -2,7 +2,11 @@
 
 ## Unreleased (dev builds since 1.6.6)
 
-- Nothing yet.
+- Fixed: a big all-in that lost to a shorter stack was announced as a "Split pot", because the unmatched chips coming back counted as a win. Uncalled bets now simply go back.
+- Fixed: when everyone folded to a bet, the amount "won" included the winner's own uncalled bet (for example 520 instead of the 50 in blinds).
+- Fixed: a player leaving in the moment between the shuffle being sealed and the cards being dealt could break the hand or cause a false "Deck check FAILED". The hand is now called off and a fresh one starts.
+- Safer sealed deck: the host no longer adds a random number of its own after seeing the other players' numbers, so even a modified host addon can't steer the shuffle.
+- Rules: an all-in smaller than a full raise no longer lets players who already acted raise again. They can call or fold.
 
 ## 1.6.6 (production, 2026-12-21)
 

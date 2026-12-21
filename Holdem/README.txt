@@ -1,4 +1,4 @@
-Hold'em 1.6.6 for World of Warcraft: Forever
+Hold'em 1.6.7-dev1 for World of Warcraft: Forever
 ============================================
 
 No-Limit Texas Hold'em with friends in your party, raid or guild.

@@ -186,7 +186,7 @@ function Session:EncodeState(event)
     local players = {}
     for _, p in ipairs(st.players or {}) do
         players[#players + 1] = table.concat({ p.name, p.bet,
-            (p.folded and "f" or "") .. (p.allin and "a" or ""), p.last or "" }, ":")
+            (p.folded and "f" or "") .. (p.allin and "a" or "") .. (p.noRaise and "n" or ""), p.last or "" }, ":")
     end
     local timeLeft = ""
     if st.toAct and self.deadline then
@@ -243,7 +243,7 @@ function Session:DealIfReady(no, force)
     if not h or h.no ~= no or h.street ~= -1 then return end
     if not force then
         for _, p in ipairs(h.order) do
-            if not h.seeds[p.name] then return end
+            if not h.seeds[p.name] and not self:IsMe(p.name) then return end
         end
     end
     self.engine:Deal()
@@ -384,7 +384,9 @@ function Session:OnHostMessage(body, sender)
         end
     elseif kind == "K" then
         local no = tonumber(f[2])
-        if e.hand and e.hand.no == no then
+        -- The host adds no seed of its own: it could pick one after seeing
+        -- everyone else's. Its sealed secret is its share of the shuffle.
+        if e.hand and e.hand.no == no and not self:IsMe(sender) then
             e:AddSeed(sender, f[3])
             self:DealIfReady(no)
         end
@@ -420,8 +422,17 @@ function Session:RemovePlayer(name, event)
     local e = self.engine
     if not e or not e:FindSeat(name) then return end
     if name == self.me then return end
+    local sealing = e.hand and e.hand.street == -1
     e:RemovePlayer(name)
     self:AfterChange(event)
+    -- They left between the seal and the deal: that hand was called off, so
+    -- start a fresh one for whoever is still here.
+    if sealing and not e.hand and not self.paused then
+        self.env.after(1, function()
+            local cur = e.hand
+            if self.isHost and (not cur or cur.street == Engine.DONE) and e:CanStart() then self:StartHand() end
+        end)
+    end
 end
 
 function Session:Reachable(name)
@@ -517,6 +528,7 @@ local function decodeState(f)
         v.players[#v.players + 1] = {
             name = p[1], bet = tonumber(p[2]) or 0,
             folded = (p[3] or ""):find("f") ~= nil, allin = (p[3] or ""):find("a") ~= nil,
+            noRaise = (p[3] or ""):find("n") ~= nil,
             last = p[4] ~= "" and p[4] or nil,
         }
     end
@@ -714,7 +726,7 @@ function Session:MyOptions()
     o.call = math.min(math.max(toCall, 0), chips)
     o.maxTo = me.bet + chips
     o.minTo = math.min(v.currentBet + math.max(v.minRaise, v.bb), o.maxTo)
-    o.canRaise = o.maxTo > v.currentBet
+    o.canRaise = o.maxTo > v.currentBet and not me.noRaise
     o.isBet = v.currentBet == 0
     o.pot, o.currentBet, o.myBet = v.pot, v.currentBet, me.bet
     return o

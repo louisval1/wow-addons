@@ -50,7 +50,11 @@ function Engine:RemovePlayer(name)
     local i = self:FindSeat(name)
     if not i then return end
     local h = self.hand
-    if h and h.street < Engine.DONE then
+    if h and h.street == -1 then
+        -- Sealed but not dealt yet: nothing has been bet, so call the hand
+        -- off. The host starts a fresh one without this player.
+        if self:InHand(name) then self.hand = nil end
+    elseif h and h.street < Engine.DONE then
         local p = self:InHand(name)
         if p and not p.folded then
             if h.order[h.toAct] == p then
@@ -222,7 +226,9 @@ function Engine:Options()
     o.call = math.min(math.max(toCall, 0), p.seat.chips)
     o.maxTo = p.bet + p.seat.chips
     o.minTo = math.min(h.currentBet + h.minRaise, o.maxTo)
-    o.canRaise = o.maxTo > h.currentBet
+    -- noRaise: an all-in smaller than a full raise came after this player
+    -- acted, so they may call or fold but not raise again.
+    o.canRaise = o.maxTo > h.currentBet and not p.noRaise
     return o
 end
 
@@ -251,6 +257,7 @@ function Engine:Act(name, kind, amount)
         local maxTo = p.bet + p.seat.chips
         if amount > maxTo then amount = maxTo end
         if amount <= h.currentBet then return false, "A raise must be more than the current bet." end
+        if p.noRaise then return false, "You can only call or fold: the all-in was less than a full raise." end
         local raiseBy = amount - h.currentBet
         if raiseBy < h.minRaise and amount < maxTo then
             return false, "The minimum raise is to " .. (h.currentBet + h.minRaise) .. "."
@@ -258,10 +265,17 @@ function Engine:Act(name, kind, amount)
         local wasBet = h.currentBet == 0
         self:Post(p, amount - p.bet, wasBet and "bet" or "raise")
         if p.allin then p.last = "allin" end
-        if raiseBy >= h.minRaise then h.minRaise = raiseBy end
+        local full = raiseBy >= h.minRaise
+        if full then h.minRaise = raiseBy end
         h.currentBet = amount
         for _, q in ipairs(h.order) do
-            if q ~= p then q.acted = false end
+            if q ~= p then
+                if full then
+                    q.acted, q.noRaise = false, nil     -- a real raise reopens the betting
+                elseif q.acted then
+                    q.noRaise = true                     -- short all-in: call or fold only
+                end
+            end
         end
     else
         return false, "Unknown action."
@@ -323,7 +337,7 @@ function Engine:Advance(includeCurrent)
         end
     end
     -- Street over: next street, or showdown.
-    for _, q in ipairs(h.order) do q.bet, q.acted = 0, false end
+    for _, q in ipairs(h.order) do q.bet, q.acted, q.noRaise = 0, false, nil end
     h.currentBet, h.minRaise = 0, self.bb
     if h.street == Engine.RIVER then
         return self:Finish()
@@ -367,6 +381,21 @@ function Engine:Finish()
     local function pay(p, amount)
         p.seat.chips = p.seat.chips + amount
         p.won = (p.won or 0) + amount
+    end
+
+    -- A bet nobody matched goes straight back and is not "won": the part of
+    -- the biggest contribution above the second biggest (folded players'
+    -- chips count, they are in the pot).
+    local top, second
+    for _, p in ipairs(h.order) do
+        if not top or p.total > top.total then top, second = p, top
+        elseif not second or p.total > second.total then second = p end
+    end
+    if top and second and top.total > second.total then
+        local back = top.total - second.total
+        top.total = top.total - back
+        top.seat.chips = top.seat.chips + back
+        results.returned = { name = top.name, amount = back }
     end
 
     if #alive == 1 then
@@ -444,6 +473,7 @@ function Engine:PublicState()
         for _, p in ipairs(h.order) do
             st.players[#st.players + 1] = {
                 name = p.name, bet = p.bet, folded = p.folded, allin = p.allin, last = p.last,
+                noRaise = p.noRaise,
             }
         end
     end
