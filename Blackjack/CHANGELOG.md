@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The phase line, bet limits, soft-17 rule and shoe check moved off the felt, to the left of the dealer.
+
 ## 1.0.0-dev3 (2026-12-21)
 
 - Fixed the 3D dealer's head being cut off. The dealer is now framed head to feet in a tall frame that runs down behind the table, so the head, shoulders and chest show above the rail and the rest is hidden by the table.

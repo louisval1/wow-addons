@@ -1263,6 +1263,7 @@ local DEALER_XY = { 0, 68 }
 local DEALER_SPOT = { 0, 120 }   -- hands lean toward this point
 local SHOE_XY = { 215, 70 }
 local TRAY_XY = { 0, 120 }       -- the house's chips, in the painted tray
+local STATUS_XY = { -205, 224 }  -- phase and rules, off the table to the left of the dealer
 local WINDOW_H = 700             -- the window is this tall at a table (640 in the lobby)
 
 local RESULT_TAGS = {
@@ -1621,11 +1622,11 @@ function UI.CreateTable(f)
 
     UI.dealerLabel = Pill(felt, 12, 1, 0.93, 0.75)
     UI.phase = Pill(felt, 12, 1, 0.86, 0.55)
-    UI.phase:SetPoint("CENTER", felt, "CENTER", -190, 82)
+    UI.phase:SetPoint("CENTER", felt, "CENTER", STATUS_XY[1], STATUS_XY[2])
     UI.verify = Pill(felt, 10, 0.45, 1, 0.5)
-    UI.verify:SetPoint("CENTER", felt, "CENTER", -190, 56)
+    UI.verify:SetPoint("CENTER", felt, "CENTER", STATUS_XY[1], STATUS_XY[2] - 25)
     UI.rulesText = Pill(felt, 10, 1, 0.9, 0.6)
-    UI.rulesText:SetPoint("CENTER", felt, "CENTER", -190, 32)
+    UI.rulesText:SetPoint("CENTER", felt, "CENTER", STATUS_XY[1], STATUS_XY[2] - 50)
 
     UI.activeGlow = felt:CreateTexture(nil, "BORDER")
     UI.activeGlow:SetTexture(MEDIA .. "glow.blp")
