@@ -20,7 +20,8 @@ Play
 3. Everyone else types /holdem and clicks Join next to the host's table
    (click Refresh if it isn't listed yet).
 4. The first hand deals itself once a second player sits down. After that
-   a new hand is dealt about 8 seconds after the last one ends.
+   a new hand is dealt 7 seconds after a hand everyone folded, or about
+   15 seconds after a showdown so everyone can see what won.
    The host can Pause, Resume, or Deal by hand.
 5. When it's your turn the window pops up and plays a sound. Use Fold,
    Check/Call, or type an amount and press Raise to (Min, 1/2 pot, Pot and
