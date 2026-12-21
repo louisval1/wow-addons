@@ -639,6 +639,35 @@ do
   run(30)
   local w = mk("Wendy"); w:Watch("Host"); pump(); run(1)
   assert(w.view and w.view.closing and w.view.closing.at - T.now() < 25, "watcher joins the countdown in progress")
+  -- the busted player leaves during the countdown: it still closes
+  h, b = bust(0)
+  run(22); assert(h.view.closing)
+  b:Leave(); pump(); run(2)
+  assert(h.host and h.view.closing, "countdown carries on after the loser leaves")
+  run(30)
+  assert(h.host == nil, "table closed although the loser had left")
+  -- the busted player leaves while the last hand is still being shown
+  h, b = bust(0)
+  run(1); b:Leave(); pump(); run(21)
+  assert(h.host and h.view.closing and h.view.closing.champ == "Host", "celebration still comes")
+  run(30); assert(h.host == nil)
+  -- a new player sits down during the countdown: called off at once, and a hand is dealt
+  h, b = bust(0)
+  run(22); assert(h.view.closing)
+  local hn = h.engine.handNo
+  local n = mk("Nora"); n:Join("Host"); pump()
+  assert(not h.closing and not h.view.closing and not b.view.closing and n.view and not n.view.closing, "countdown called off for everyone")
+  assert(logHas(b, "The table stays open"))
+  run(6)
+  assert(h.engine.handNo == hn + 1, "next hand dealt after the join")
+  run(40); assert(h.host, "table not closed by the old countdown")
+  -- a host alone at a table where nobody went broke just waits
+  reset()
+  h = mk("Host"); b = mk("Bob")
+  h:OpenTable{sb=10, bb=20, stack=500, turnTime=30, rebuys=0}; pump()
+  b:Join("Host"); pump(); run(6)
+  b:Leave(); pump(); run(60)
+  assert(h.host and not h.closing, "host left alone keeps the table open")
   print("last player standing ok")
   reset()
 end

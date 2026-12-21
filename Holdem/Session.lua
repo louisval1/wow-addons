@@ -288,6 +288,22 @@ function Session:LastStanding()
     return left and left.name
 end
 
+-- Host: once a close has begun, is it still true that nobody but the
+-- winner can play on? (Losers leaving doesn't change that; a new player
+-- sitting down at a cash table does.)
+function Session:OnlyOneLeft(name)
+    local e = self.engine
+    if not e then return false end
+    if e.tourney > 0 then return e:Champion() == name end
+    for _, s in ipairs(e.seats) do
+        if s.name ~= name and (s.chips > 0 or e.rebuys < 0 or (e.rebuys > 0 and (s.rebuys or 0) < e.rebuys)) then
+            return false
+        end
+    end
+    local _, seat = e:FindSeat(name)
+    return seat ~= nil and seat.chips > 0
+end
+
 -- Host: the game is won. After `hold` seconds (time for the last showdown
 -- to be seen) everyone is told, and the table closes CLOSE_AFTER later.
 function Session:StartClosing(name, hold, text)
@@ -297,14 +313,14 @@ function Session:StartClosing(name, hold, text)
     self.closing = c
     local function go()
         if not self.isHost or self.engine ~= e or self.closing ~= c then return end
-        if self:LastStanding() ~= name then self.closing = nil return end
+        if not self:OnlyOneLeft(name) then self.closing = nil return end
         c.at = self.env.now() + Session.CLOSE_AFTER
         local line = ("The table closes in %d seconds."):format(Session.CLOSE_AFTER)
         if e.tourney <= 0 then line = name .. " is the last player with chips and wins the game! " .. line end
         self:BroadcastState(((text and text ~= "") and (text .. " ") or "") .. line)
         self.env.after(Session.CLOSE_AFTER, function()
             if not self.isHost or self.engine ~= e or self.closing ~= c then return end
-            if self:LastStanding() ~= name then
+            if not self:OnlyOneLeft(name) then
                 -- someone new sat down in a cash game: play on
                 self.closing = nil
                 self:BroadcastState("")
@@ -660,8 +676,15 @@ function Session:OnHostMessage(body, sender)
         end
         local h = e.hand
         local wait = (h and h.street < Engine.DONE) and " and will be dealt in next hand" or ""
-        self:BroadcastState(sender .. " joined the table" .. wait .. ".")
-        if (not h or h.street == Engine.DONE) and not self.paused and #e.seats == 2 then
+        -- Someone sat down while the table was counting down to close:
+        -- there is a game again, so the countdown is called off.
+        local reopened = false
+        if self.closing and not self:OnlyOneLeft(self.closing.champ) then
+            reopened = self.closing.at ~= nil
+            self.closing = nil
+        end
+        self:BroadcastState(sender .. " joined the table" .. wait .. "." .. (reopened and " The table stays open." or ""))
+        if (not h or h.street == Engine.DONE) and not self.paused and (#e.seats == 2 or reopened) then
             self.env.after(2, function()
                 local cur = e.hand
                 if self.isHost and (not cur or cur.street == Engine.DONE) and e:CanStart() then self:StartHand() end

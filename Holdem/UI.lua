@@ -3087,12 +3087,13 @@ function UI.Refresh()
     UI.lobby:SetShown(not atTable)
     UI.tablePanel:SetShown(atTable)
     if not atTable then UI.UpdateKeys(false) end
-    UI.RefreshStandings()
     UI.RefreshSettings()
     if atTable then UI.RefreshTable() else
         UI.frame.title:SetText("Hold'em")
+        UI.winnerKnown = nil
         UI.RefreshLobby()
     end
+    UI.RefreshStandings()       -- after the table, which decides whether the result may show yet
     local log = sess.log
     if UI.lastLogged ~= log[#log] or UI.loggedCount ~= #log then
         UI.logFrame:Clear()
