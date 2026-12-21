@@ -132,4 +132,46 @@ for i = 1, 100 do advance(0.1); pump() end
 assert(bob.engine.handNo > stalledAt, "game did not resume after coming back")
 print("sit out ok, resumed at hand", bob.engine.handNo)
 assert(tooSoon == 0, "next hand came before the winning hand was shown")
+-- show my cards: after a fold win the button appears for both players, and
+-- pressing it turns the cards over on the other side
+do
+  local U = ns.UI
+  local found
+  for i = 1, 3000 do
+    advance(0.1); pump()
+    local o, bo = alice:MyOptions(), bob:MyOptions()
+    if o then alice:Act("fold") pump() elseif bo then bob:Act(bo.check and "check" or "call") pump() end
+    local h = alice.hand
+    if h and h.done and not h.showdown and h.winners and h.winners[1].name == "Bob" then found = h break end
+  end
+  assert(found, "Bob won a hand by a fold")
+  U.Refresh()
+  assert(U.showBtn:IsShown(), "folded player is offered Show my cards")
+  U.showBtn:Click(); pump(); U.Refresh()
+  assert(found.volShown and found.volShown[alice.me], "Alice's cards are marked shown")
+  assert(not U.showBtn:IsShown(), "button goes once shown")
+  bob:ShowCards(); pump(); U.Refresh()
+  assert(found.volShown.Bob, "Alice sees Bob show")
+  local slot = U.slotOf.Bob
+  advance(1.5)
+  assert(U.seats[slot].cards[1].target ~= "back" and U.seats[slot].cards[1].target ~= nil, "Bob's cards face up on Alice's table")
+  print("show cards ok")
+end
+-- watching: Alice leaves her seat and watches Bob play Cy
+do
+  local U = ns.UI
+  local function settle() for _ = 1, 10 do advance(0.1); pump() end end
+  alice:Leave(); settle()
+  assert(not alice.host and U.lobby:IsShown())
+  alice:FindTables(); settle(); U.Refresh()
+  local nt = 0 for k in pairs(alice.tables) do nt = nt + 1 end
+  assert(U.tableRows[1]:IsShown() and U.tableRows[1].watch:IsShown(), "tables " .. nt .. " frame " .. tostring(U.frame:IsShown()) .. " lobby " .. tostring(U.lobby:IsShown()))
+  U.tableRows[1].watch:Click(); settle(); U.Refresh()
+  assert(alice.spectating and alice.view, "watching with a view of the table")
+  assert(U.tablePanel:IsShown() and U.seatBtn:IsShown() and not U.sitBox:IsShown() and not U.emoteBtn:IsShown(), "watcher controls")
+  assert(not U.foldBtn:IsShown() and not U.rebuyBtn:IsShown() and not U.topupBtn:IsShown())
+  U.seatBtn:Click(); settle(); U.Refresh()
+  assert(not alice.spectating and U.sitBox:IsShown() and not U.seatBtn:IsShown(), "took a seat from the watch view")
+  print("watch ok")
+end
 print("ANIM CHECK OK")

@@ -42,6 +42,7 @@ local function tick(dt)
 end
 local function run(sec) for _ = 1, sec * 4 do tick(0.25) end end
 local function reset() now, timers, inbox, sessions, chat = 0, {}, {}, {}, {} end
+local function dropTimers() timers = {} end
 local function logHas(s, pat) for _, l in ipairs(s.log) do if l:find(pat) then return true end end return false end
 -- whoever is to act does it (check or call), unless skip[name]
 local function playOn(skip, secs)
@@ -248,6 +249,260 @@ do
   assert(not host:PostStandings(), "throttled")
   assert(not bob:PostStandings(), "host only")
   print("stats and standings ok")
+  reset()
+end
+-- Show or muck -----------------------------------------------------------------
+do
+  local E = Engine
+  -- engine: a beaten player with "muck" keeps their cards hidden, unless they were called
+  local function showdown(muckA, muckB, aggressor)
+    for seed = 1, 60 do
+      local e = E.New{sb=10, bb=20, stack=1000}
+      e:AddPlayer("A"); e:AddPlayer("B")
+      select(2, e:FindSeat("A")).muck = muckA; select(2, e:FindSeat("B")).muck = muckB
+      assert(e:BeginHand("m" .. seed)); e:Deal()
+      while e.hand.street < E.DONE do
+        local o = e:Options()
+        if e.hand.street == E.RIVER and aggressor == o.name and o.check then e:Act(o.name, "raise", 40)
+        else e:Act(o.name, o.check and "check" or "call") end
+      end
+      local r = e.hand.results
+      if #r.winners == 1 then return r, r.winners[1].name end
+    end
+  end
+  local r, w = showdown(true, true)
+  local loser = w == "A" and "B" or "A"
+  assert(#r.shown == 1 and r.shown[1] == w and r.mucked[1] == loser and not r.uncontested, "loser mucks, winner shows")
+  r = showdown(nil, nil); assert(#r.shown == 2 and #r.mucked == 0, "no muck wish: both show")
+  -- the river bettor who gets called must show even when beaten
+  local forced
+  for _, agg in ipairs{"A", "B"} do
+    local r2, w2 = showdown(true, true, agg)
+    if r2 and w2 ~= agg then assert(#r2.shown == 2, "called bettor must show") forced = true end
+  end
+  assert(forced, "found a hand where the called bettor lost")
+
+  -- over the wire
+  local host = mk("Host"); local bob = mk("Bob"); local cat = mk("Cat")
+  bob.muckPref = true
+  host:OpenTable{sb=10, bb=20, stack=500, turnTime=30, pace = "slow"}; pump()
+  bob:Join("Host"); cat:Join("Host"); pump()
+  assert(select(2, host.engine:FindSeat("Bob")).muck == true, "Bob's muck wish reached the host")
+  cat:SetMuck(true); pump(); assert(select(2, host.engine:FindSeat("Cat")).muck == true)
+  cat:SetMuck(false); pump(); assert(not select(2, host.engine:FindSeat("Cat")).muck)
+  run(6)
+  -- everyone folds to one player: nobody's cards are shown...
+  local folds = 0
+  for _ = 1, 20 do
+    for _, s in pairs(sessions) do if s:MyOptions() and folds < 2 then s:Act("fold") folds = folds + 1 pump() end end
+  end
+  local h = host.hand
+  assert(h.done and not h.showdown and #h.shown == 0, "fold win: no showdown")
+  local winner = h.winners[1].name
+  local ws = sessions[winner]
+  -- ...until the winner chooses to show
+  ws:ShowCards(); pump()
+  for name, s in pairs(sessions) do
+    assert(s.hand.volShown and s.hand.volShown[winner], name .. " sees the winner show")
+    assert(logHas(s, winner .. " shows the "), name .. " log")
+  end
+  local n = #host.log; ws:ShowCards(); pump()
+  local again = 0
+  for i = n + 1, #host.log do if host.log[i]:find(" shows the ") then again = again + 1 end end
+  assert(again == 0, "showing twice does nothing")
+  -- a folded player may show too; someone who wasn't in the hand may not
+  local folder; for name in pairs(sessions) do if name ~= winner then folder = name break end end
+  sessions[folder]:ShowCards(); pump()
+  assert(host.hand.volShown[folder], "a folded player can show")
+  local eve = mk("Eve"); eve.host = "Host"; eve.hand = { no = h.no, done = true, order = {} }; eve:ShowCards(); pump()
+  assert(not host.engine.hand.volShown.Eve, "outsider can't show")
+  sessions.Eve = nil
+  -- showdown where the loser mucks: still a showdown for everyone, verified, one hand shown
+  run(25)
+  local seen
+  for _ = 1, 400 do
+    playOn(nil, 1)
+    local hh = host.hand
+    if hh and hh.done and hh.showdown and #hh.shown < #hh.order and hh ~= seen then
+      seen = hh
+      for name, s in pairs(sessions) do
+        assert(s.hand.showdown and s.hand.verified, name .. " verified a hand with a mucker")
+        assert(s.history[1].showdown and s.history[1].winners[1].hole, "history keeps the winner's cards")
+      end
+      break
+    end
+  end
+  assert(seen, "saw a showdown with a mucked hand")
+  print("show or muck ok")
+  reset()
+end
+
+-- Tournament ---------------------------------------------------------------------
+do
+  local E = Engine
+  local e = E.New{sb=10, bb=20, stack=1000, rebuys=-1, tourney=5}
+  assert(e.rebuys == 0, "no rebuys in a tournament")
+  e:SetLevel(2); assert(e.sb == 15 and e.bb == 30); e:SetLevel(5); assert(e.sb == 40 and e.bb == 80)
+  e:SetLevel(99); assert(e.level == #E.LEVELS); e:SetLevel(1); assert(e.sb == 10 and e.bb == 20)
+  e:AddPlayer("A"); e:AddPlayer("B"); e:AddPlayer("C")
+  select(2, e:FindSeat("C")).away = true
+  assert(e:BeginHand("t1")); e:Deal()
+  assert(e:InHand("C"), "sitting out still gets dealt in (and pays blinds)")
+  assert(not e:AddPlayer("D"), "no joining once it has started")
+  -- A and C go broke in one hand against B; C started with fewer chips
+  local _, a = e:FindSeat("A"); local _, b = e:FindSeat("B"); local _, c = e:FindSeat("C")
+  while e.hand.street < E.DONE do local o = e:Options() e:Act(o.name, "fold") end
+  a.chips, b.chips, c.chips = 300, 2500, 200
+  -- rig a hand: everyone all-in, B must win; try seeds until B wins outright
+  local done
+  for seed = 1, 80 do
+    a.chips, b.chips, c.chips, a.place, c.place, b.place = 300, 2500, 200, nil, nil, nil
+    e.hand = nil
+    assert(e:BeginHand("t" .. seed)); e:Deal()
+    while e.hand.street < E.DONE do
+      local o = e:Options()
+      if o.canRaise then e:Act(o.name, "raise", o.maxTo) else e:Act(o.name, "call") end
+    end
+    if a.chips == 0 and c.chips == 0 then done = e.hand.results break end
+  end
+  assert(done, "found a hand where B knocks both out")
+  assert(a.place == 2 and c.place == 3 and b.place == 1, ("places %s %s %s"):format(tostring(a.place), tostring(b.place), tostring(c.place)))
+  assert(done.champion == "B" and not e:CanStart(), "B is the champion and the game stops")
+  assert(not e:Rebuy("A") and not e:TopUp("A"))
+
+  -- over the wire: blinds rise on the clock, places are told, the winner is announced
+  local host = mk("Host"); local bob = mk("Bob"); local cat = mk("Cat"); local late = mk("Late")
+  host:OpenTable{sb=10, bb=20, stack=200, turnTime=20, pace = "fast", tourney = 3}; pump()
+  bob:FindTables(); pump()
+  assert(bob.tables.Host.tourney == 3 and not bob.tables.Host.started)
+  bob:Join("Host"); cat:Join("Host"); pump()
+  assert(bob.view.tourney and bob.view.tourney.minutes == 3 and bob.view.tourney.level == 1 and bob.view.rebuys == 0)
+  run(8)
+  late:FindTables(); pump(); assert(late.tables.Host.started, "advert says it has started")
+  late:Join("Host"); pump(); assert(logHas(late, "already started") and #host.engine.seats == 3)
+  sessions.Late = nil
+  local maxLevel, guard = 1, 0
+  while not host.engine:Champion() do
+    guard = guard + 1; assert(guard < 8000, "tournament should end")
+    for name, s in pairs(sessions) do
+      local o = s:MyOptions()
+      if o then
+        -- loose play so stacks move: shove sometimes, otherwise call
+        if o.canRaise and host.engine.level >= 3 and math.random() < 0.2 then s:Act("raise", o.maxTo) else s:Act(o.check and "check" or "call") end
+        pump()
+      end
+    end
+    tick(0.5)
+    maxLevel = math.max(maxLevel, host.engine.level)
+  end
+  run(3)
+  local champ = host.engine:Champion()
+  assert(maxLevel > 1 or T.now() < 180, "blinds went up (unless it ended inside level 1)")
+  for name, s in pairs(sessions) do
+    local places = {}
+    for _, seat in ipairs(s.view.seats) do places[#places + 1] = seat.place or 0 end
+    table.sort(places)
+    assert(places[1] == 1 and places[2] == 2 and places[3] == 3, name .. " sees places " .. table.concat(places, ","))
+    assert(logHas(s, champ .. " wins the tournament!"), name .. " told who won")
+    local st = s:Standings()
+    assert(st[1].name == champ and st[1].place == 1 and st[2].place == 2 and st[3].place == 3, "standings by place")
+  end
+  local hands = host.engine.handNo
+  run(40); assert(host.engine.handNo == hands, "no more hands after the tournament")
+  print("tournament ok (" .. hands .. " hands, level " .. maxLevel .. ")")
+  reset()
+  -- blind clock: level 2 after 3 minutes, announced with the deal
+  local h2 = mk("Host"); local b2 = mk("Bob")
+  h2:OpenTable{sb=10, bb=20, stack=100000, turnTime=20, pace = "fast", tourney = 3}; pump()
+  b2:Join("Host"); pump()
+  for _ = 1, 200 do playOn(nil, 1) if h2.engine.level > 1 then break end end
+  assert(h2.engine.level == 2 and T.now() >= 180 and T.now() < 215, "level 2 at " .. T.now())
+  run(4)
+  assert(logHas(b2, "Blinds go up to 15/30 %(level 2%)"), "level change announced")
+  assert(b2.view.sb == 15 and b2.view.tourney.level == 2)
+  -- sitting out in a tournament: dealt in and folded at once
+  b2:SetAway(true); pump()
+  local t0, hn = T.now(), h2.engine.handNo
+  for _ = 1, 60 do playOn({ Bob = true }, 1) if h2.engine.handNo >= hn + 2 then break end end
+  assert(h2.engine.handNo >= hn + 2 and T.now() - t0 < 40, "away player doesn't hold the tournament up")
+  print("blind clock ok")
+  reset()
+end
+
+-- Host reload recovery --------------------------------------------------------------
+do
+  local saved
+  local clock = 1000
+  local function hostEnv() return { save = function(t) saved = t end, clock = function() return clock end } end
+  local host = mk("Host", nil, hostEnv()); local bob = mk("Bob"); local cat = mk("Cat")
+  host:OpenTable{sb=10, bb=20, stack=500, turnTime=30, pace = "fast", rebuys = 2, theme = "horde"}; pump()
+  bob:Join("Host"); cat:Join("Host"); pump()
+  -- play a few hands, then stop in the middle of one
+  for _ = 1, 200 do playOn(nil, 1) if host.engine.handNo >= 4 and host.engine.hand.street == Engine.FLOP then break end end
+  local hand = host.engine.hand
+  assert(hand.street == Engine.FLOP and saved and saved.handNo == hand.no - 1, "saved after the last finished hand")
+  local total = 0
+  for _, s in ipairs(saved.seats) do total = total + s.chips end
+  assert(total == 1500, "the save holds all the chips: " .. total)
+  local before = {}
+  for _, s in ipairs(saved.seats) do before[s.name] = s.chips end
+  -- the host reloads: a brand new session with nothing but the save
+  sessions.Host = nil
+  dropTimers()   -- the old host's timers died with it
+  local host2 = mk("Host", nil, hostEnv())
+  assert(host2:RestoreTable(saved), "table restored")
+  pump()
+  assert(host2.isHost and host2.theme == "horde" and host2.engine.rebuys == 2 and #host2.engine.seats == 3)
+  for _, s in ipairs(host2.engine.seats) do assert(s.chips == before[s.name], s.name .. " has the chips from the last finished hand") end
+  assert(bob.host == "Host" and bob.view.street == nil, "players are still seated and the cut-off hand is gone")
+  assert(logHas(bob, "Host is back"), "players are told")
+  run(8)
+  assert(host2.engine.hand and host2.engine.hand.no == hand.no + 1, "a fresh hand with a new number")
+  for _ = 1, 60 do playOn(nil, 1) end
+  assert(host2.engine.handNo > hand.no + 2, "the game carries on")
+  local t2 = 0
+  for _, s in ipairs(host2.engine.seats) do t2 = t2 + s.chips end
+  local pot = (host2.engine.hand and host2.engine.hand.street < Engine.DONE) and host2.engine:Pot() or 0
+  assert(t2 + pot == 1500, "no chips lost or made: " .. (t2 + pot))
+  for name, s in pairs(sessions) do if name ~= "Host" then assert(s.hand.verified ~= false, name .. " still verifies decks") end end
+  -- closing the table clears the save; a save without my seat is refused
+  host2:CloseTable(); assert(saved == nil, "closing clears the save")
+  local other = mk("Zed")
+  assert(not other:RestoreTable({ opts = { sb = 1, bb = 2 }, seats = { { name = "Nobody", chips = 5 } } }))
+  print("host reload ok")
+  reset()
+end
+
+-- Spectators ------------------------------------------------------------------------
+do
+  local host = mk("Host"); local bob = mk("Bob"); local eve = mk("Eve")
+  host:OpenTable{sb=10, bb=20, stack=500, turnTime=30, pace = "fast", maxSeats = 3}; pump()
+  bob:Join("Host"); pump()
+  eve:FindTables(); pump()
+  run(6)
+  assert(eve:Watch("Host")); pump()
+  assert(eve.spectating and eve.host == "Host" and eve.view and #eve.view.seats == 2, "watcher got the table at once")
+  assert(#host.engine.seats == 2, "watching takes no seat")
+  for _ = 1, 40 do playOn(nil, 1) end
+  assert(eve.host == "Host" and eve.spectating, "still watching after several hands")
+  assert(#eve.history >= 2 and eve.hand.verified ~= false, "watcher sees results and can check the deck")
+  assert(eve:MyOptions() == nil and not eve.hand.hole, "watcher has no cards and no turn")
+  for _, s in ipairs(host.engine.hand.order) do assert(s.name ~= "Eve") end
+  for entry in pairs(host.engine.hand.seeds) do assert(entry ~= "Eve", "watcher adds no seed") end
+  eve:Emote(1); pump()
+  -- take a seat
+  eve:TakeSeat(); pump()
+  assert(#host.engine.seats == 3 and not eve.spectating and eve.me == "Eve" and logHas(eve, "You took a seat"))
+  for _ = 1, 30 do playOn(nil, 1) end
+  assert(host.engine:InHand("Eve") or host.engine.handNo > 0)
+  -- a full table can still be watched, and leaving is quiet
+  local zed = mk("Zed"); zed:FindTables(); pump()
+  assert(zed:Watch("Host")); pump()
+  zed:TakeSeat(); pump()
+  assert(zed.spectating and logHas(zed, "table is full"))
+  zed:Leave(); pump()
+  assert(not zed.host and #host.engine.seats == 3)
+  print("spectators ok")
   reset()
 end
 print("features ok")

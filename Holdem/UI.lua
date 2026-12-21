@@ -1088,6 +1088,11 @@ function UI.RefreshStandings()
             else r.net:SetTextColor(0.85, 0.85, 0.85) end
             r.line:SetText(("Won %d of %d hands"):format(e.won, e.hands))
             r.best:SetText(e.biggest > 0 and ("Biggest pot " .. Comma(e.biggest)) or ("Stack " .. Comma(e.chips)))
+            if e.place == 1 then
+                r.best:SetText("|cffffd100Tournament winner|r")
+            elseif e.place and e.chips == 0 then
+                r.best:SetText("Out in " .. ns.Session.Ordinal(e.place) .. " place")
+            end
             r:Show()
         else
             r:Hide()
@@ -1313,6 +1318,7 @@ function UI.RefreshSettings()
     c.minimap:SetChecked(not db.minimapHidden)
     c.notify:SetChecked(db.notify)
     c.keys:SetChecked(db.keys)
+    c.muck:SetChecked(db.muck)
     c.scale:Follow(math.floor((db.scale or 1) * 100 + 0.5))
     c.scaleValue:SetText(math.floor((db.scale or 1) * 100 + 0.5) .. "%")
     local pace = (sess.isHost and sess.pace) or db.pace or "normal"
@@ -1327,7 +1333,7 @@ function UI.ToggleSettings(show)
     if not c then
         local f, db = UI.frame, UI.db
         c = CreateFrame("Frame", nil, f, BACKDROP)
-        c:SetSize(360, 372)
+        c:SetSize(360, 438)
         c:SetPoint("CENTER", f, "CENTER", 0, 30)
         c:SetFrameLevel(f:GetFrameLevel() + 120)
         c:EnableMouse(true)
@@ -1360,6 +1366,11 @@ function UI.ToggleSettings(show)
             UI.UpdateMinimapButton()
         end)
         c.notify = box("Tell me in chat when a table opens", nil, function(_, on) db.notify = on end)
+        c.muck = box("Muck my losing hands", "Beaten at a showdown, your cards stay face down unless you were the one called.",
+            function(_, on)
+                db.muck = on
+                UI.session:SetMuck(on)
+            end)
         c.keys = box("Keyboard shortcuts on my turn", "F folds, C checks or calls, R raises the amount shown. Only while this window is open and it is your turn.",
             function(_, on)
                 db.keys = on
@@ -1631,6 +1642,11 @@ function UI.UpdateMinimapButton()
 end
 
 UI.REBUY_CHOICES = { -1, 0, 1, 2, 3, 5 }
+UI.TOURNEY_CHOICES = { 0, 3, 5, 10 }
+function UI.TourneyLabel(n)
+    if not n or n <= 0 then return "Off" end
+    return n .. " min levels"
+end
 function UI.RebuyLabel(n)
     n = tonumber(n) or -1
     if n < 0 then return "Unlimited" elseif n == 0 then return "Off" end
@@ -1681,19 +1697,41 @@ function UI.CreateLobby(f)
         { key = "maxSeats", label = "Seats (2-6)", icon = "chair" },
         { key = "turnTime", label = "Turn timer (sec)", icon = "timer" },
         { key = "rebuys", label = "Rebuys per player", icon = "rebuy" },
+        { key = "tourney", label = "Tournament", icon = "cards" },
     }
     UI.hostFields = {}
     for i, fd in ipairs(fields) do
-        local y = 146 + (i - 1) * 44
-        local ic = LobbyIcon(l, fd.icon, 40)
+        local y = 142 + (i - 1) * 38
+        local ic = LobbyIcon(l, fd.icon, 34)
         At(ic, 64, y)
         local lab = LobbyText(l, 15, 1, 0.93, 0.8)
         lab:SetText(fd.label)
         At(lab, 94, y, "LEFT")
-        if fd.key == "rebuys" then
+        if fd.key == "tourney" then
+            -- Off, or a tournament with blinds going up every 3, 5 or 10 minutes.
+            local b
+            b = PlaqueButton(l, "", 124, 32, 12, nil, function(_, button)
+                local i0 = 1
+                for k, v in ipairs(UI.TOURNEY_CHOICES) do if v == (db.tourney or 0) then i0 = k end end
+                local n = #UI.TOURNEY_CHOICES
+                i0 = button == "RightButton" and ((i0 - 2) % n + 1) or (i0 % n + 1)
+                db.tourney = UI.TOURNEY_CHOICES[i0]
+                UI.RefreshLobby()
+            end)
+            b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            At(b, 264, y)
+            b:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:AddLine("Tournament")
+                GameTooltip:AddLine("Everyone starts with the same chips and plays until one player has them all. The blinds go up on a clock, there are no rebuys, nobody can join once the first hand is dealt, and players are ranked as they go out.", 0.8, 0.8, 0.8, true)
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            UI.tourneyChoice = b
+        elseif fd.key == "rebuys" then
             -- Cycles Unlimited, Off, 1, 2, 3, 5. Right-click goes back.
             local b
-            b = PlaqueButton(l, "", 104, 34, 13, nil, function(_, button)
+            b = PlaqueButton(l, "", 104, 32, 13, nil, function(_, button)
                 local i0 = 1
                 for k, v in ipairs(UI.REBUY_CHOICES) do if v == db.rebuys then i0 = k end end
                 local n = #UI.REBUY_CHOICES
@@ -1706,12 +1744,12 @@ function UI.CreateLobby(f)
             b:SetText(UI.RebuyLabel(db.rebuys))
             UI.rebuyChoice = b
         else
-            local e = GoldBox(l, 88, 32)
+            local e = GoldBox(l, 88, 30)
             At(e, 282, y)
             e:SetText(tostring(db[fd.key]))
             UI.hostFields[fd.key] = e
         end
-        if i < #fields then Divider(l, 48, 324, y + 22) end
+        if i < #fields then Divider(l, 48, 324, y + 19) end
     end
 
     -- Where to open it: your party or raid, or the whole guild.
@@ -1737,6 +1775,7 @@ function UI.CreateLobby(f)
         opts.bb = math.max(opts.sb, opts.bb)
         for k, v in pairs(opts) do db[k] = v end
         opts.rebuys = db.rebuys or -1
+        opts.tourney = db.tourney or 0
         opts.scope = db.scope == "guild" and "guild" or "group"
         if opts.scope == "guild" and not ns.Net.InGuild() then
             UI.session:Log("|cffff8040You're not in a guild. Pick Party / Raid instead.|r")
@@ -1782,10 +1821,14 @@ function UI.CreateLobby(f)
         row.info:SetPoint("LEFT", 88, -10)
         row.rebuys = LobbyText(row, 11, 0.75, 0.72, 0.62)
         row.rebuys:SetPoint("LEFT", 88, -28)
-        row.join = PlaqueButton(row, "Join", 118, 46, 18, nil, function()
+        row.join = PlaqueButton(row, "Join", 118, 36, 17, nil, function()
             if row.host then UI.session:Join(row.host) end
         end)
-        row.join:SetPoint("RIGHT", -6, 0)
+        row.join:SetPoint("RIGHT", -6, 14)
+        row.watch = PlaqueButton(row, "Watch", 118, 26, 12, nil, function()
+            if row.host then UI.session:Watch(row.host) UI.Refresh() end
+        end)
+        row.watch:SetPoint("RIGHT", -6, -20)
         local d = row:CreateTexture(nil, "ARTWORK")
         d:SetTexture(LOBBY .. "divider.blp")
         d:SetSize(450, 28)
@@ -1828,16 +1871,24 @@ function UI.RefreshLobby()
                     Comma(t.sb), Comma(t.bb), t.count or 0, t.maxSeats or 6, Comma(t.stack)))
             end
             row.rebuys:SetText(RebuyInfo(t.rebuys) .. " per player")
+            if (t.tourney or 0) > 0 then
+                row.rebuys:SetText(t.started and "|cffffd100Tournament|r  ·  started, watch only"
+                    or ("|cffffd100Tournament|r  ·  " .. t.tourney .. " min levels"))
+            end
             UI.SetPortrait(row.portrait, t.host)
             local pending = s.pendingHost == t.host
             row.join:SetText(pending and "..." or "Join")
-            row.join:SetActive(not pending and t.count < (t.maxSeats or 6))
+            row.join:SetActive(not pending and t.count < (t.maxSeats or 6) and not t.started)
             row:Show()
         else
             row:Hide()
         end
     end
     UI.noTables:SetShown(#list == 0)
+    UI.tourneyChoice:SetText(UI.TourneyLabel(UI.db.tourney))
+    local tourney = (UI.db.tourney or 0) > 0
+    UI.rebuyChoice:SetText(tourney and "Off" or UI.RebuyLabel(UI.db.rebuys))
+    UI.rebuyChoice:SetActive(not tourney)
     for _, b in ipairs(UI.scopeBtns) do b:SetActive(true) b:SetSelected(b.scope == (UI.db.scope or "group")) end
     local last = s.log[#s.log]
     UI.lobbyStatus:SetText(last or "")
@@ -2175,6 +2226,35 @@ function UI.CreateTable(f)
     end)
     UI.inviteBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     UI.inviteBtn:Hide()
+    -- After a hand you may turn your cards over for the table (you never
+    -- have to): shown when you won without a showdown, folded, or mucked.
+    UI.showBtn = PlaqueButton(t, "Show my cards", 170, 28, 12, "swap", function() s():ShowCards() end)
+    UI.showBtn:SetPoint("BOTTOMLEFT", t, "BOTTOMLEFT", 524, 137)
+    UI.showBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Show my cards")
+        GameTooltip:AddLine("Turns your two cards face up for everyone until the next hand. Nobody has to show a hand that wasn't called.", 0.8, 0.8, 0.8, true)
+        GameTooltip:Show()
+    end)
+    UI.showBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    UI.showBtn:Hide()
+    -- Watching without a seat: sit down when there's room.
+    UI.seatBtn = PlaqueButton(t, "Take a seat", 150, 28, 12, nil, function() s():TakeSeat() end)
+    UI.seatBtn:SetPoint("BOTTOMLEFT", t, "BOTTOMLEFT", 16, 137)
+    UI.seatBtn:Hide()
+    UI.watchText = Text(t, 12, "OUTLINE", 1, 0.93, 0.8)
+    UI.watchText:SetPoint("LEFT", UI.seatBtn, "RIGHT", 10, 0)
+    UI.watchText:Hide()
+    -- Tournament: blind level and the clock, where Top up sits in a cash game.
+    UI.tourneyText = Text(t, 11, "OUTLINE", 1, 0.86, 0.45)
+    UI.tourneyText:SetPoint("LEFT", t, "BOTTOMLEFT", 182, 151)
+    UI.tourneyText:SetJustifyH("LEFT")
+    UI.tourneyPill = t:CreateTexture(nil, "ARTWORK")
+    UI.tourneyPill:SetTexture(MEDIA .. "lobby\\input.blp")
+    UI.tourneyPill:SetPoint("TOPLEFT", UI.tourneyText, "TOPLEFT", -10, 5)
+    UI.tourneyPill:SetPoint("BOTTOMRIGHT", UI.tourneyText, "BOTTOMRIGHT", 10, -5)
+    UI.tourneyPill:SetDrawLayer("BACKGROUND")
+    UI.tourneyText:Hide() UI.tourneyPill:Hide()
     UI.waitText = Text(bar, 13, "OUTLINE", 0.9, 0.9, 0.95)
     UI.waitText:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 470, 36)
 
@@ -2453,7 +2533,7 @@ local function PayWinners(v, handInfo, slotOf)
     -- A pot won because everyone folded shows only the banner.
     local w1 = handInfo.winners[1]
     local holes = handInfo.revealedHoles and handInfo.revealedHoles[w1.name]
-    local showdown = handInfo.shown and #handInfo.shown > 1 and holes and handInfo.fullBoard
+    local showdown = handInfo.showdown and holes and handInfo.fullBoard
     if showdown and UI.ShowShowcase then
         local cards = Cards.Split(holes .. handInfo.fullBoard)
         local _, _, best = Cards.Best(cards)
@@ -2486,6 +2566,7 @@ function UI.RefreshTable()
     local sess = UI.session
     local v, h = sess.view, sess.hand
     UI.frame.title:SetText(sess.host and (sess.host .. "'s table") or "Hold'em")
+    if sess.spectating and sess.host then UI.frame.title:SetText("Watching " .. sess.host) end
     if not v then
         -- away from a table: back to your own style
         local own = UI.db.theme or "tavern"
@@ -2526,7 +2607,7 @@ function UI.RefreshTable()
 
     -- Board
     local boardStr = v.board or ""
-    if done and handInfo and handInfo.fullBoard and handInfo.shown and #handInfo.shown > 1 then
+    if done and handInfo and handInfo.fullBoard and handInfo.showdown then
         boardStr = handInfo.fullBoard
     end
     local boardCards = Cards.Split(boardStr)
@@ -2578,8 +2659,14 @@ function UI.RefreshTable()
         for _, w in ipairs(handInfo.winners) do winners[w.name] = w end
     end
     local shown = {}
-    if done and handInfo and handInfo.shown and #handInfo.shown > 1 and handInfo.revealedHoles then
-        for _, name in ipairs(handInfo.shown) do shown[name] = handInfo.revealedHoles[name] end
+    local chose = {}        -- turned over by choice after the hand
+    if done and handInfo and handInfo.revealedHoles then
+        if handInfo.showdown and handInfo.shown then
+            for _, name in ipairs(handInfo.shown) do shown[name] = handInfo.revealedHoles[name] end
+        end
+        for name in pairs(handInfo.volShown or {}) do
+            if not shown[name] then shown[name], chose[name] = handInfo.revealedHoles[name], true end
+        end
     end
     for _, seat in ipairs(UI.seats) do seat:Hide() end
     for _, b in ipairs(UI.bets) do b:Hide() end
@@ -2602,8 +2689,14 @@ function UI.RefreshTable()
             seat.ring:SetVertexColor(toAct and 1 or 0.8, toAct and 0.82 or 0.8, toAct and 0 or 0.8)
             if toAct then
                 seat:SetTag("...", 1, 0.82, 0, true)       -- countdown filled by UpdateTimer
+            elseif s.place and s.place > 1 and s.chips == 0 then
+                seat:SetTag("OUT  ·  " .. ns.Session.Ordinal(s.place):upper(), 0.3, 0.3, 0.32)
+            elseif p and chose[s.name] then
+                seat:SetTag("SHOWS", 0.2, 0.45, 0.7)
             elseif p and p.folded then
                 seat:SetTag("FOLD", 0.42, 0.42, 0.42)
+            elseif p and done and handInfo and handInfo.showdown and not shown[s.name] then
+                seat:SetTag("MUCK", 0.42, 0.42, 0.42)
             elseif p and p.allin then
                 seat:SetTag("ALL-IN", 0.8, 0.12, 0.14)
             elseif p and p.last and TAGS[p.last] then
@@ -2619,12 +2712,16 @@ function UI.RefreshTable()
                 seat:SetTag(nil)
             end
         end
-        seat:SetAlpha((p and p.folded) and 0.6 or 1)
+        seat:SetAlpha((p and p.folded and not chose[s.name]) and 0.6 or 1)
 
         -- Cards
         local c1, c2 = seat.cards[1], seat.cards[2]
-        if not p or p.folded or dealing then
+        if not p or dealing or (p.folded and not chose[s.name]) then
             c1:Reset(); c2:Reset()
+        elseif chose[s.name] and s.name ~= sess.me then
+            local cs = Cards.Split(shown[s.name])
+            if c1.shown == nil then c1:SetFace("back") c2:SetFace("back") end
+            c1:FlipTo(cs[1], 0, 0.15); c2:FlipTo(cs[2], 0, 0.4)
         elseif s.name == sess.me and handInfo and handInfo.hole then
             local cs = Cards.Split(handInfo.hole)
             c1:FlipTo(cs[1], 0, T.myFlip); c2:FlipTo(cs[2], 0, T.myFlip + 0.3)
@@ -2695,7 +2792,7 @@ function UI.RefreshTable()
     if showAuto then UI.waitText:SetText("") end
 
     -- Host / player controls
-    UI.leaveBtn:SetText(sess.isHost and "Close table" or "Leave")
+    UI.leaveBtn:SetText(sess.isHost and "Close table" or (sess.spectating and "Stop watching" or "Leave"))
     UI.dealBtn:SetShown(sess.isHost)
     if sess.isHost then
         local eh = sess.engine.hand
@@ -2719,7 +2816,22 @@ function UI.RefreshTable()
         UI.topupBtn:SetText(mySeat.topup and "Top up queued" or ("Top up to " .. Comma(v.stack)))
         UI.topupBtn:SetSelected(not mySeat.topup)
     end
-    UI.inviteBtn:SetShown(sess.isHost and #v.seats < (v.maxSeats or 6))
+    local started = v.tourney and v.handNo > 0
+    UI.inviteBtn:SetShown(sess.isHost and #v.seats < (v.maxSeats or 6) and not started)
+    -- Show my cards: the hand is over, I was dealt in, and they are still hidden.
+    local canShowCards = done and handInfo and handInfo.done and handInfo.hole and handInfo.revealedHoles
+        and meP and not shown[sess.me] and true or false
+    UI.showBtn:SetShown(canShowCards)
+    -- Watching
+    local watching = sess.spectating and true or false
+    UI.seatBtn:SetShown(watching and not started)
+    UI.watchText:SetShown(watching and not v.tourney)
+    if watching then
+        local room = #v.seats < (v.maxSeats or 6) and not started
+        UI.seatBtn:SetActive(room)
+        UI.watchText:SetText(room and "Watching" or "Watching  ·  table full")
+    end
+    UI.UpdateTourney()
     local myInHand = meP and inHand and not done
     local canShow = mySeat and mySeat.chips == 0 and limit ~= 0 and (left == nil or left > 0) and not myInHand
     UI.rebuyBtn:SetShown(canShow and true or false)
@@ -2748,9 +2860,55 @@ function UI.UpdatePills()
     end
 end
 
+-- Tournament line: level, blinds, and time to the next level.
+function UI.UpdateTourney()
+    local sess = UI.session
+    local v = sess and sess.view
+    local tm = v and v.tourney
+    if not UI.tourneyText then return end
+    if not tm or not sess.host then
+        UI.tourneyText:Hide() UI.tourneyPill:Hide()
+        return
+    end
+    local champ
+    for _, s in ipairs(v.seats) do if s.place == 1 then champ = s.name end end
+    local text
+    if champ then
+        text = "Tournament over"
+    else
+        text = ("Level %d  ·  %s/%s"):format(tm.level, Comma(v.sb or 0), Comma(v.bb or 0))
+        if v.handNo == 0 then
+            text = text .. ("  ·  %d min levels"):format(tm.minutes)
+        elseif tm.level < #Engine.LEVELS then
+            local left = math.max(0, tm.left - (GetTime() - (v.receivedAt or GetTime())))
+            if left <= 0 then
+                text = text .. "  ·  up next hand"
+            else
+                text = text .. ("  ·  next %d:%02d"):format(math.floor(left / 60), math.floor(left % 60))
+            end
+        end
+    end
+    -- A watcher has no Sit out box there, so the line starts at the edge.
+    local lone = sess.spectating and v.handNo > 0
+    if lone then text = "Watching  ·  " .. text end
+    UI.tourneyText:ClearAllPoints()
+    UI.tourneyText:SetPoint("LEFT", UI.tablePanel, "BOTTOMLEFT", lone and 26 or 182, 151)
+    UI.tourneyText:SetText(text)
+    UI.tourneyText:Show() UI.tourneyPill:Show()
+    -- The winner gets the banner, once.
+    if champ and UI.champShown ~= champ .. ":" .. sess.host then
+        UI.champShown = champ .. ":" .. sess.host
+        UI.ShowBanner(champ .. " wins the tournament!", "Last one standing", 6)
+        Sound("pot_win", 6)
+    elseif not champ then
+        UI.champShown = nil
+    end
+end
+
 function UI.UpdateTimer()
     local sess = UI.session
     local v = sess and sess.view
+    UI.UpdateTourney()
     -- Between hands: count down to the next deal.
     local h = sess and sess.hand
     if v and h and h.done and h.doneAt and h.no == v.handNo and UI.waitText and not sess.paused then

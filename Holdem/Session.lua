@@ -8,7 +8,8 @@
 -- Messages (fields joined with "^"):
 --   Q                      anyone -> group     who is hosting?
 --   T^sb^bb^stack^max^n^scope^rebuys  host -> group/guild  a table is open
---     (rebuys: -1 unlimited, 0 off, N per player)
+--     (rebuys: -1 unlimited, 0 off, N per player; then two more fields:
+--     tournament minutes per blind level or 0, and 1 once it has started)
 --
 -- A table is either a group table (party or raid channel) or a guild table
 -- (guild channel). Whispers carry everything private either way.
@@ -17,14 +18,21 @@
 --   S^1 / S^0              player -> host      sit out from next hand / back
 --   E^n                    player -> host      emote n (1 to 8)
 --   O^name^n               host   -> group     name shows emote n
+--   V^hand                 player -> host      show my cards (after the hand)
+--   P^hand^name            host   -> group     name chose to show their cards
+--   G^1 / G^0              player -> host      muck my losing hands / show them
+--   N                      watcher -> host     send me the table as it stands
 --   K^hand^seed            player -> host      my random seed for this hand
 --   A^hand^kind^amount     player -> host      fold / check / call / raise
---   U^...                  host   -> group     public table state
+--   U^...                  host   -> group     public table state (seats are
+--                          name:chips:rebuys:flags:place; the last field is
+--                          the tournament "minutes:level:seconds left")
 --   H^hand^commit          host   -> group     new hand, sha256 of the secret
 --   D^hand^order^seeds     host   -> group     seat order and seeds used
 --   C^hand^cards           host   -> player    your two hole cards
---   R^hand^secret^winners^shown^wait  host -> group  reveal after the hand
---                          (wait: seconds until the next deal)
+--   R^hand^secret^winners^shown^wait^s  host -> group  reveal after the hand
+--                          (wait: seconds until the next deal; s: there was
+--                          a showdown, even if only the winner showed)
 --   W^name^version         host   -> player    welcome: your seat name
 --   M^text                 host   -> player    error message for you
 --   X                      host   -> group     table closed
@@ -109,6 +117,8 @@ function Session:ResetTable()
     self.paused = false
     self.nextHandPending = nil
     self.versionTold = nil
+    self.spectating = nil    -- watching a table without a seat
+    self.champSaid = nil
     self.timeouts = {}       -- host: turns each player has missed in a row
     self.versionSeen = {}    -- host: players already told about a version gap
     self.scope = "group"     -- "group" or "guild"
@@ -168,7 +178,8 @@ end
 function Session:OnMessage(body, sender, isWhisper)
     if not isWhisper and self:IsMe(sender) then return end   -- our own broadcast echo
     local kind = body:sub(1, 1)
-    if kind == "Q" or kind == "J" or kind == "L" or kind == "B" or kind == "K" or kind == "A" or kind == "Y" or kind == "S" or kind == "E" then
+    if kind == "Q" or kind == "J" or kind == "L" or kind == "B" or kind == "K" or kind == "A" or kind == "Y" or kind == "S" or kind == "E"
+        or kind == "V" or kind == "G" or kind == "N" then
         if self.isHost then self:OnHostMessage(body, sender) end
     else
         self:OnPlayerMessage(body, sender)
@@ -189,6 +200,8 @@ function Session:OpenTable(opts)
     self.theme = opts.theme or "tavern"
     self.scope = opts.scope == "guild" and "guild" or "group"
     self.pace = Session.PACES[opts.pace] and opts.pace or "normal"
+    self.levelStart = nil
+    self.engine.seats[1].muck = self.muckPref and true or nil
     self:AdvertiseTable()
     self:BroadcastState(self.me .. " opened a table.")
     return true
@@ -196,13 +209,15 @@ end
 
 function Session:AdvertiseTable(target)
     local e = self.engine
-    local msg = join("T", e.sb, e.bb, e.stack, e.maxSeats, #e.seats, self.scope, e.rebuys)
+    local msg = join("T", e.sb, e.bb, e.stack, e.maxSeats, #e.seats, self.scope, e.rebuys,
+        e.tourney, (e.tourney > 0 and e.handNo > 0) and 1 or 0)
     if target then self.env.net.Whisper(target, msg) else self.env.net.Broadcast(msg, self.scope) end
 end
 
 function Session:CloseTable()
     if not self.isHost then return end
     self.env.net.Broadcast("X", self.scope)
+    if self.env.save then self.env.save(nil) end
     self:ResetTable()
     self:Log("You closed the table.")
     self:Changed("table")
@@ -213,7 +228,7 @@ function Session:EncodeState(event)
     local seats = {}
     for _, s in ipairs(self.engine.seats) do
         seats[#seats + 1] = s.name .. ":" .. s.chips .. ":" .. (s.rebuys or 0) .. ":"
-            .. (s.away and "a" or "") .. (s.topup and "t" or "")
+            .. (s.away and "a" or "") .. (s.topup and "t" or "") .. ":" .. (s.place or "")
     end
     local players = {}
     for _, p in ipairs(st.players or {}) do
@@ -227,7 +242,73 @@ function Session:EncodeState(event)
     return join("U", st.handNo, st.sb, st.bb, self.engine.stack, st.button, st.street,
         st.board, st.pot, st.currentBet, st.minRaise, st.toAct, timeLeft,
         table.concat(seats, ";"), table.concat(players, ";"), event,
-        self.engine.maxSeats, self.paused and "p" or "", self.theme or "", self.scope, self.engine.rebuys)
+        self.engine.maxSeats, self.paused and "p" or "", self.theme or "", self.scope, self.engine.rebuys,
+        self:TourneyField())
+end
+
+-- Tournament part of the state: "minutes:level:seconds left in the level".
+function Session:TourneyField()
+    local e = self.engine
+    if e.tourney <= 0 then return "" end
+    local left = e.tourney * 60
+    if self.levelStart then left = math.max(0, math.floor(e.tourney * 60 - (self.env.now() - self.levelStart) + 0.5)) end
+    if e.level >= #Engine.LEVELS then left = 0 end
+    return e.tourney .. ":" .. e.level .. ":" .. left
+end
+
+-- Host: what is needed to put the table back after a /reload. Taken only
+-- between hands, so a hand cut off by the reload is simply called off.
+function Session:SaveTable()
+    if not self.isHost or not self.env.save then return end
+    local e = self.engine
+    if e.hand and e.hand.street < Engine.DONE then return end
+    local seats = {}
+    for _, s in ipairs(e.seats) do
+        seats[#seats + 1] = { name = s.name, chips = s.chips, rebuys = s.rebuys or 0, away = s.away, place = s.place, muck = s.muck }
+    end
+    self.env.save({
+        at = self.env.clock and self.env.clock() or 0,
+        opts = { sb = e.baseSb, bb = e.baseBb, stack = e.stack, maxSeats = e.maxSeats, rebuys = e.rebuys,
+            tourney = e.tourney, turnTime = self.turnTime, theme = self.theme, scope = self.scope, pace = self.pace },
+        seats = seats, button = e.button, handNo = e.handNo, level = e.level, paused = self.paused,
+        levelElapsed = self.levelStart and (self.env.now() - self.levelStart) or nil,
+    })
+end
+
+-- Host, after a /reload: seat everyone again with the chips they had when
+-- the last finished hand ended, and carry on.
+function Session:RestoreTable(save)
+    if self.host or type(save) ~= "table" or type(save.opts) ~= "table" or type(save.seats) ~= "table" then return false end
+    local mine
+    for _, s in ipairs(save.seats) do if self:IsMe(s.name) then mine = s.name end end
+    if not mine then return false end
+    local o = save.opts
+    local e = Engine.New(o)
+    for _, s in ipairs(save.seats) do
+        e.seats[#e.seats + 1] = { name = s.name, chips = tonumber(s.chips) or 0, rebuys = tonumber(s.rebuys) or 0,
+            away = s.away and true or nil, place = tonumber(s.place), muck = s.muck and true or nil }
+    end
+    e.button = math.max(0, math.min(#e.seats, tonumber(save.button) or 0))
+    e.handNo = (tonumber(save.handNo) or 0) + 1      -- skip the number of the hand that was cut off
+    e:SetLevel(save.level or 1)
+    self.engine, self.me = e, mine
+    self.history, self.stats = {}, {}
+    self.isHost, self.host = true, mine
+    self.turnTime = tonumber(o.turnTime) or 45
+    self.theme = o.theme or "tavern"
+    self.scope = o.scope == "guild" and "guild" or "group"
+    self.pace = Session.PACES[o.pace] and o.pace or "normal"
+    self.paused = save.paused and true or false
+    self.levelStart = save.levelElapsed and (self.env.now() - save.levelElapsed) or nil
+    self:AdvertiseTable()
+    self:BroadcastState(mine .. " is back, the table carries on. A hand cut off by the reload was called off and its bets returned.")
+    self.env.after(4, function()
+        local cur = e.hand
+        if self.isHost and self.engine == e and not self.paused and (not cur or cur.street == Engine.DONE) and e:CanStart() then
+            self:StartHand()
+        end
+    end)
+    return true
 end
 
 function Session:BroadcastState(event)
@@ -238,6 +319,7 @@ function Session:BroadcastState(event)
     else
         self.deadline = nil
     end
+    self:SaveTable()
     self:HostBroadcast(self:EncodeState(event))
 end
 
@@ -246,12 +328,20 @@ function Session:StartTurnTimer()
     local key = h.no .. ":" .. h.toAct .. ":" .. h.street .. ":" .. h.currentBet
     if self.timerKey == key then return end
     self.timerKey = key
-    self.deadline = self.env.now() + self.turnTime
-    self.env.after(self.turnTime + 0.2, function()
+    -- Sitting out in a tournament: still dealt in, folded straight away.
+    local cur = h.order[h.toAct]
+    local quick = self.engine.tourney > 0 and cur and cur.seat.away
+    local turnTime = quick and 1.5 or self.turnTime
+    self.deadline = self.env.now() + turnTime
+    self.env.after(turnTime + 0.2, function()
         if self.timerKey ~= key or not self.isHost then return end
         local o = self.engine:Options()
         if not o then return end
         local name = o.name
+        if quick then
+            self:HostAct(name, o.check and "check" or "fold")
+            return
+        end
         local missed = (self.timeouts[name] or 0) + 1
         self.timeouts[name] = missed
         self:HostAct(name, o.check and "check" or "fold", nil, name .. " ran out of time.")
@@ -268,6 +358,24 @@ end
 
 function Session:StartHand()
     if not self.isHost then return false end
+    -- Tournament: the clock starts with the first hand, and blinds go up
+    -- between hands once a level's time is used up.
+    local e = self.engine
+    if e.tourney > 0 and e:CanStart() then
+        local now, len = self.env.now(), e.tourney * 60
+        if not self.levelStart then
+            self.levelStart = now
+        else
+            local before = e.level
+            while now - self.levelStart >= len and e.level < #Engine.LEVELS do
+                e:SetLevel(e.level + 1)
+                self.levelStart = self.levelStart + len
+            end
+            if e.level ~= before then
+                self.levelNote = "Blinds go up to " .. e.sb .. "/" .. e.bb .. " (level " .. e.level .. ")."
+            end
+        end
+    end
     local secret = self.env.random() .. self.env.random()
     local commit, err = self.engine:BeginHand(secret)
     if not commit then
@@ -297,6 +405,7 @@ function Session:DealIfReady(no, force)
         self:HostSendTo(p.name, join("C", h.no, p.hole))
     end
     local event = "Hand #" .. h.no .. " dealt. Blinds " .. self.engine.sb .. "/" .. self.engine.bb .. "."
+    if self.levelNote then event = self.levelNote .. " " .. event self.levelNote = nil end
     for _, name in ipairs(self.engine.toppedUp or {}) do
         event = event .. " " .. name .. " topped up to " .. self.engine.stack .. "."
     end
@@ -324,7 +433,7 @@ function Session:AfterChange(event)
     local h = self.engine.hand
     if h and h.street == Engine.DONE and not h.revealed then
         h.revealed = true
-        local showdown = h.results.shown and #h.results.shown > 1
+        local showdown = not h.results.uncontested
         local runout = math.max(0, #(h.board or "") / 2 - (self.boardShown or 0))
         local pace = Session.PACES[self.pace] or Session.PACES.normal
         local wait = showdown and (pace[2] + runout) or pace[1]
@@ -334,7 +443,17 @@ function Session:AfterChange(event)
             winners[#winners + 1] = w.name .. ":" .. w.amount .. ":" .. (w.hand or "")
         end
         self:HostBroadcast(join("R", h.no, h.secret, table.concat(winners, ";"),
-            table.concat(h.results.shown, ","), wait))
+            table.concat(h.results.shown, ","), wait, showdown and "s" or ""))
+        -- Tournament: say who went out, and who won it all.
+        local outs = {}
+        for _, o in ipairs(h.results.out or {}) do
+            if o.place > 1 then outs[#outs + 1] = o.name .. " is out in " .. Session.Ordinal(o.place) .. " place." end
+        end
+        if h.results.champion and self.champSaid ~= h.results.champion then
+            self.champSaid = h.results.champion
+            outs[#outs + 1] = h.results.champion .. " wins the tournament!"
+        end
+        if #outs > 0 then self:BroadcastState(table.concat(outs, " ")) end
         local no = h.no
         self.nextHandPending = true
         self.env.after(wait, function()
@@ -357,6 +476,14 @@ function Session:SetPaused(paused)
         local h = self.engine.hand
         if (not h or h.street == Engine.DONE) and self.engine:CanStart() then self:StartHand() end
     end
+end
+
+function Session.Ordinal(n)
+    local last, last2 = n % 10, n % 100
+    if last == 1 and last2 ~= 11 then return n .. "st" end
+    if last == 2 and last2 ~= 12 then return n .. "nd" end
+    if last == 3 and last2 ~= 13 then return n .. "rd" end
+    return n .. "th"
 end
 
 -- Host: how long the table rests between hands ("fast", "normal", "slow").
@@ -501,6 +628,33 @@ function Session:OnHostMessage(body, sender)
         end
     elseif kind == "Y" then
         self:HostSetTheme(f[2], sender)
+    elseif kind == "N" then
+        -- Someone watching: send them the table as it stands.
+        if not self:Reachable(sender) or self:IsMe(sender) then return end
+        local h = e.hand
+        if h and h.street >= 0 and h.street < Engine.DONE then
+            local order = {}
+            for _, q in ipairs(h.order) do order[#order + 1] = q.name end
+            self:HostSendTo(sender, join("H", h.no, h.commit, "r"))
+            self:HostSendTo(sender, join("D", h.no, table.concat(order, ","), table.concat(h.seedList, ",")))
+        end
+        self:HostSendTo(sender, self:EncodeState())
+    elseif kind == "G" then
+        local _, seat = e:FindSeat(sender)
+        if seat then seat.muck = f[2] == "1" or nil end
+    elseif kind == "V" then
+        -- A player turns their cards over after the hand (they don't have to).
+        local h = e.hand
+        local no = tonumber(f[2])
+        if h and h.no == no and h.street == Engine.DONE and e:InHand(sender) then
+            h.volShown = h.volShown or {}
+            local already = h.volShown[sender]
+            for _, name in ipairs(h.results.shown or {}) do if name == sender then already = true end end
+            if not already then
+                h.volShown[sender] = true
+                self:HostBroadcast(join("P", no, sender))
+            end
+        end
     elseif kind == "E" then
         -- Emotes: seated players only, one every couple of seconds each.
         local n = tonumber(f[2])
@@ -544,6 +698,12 @@ function Session:RemovePlayer(name, event)
     if name == self.me then return end
     local sealing = e.hand and e.hand.street == -1
     e:RemovePlayer(name)
+    -- Leaving a tournament can leave one player holding all the chips.
+    local champ = e:Champion()
+    if champ and self.champSaid ~= champ then
+        self.champSaid = champ
+        event = event .. " " .. champ .. " wins the tournament!"
+    end
     self:AfterChange(event)
     -- They left between the seal and the deal: that hand was called off, so
     -- start a fresh one for whoever is still here.
@@ -615,6 +775,37 @@ function Session:Leave()
     self:Changed("table")
 end
 
+-- Watch a table without sitting down. The host broadcasts everything a
+-- watcher needs anyway; hole cards go by whisper and are never seen.
+function Session:Watch(host)
+    if self.host then return false, "You are already at a table." end
+    local t = self.tables[host]
+    self.history, self.stats = {}, {}
+    self.scope = t and t.scope or self.scope or "group"
+    self.host, self.pendingHost, self.spectating = host, nil, true
+    self:Log("You are watching " .. host .. "'s table.")
+    self:SendToHost("N")
+    self:Changed("table")
+    return true
+end
+
+-- A watcher asks for a seat.
+function Session:TakeSeat()
+    if self.spectating and self.host then self:SendToHost(join("J", self.env.version or "")) end
+end
+
+-- After the hand: turn my cards over for the table.
+function Session:ShowCards()
+    local h = self.hand
+    if h and h.done and h.order then self:SendToHost(join("V", h.no)) end
+end
+
+-- "Muck losing hands": beaten at a showdown, my cards stay face down.
+function Session:SetMuck(on)
+    self.muckPref = on and true or false
+    if self.host and not self.spectating then self:SendToHost(join("G", on and "1" or "0")) end
+end
+
 function Session:Act(kind, amount)
     if not self.hand then return end
     self:SendToHost(join("A", self.hand.no, kind, amount or ""))
@@ -647,10 +838,13 @@ local function decodeState(f)
         scope = f[20] == "guild" and "guild" or "group",
         rebuys = tonumber(f[21]) or -1,
     }
+    local tm, tl, ts = (f[22] or ""):match("^(%d+):(%d+):(%d+)$")
+    if tm then v.tourney = { minutes = tonumber(tm), level = tonumber(tl), left = tonumber(ts) } end
     for entry in (f[14] or ""):gmatch("[^;]+") do
         local p = split(entry, ":")
         v.seats[#v.seats + 1] = { name = p[1], chips = tonumber(p[2]) or 0, rebuys = tonumber(p[3]) or 0,
-            away = (p[4] or ""):find("a") ~= nil, topup = (p[4] or ""):find("t") ~= nil }
+            away = (p[4] or ""):find("a") ~= nil, topup = (p[4] or ""):find("t") ~= nil,
+            place = tonumber(p[5]) }
     end
     for entry in (f[15] or ""):gmatch("[^;]+") do
         local p = split(entry, ":")
@@ -677,6 +871,7 @@ function Session:OnPlayerMessage(body, sender)
             maxSeats = tonumber(f[5]), count = tonumber(f[6]) or 0, seen = now,
             scope = f[7] == "guild" and "guild" or "group",
             rebuys = tonumber(f[8]) or -1,
+            tourney = tonumber(f[9]) or 0, started = f[10] == "1",
         }
         -- A table that showed up without us asking: someone just opened one.
         if isNew and not self.host and now - (self.lastQuery or -100) > 5 then
@@ -709,6 +904,7 @@ function Session:OnPlayerMessage(body, sender)
             self.host, self.pendingHost = sender, nil
             self:Log("You joined " .. sender .. "'s table.")
         end
+        if self.muckPref and not self.isHost then self:SendToHost("G^1") end
         self:Changed("table")
     elseif kind == "U" then
         local v = decodeState(f)
@@ -720,7 +916,11 @@ function Session:OnPlayerMessage(body, sender)
                 if self:IsMe(s.name) then seated = true self.me = s.name end
             end
         end
-        if not seated then
+        if seated and self.spectating then
+            self.spectating = nil
+            self:Log("You took a seat.")
+        end
+        if not seated and not self.spectating then
             if self.host then
                 self:ResetTable()
                 self:Log("You are no longer seated at " .. sender .. "'s table.")
@@ -744,7 +944,7 @@ function Session:OnPlayerMessage(body, sender)
         local no = tonumber(f[2])
         if self.hand and self.hand.no ~= no then self.lastHand = self.hand end
         self.hand = { no = no, commit = f[3], seed = self.env.random(), resync = f[4] == "r" }
-        if not self.hand.resync then self:SendToHost(join("K", no, self.hand.seed)) end
+        if not self.hand.resync and not self.spectating then self:SendToHost(join("K", no, self.hand.seed)) end
         self:Changed("hand")
     elseif kind == "D" then
         local h = self.hand
@@ -779,6 +979,7 @@ function Session:OnPlayerMessage(body, sender)
             h.winners[#h.winners + 1] = { name = p[1], amount = tonumber(p[2]), hand = p[3] ~= "" and p[3] or nil }
         end
         h.shown = (f[5] or "") ~= "" and split(f[5], ",") or {}
+        h.showdown = f[7] == "s" or #h.shown > 1
         self:Verify(h)
         for _, w in ipairs(h.winners) do
             self:Log(w.name .. " wins " .. w.amount .. (w.hand and (" with " .. w.hand) or "") .. ".")
@@ -788,8 +989,21 @@ function Session:OnPlayerMessage(body, sender)
         self:RecordStats(h)
         h.done = true
         h.doneAt = self.env.now()
-        h.nextIn = tonumber(f[6]) or ((#h.shown > 1) and Session.SHOWDOWN_WAIT or Session.NEXT_HAND)
+        h.nextIn = tonumber(f[6]) or (h.showdown and Session.SHOWDOWN_WAIT or Session.NEXT_HAND)
         self:Changed("hand")
+    elseif kind == "P" then
+        local h = self.hand
+        local name = f[3]
+        if h and h.no == tonumber(f[2]) and h.done and name and h.revealedHoles and h.revealedHoles[name] then
+            h.volShown = h.volShown or {}
+            if not h.volShown[name] then
+                h.volShown[name] = true
+                local cards = Cards.Split(h.revealedHoles[name])
+                for i, c in ipairs(cards) do cards[i] = Cards.Pretty and Cards.Pretty(c) or c end
+                self:Log(name .. " shows the " .. table.concat(cards, " and the ") .. ".")
+                self:Changed("hand")
+            end
+        end
     elseif kind == "O" then
         local n = tonumber(f[3])
         if f[2] and n then self:Changed("emote", { name = f[2], id = n }) end
@@ -807,7 +1021,7 @@ end
 Session.HISTORY_MAX = 50
 function Session:RecordHistory(h)
     self.history = self.history or {}
-    local showdown = h.shown and #h.shown > 1 and h.revealedHoles ~= nil
+    local showdown = h.showdown and h.revealedHoles ~= nil
     local entry = { no = h.no, winners = {}, showdown = showdown, board = showdown and h.fullBoard or nil }
     local pot = 0
     for _, w in ipairs(h.winners or {}) do
@@ -852,12 +1066,19 @@ function Session:Standings()
     for i, s in ipairs(v.seats) do
         local t = (self.stats or {})[s.name] or {}
         out[#out + 1] = {
-            name = s.name, chips = s.chips, seat = i,
+            name = s.name, chips = s.chips, seat = i, place = s.place,
             net = s.chips - (v.stack or 0) * (1 + (s.rebuys or 0)),
             hands = t.hands or 0, won = t.won or 0, biggest = t.biggest or 0,
         }
     end
+    local tourney = v.tourney ~= nil
     table.sort(out, function(a, b)
+        if tourney then
+            -- still in by chips, then those who are out by finishing place
+            if (a.chips > 0) ~= (b.chips > 0) then return a.chips > 0 end
+            if a.chips ~= b.chips then return a.chips > b.chips end
+            if (a.place or 99) ~= (b.place or 99) then return (a.place or 99) < (b.place or 99) end
+        end
         if a.net ~= b.net then return a.net > b.net end
         return a.seat < b.seat
     end)
@@ -914,7 +1135,7 @@ function Session:Verify(h)
     if board:sub(1, #seen) ~= seen then return fail("the board was not the one in the sealed deck.") end
     h.fullBoard = board
     -- The best hand that was shown must be among the winners.
-    if #h.shown > 1 then
+    if h.showdown and #h.shown > 0 then
         local best, bestNames = -1, {}
         for _, name in ipairs(h.shown) do
             local cards = Cards.Split(h.revealedHoles[name] .. board)

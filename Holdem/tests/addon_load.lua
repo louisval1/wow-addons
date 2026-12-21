@@ -133,7 +133,25 @@ do
 end
 assert(#U.histTabs == 2); U.histTabs[2]:Click(); assert(U.histPage == "standings" and U.standRows[1]:IsShown() and not U.standRows[2]:IsShown())
 assert(U.standPost:IsShown()); U.histTabs[1]:Click(); assert(U.histPage == "hands")
+-- batch 3: muck setting, saved table, tournament choice
+U.gearBtn:Click()
+U.settings.muck:Click(); assert(HoldemDB.muck == true and s.muckPref == true and s.engine.seats[1].muck == true, "muck wish reaches the host seat")
+U.settings.muck:Click(); assert(HoldemDB.muck == false and not s.engine.seats[1].muck)
+U.gearBtn:Click()
+assert(type(HoldemDB.hostSave) == "table" and HoldemDB.hostSave.seats[1].name == s.me, "host table is saved")
 SlashCmdList.HOLDEM("leave")
+assert(HoldemDB.hostSave == nil, "closing the table clears the save")
+U.Refresh()
+assert(U.tourneyChoice and (HoldemDB.tourney or 0) == 0)
+U.tourneyChoice:Click(); assert(HoldemDB.tourney == 3)
+U.tourneyChoice:Click(nil); U.tourneyChoice:Click(); assert(HoldemDB.tourney == 10)
+U.openBtn:Click()
+assert(s.isHost and s.engine.tourney == 10 and s.engine.rebuys == 0, "tournament table opened from the lobby")
+U.Refresh(); U.UpdateTourney()
+assert(U.tourneyText:IsShown() and U.tourneyText:GetText():find("Level 1"), tostring(U.tourneyText:GetText()))
+assert(not U.topupBtn:IsShown())
+SlashCmdList.HOLDEM("leave")
+HoldemDB.tourney = 0
 print("ADDON LOAD TEST OK")
 -- themes cycle
 for i = 1, 7 do ns.UI.themeBtn._scripts.OnClick() end

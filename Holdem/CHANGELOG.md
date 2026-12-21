@@ -13,6 +13,10 @@
 - New emotes: eight painted faces (thumbs up, laughing, shocked, crying, angry, clapping, heart, skull) that pop up over your seat for everyone at the table.
 - New Standings page in the side panel: who is up and who is down against what they bought in for, hands won and biggest pot. The host can post the standings to chat.
 - New painted art for the side panel, its pull-tab, the checkboxes and the slider.
+- New tournament mode: pick 3, 5 or 10 minute levels when you open a table. Everyone starts with the same chips, the blinds go up on the clock, there are no rebuys or top-ups, nobody can join once the first hand is dealt, and players get a finishing place as they go out. The last player standing is announced as the winner. Sitting out doesn't spare you the blinds in a tournament: you are dealt in and folded.
+- New show or muck: after a hand you can press "Show my cards" to turn your cards over for the table (for example after winning without a showdown). In Settings, "Muck my losing hands" keeps your cards face down when you are beaten at a showdown, unless you were the one who got called.
+- New: the host's table survives a /reload. The table comes back with everyone's chips as they stood after the last finished hand; a hand cut off by the reload is called off and its bets returned.
+- New Watch button in the lobby: watch a table without taking a seat (also when it is full or a tournament has started), and take a seat from there if one is free. Watchers never see hole cards.
 - New "?" button (also `/holdem hands`): a hand rankings sheet with an example of each hand.
 - Fixed: a big all-in that lost to a shorter stack was announced as a "Split pot", because the unmatched chips coming back counted as a win. Uncalled bets now simply go back.
 - Fixed: when everyone folded to a bet, the amount "won" included the winner's own uncalled bet (for example 520 instead of the 50 in blinds).

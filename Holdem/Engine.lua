@@ -21,6 +21,12 @@ function Engine.New(opts)
     e.maxSeats = opts.maxSeats or 6
     -- Rebuys each player may take: -1 unlimited, 0 off, N a set number.
     e.rebuys = tonumber(opts.rebuys) or -1
+    -- Tournament: minutes per blind level (0 = an ordinary cash game). No
+    -- rebuys, nobody joins once it has started, and players who run out of
+    -- chips are out and get a finishing place.
+    e.tourney = math.max(0, tonumber(opts.tourney) or 0)
+    if e.tourney > 0 then e.rebuys = 0 end
+    e.baseSb, e.baseBb, e.level = e.sb, e.bb, 1
     e.seats = {}        -- { name=, chips=, rebuys=used }
     e.button = 0        -- index into seats
     e.handNo = 0
@@ -32,6 +38,32 @@ end
 -- Seating
 ---------------------------------------------------------------------------
 
+-- Blind levels: the starting blinds times these.
+Engine.LEVELS = { 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128 }
+
+-- Sets the blind level. Call it between hands only.
+function Engine:SetLevel(n)
+    n = math.max(1, math.min(#Engine.LEVELS, math.floor(tonumber(n) or 1)))
+    self.level = n
+    local m = Engine.LEVELS[n]
+    self.sb = math.max(1, math.floor(self.baseSb * m + 0.5))
+    self.bb = math.max(self.sb, math.floor(self.baseBb * m + 0.5))
+end
+
+-- The one player left with chips once a tournament has been played down.
+function Engine:Champion()
+    if self.tourney <= 0 or self.handNo == 0 then return end
+    if self.hand and self.hand.street < Engine.DONE then return end
+    local left
+    for _, s in ipairs(self.seats) do
+        if s.chips > 0 then
+            if left then return end
+            left = s
+        end
+    end
+    if left then left.place = 1 return left.name end
+end
+
 function Engine:FindSeat(name)
     for i, s in ipairs(self.seats) do
         if s.name == name then return i, s end
@@ -41,6 +73,7 @@ end
 function Engine:AddPlayer(name)
     if self:FindSeat(name) then return true end
     if #self.seats >= self.maxSeats then return false, "The table is full." end
+    if self.tourney > 0 and self.handNo > 0 then return false, "The tournament has already started. You can watch it." end
     table.insert(self.seats, { name = name, chips = self.stack, rebuys = 0 })
     return true
 end
@@ -143,7 +176,9 @@ end
 ---------------------------------------------------------------------------
 
 -- A seat is dealt in when it has chips and isn't sitting out.
-local function Active(s) return s.chips > 0 and not s.away end
+-- (In a tournament sitting out doesn't spare you the blinds: you are dealt
+-- in and folded.)
+local function Active(s, e) return s.chips > 0 and (not s.away or (e ~= nil and e.tourney > 0)) end
 Engine.Active = Active
 
 -- Sit out from the next hand on (or come back). A hand in progress is not
@@ -159,7 +194,7 @@ function Engine:CanStart()
     if self.hand and self.hand.street < Engine.DONE then return false, "A hand is in progress." end
     local n = 0
     for _, s in ipairs(self.seats) do
-        if Active(s) then n = n + 1 end
+        if Active(s, self) then n = n + 1 end
     end
     if n < 2 then return false, "Need at least 2 players with chips who aren't sitting out." end
     return true
@@ -174,14 +209,14 @@ function Engine:BeginHand(secret)
     local n = #self.seats
     for step = 1, n do
         local i = ((self.button + step - 1) % n) + 1
-        if Active(self.seats[i]) then self.button = i break end
+        if Active(self.seats[i], self) then self.button = i break end
     end
     -- Players in this hand, starting left of the button, button last.
     local order = {}
     for step = 1, n do
         local s = self.seats[((self.button + step - 1) % n) + 1]
-        if Active(s) then
-            order[#order + 1] = { name = s.name, seat = s, bet = 0, total = 0 }
+        if Active(s, self) then
+            order[#order + 1] = { name = s.name, seat = s, bet = 0, total = 0, start = s.chips }
         end
     end
     self.handNo = self.handNo + 1
@@ -306,6 +341,7 @@ function Engine:Act(name, kind, amount)
         local wasBet = h.currentBet == 0
         self:Post(p, amount - p.bet, wasBet and "bet" or "raise")
         if p.allin then p.last = "allin" end
+        h.aggressor = p            -- called at showdown, they must show
         local full = raiseBy >= h.minRaise
         if full then h.minRaise = raiseBy end
         h.currentBet = amount
@@ -384,6 +420,7 @@ function Engine:Advance(includeCurrent)
         return self:Finish()
     end
     h.street = h.street + 1
+    h.aggressor = nil
     h.board = h.fullBoard:sub(1, BOARD_COUNT[h.street] * 2)
     for _, q in ipairs(h.order) do
         if not q.folded and not q.allin then q.last = nil end
@@ -450,7 +487,6 @@ function Engine:Finish()
             for _, c in ipairs(boardCards) do cards[#cards + 1] = c end
             local score, cat = Cards.Best(cards)
             p.score, p.handName = score, Cards.HAND_NAMES[cat]
-            results.shown[#results.shown + 1] = p.name
         end
         -- Build main and side pots from each player's total contribution.
         local remaining = {}
@@ -484,11 +520,38 @@ function Engine:Finish()
         for i, p in ipairs(h.order) do
             if remaining[i] > 0 then p.seat.chips = p.seat.chips + remaining[i] end
         end
+        -- Who turns their cards over. Winners always do, and so does the
+        -- last player to bet or raise on the final round (they were called).
+        -- A beaten player who chose "muck losing hands" keeps theirs hidden.
+        results.mucked = {}
+        for _, p in ipairs(alive) do
+            if (p.won or 0) == 0 and p.seat.muck and p ~= h.aggressor then
+                results.mucked[#results.mucked + 1] = p.name
+            else
+                results.shown[#results.shown + 1] = p.name
+            end
+        end
     end
     for _, p in ipairs(h.order) do
         if p.won and p.won > 0 then
             results.winners[#results.winners + 1] = { name = p.name, amount = p.won, hand = p.handName }
         end
+    end
+    -- Tournament: whoever ran out of chips this hand is out. Going out in
+    -- the same hand, the bigger stack at the start of it places higher.
+    if self.tourney > 0 then
+        local out, left = {}, 0
+        for _, s in ipairs(self.seats) do if s.chips > 0 then left = left + 1 end end
+        for _, p in ipairs(h.order) do
+            if p.seat.chips == 0 and not p.seat.place then out[#out + 1] = p end
+        end
+        table.sort(out, function(a, b) return a.start > b.start end)
+        results.out = {}
+        for i, p in ipairs(out) do
+            p.seat.place = left + i
+            results.out[#results.out + 1] = { name = p.name, place = p.seat.place }
+        end
+        results.champion = self:Champion()
     end
     return results
 end

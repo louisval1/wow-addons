@@ -19,6 +19,17 @@ function Cards.Suit(card)
     return card:sub(2, 2)
 end
 
+local RANK_WORDS = { ["2"] = "2", ["3"] = "3", ["4"] = "4", ["5"] = "5", ["6"] = "6", ["7"] = "7", ["8"] = "8",
+    ["9"] = "9", T = "10", J = "Jack", Q = "Queen", K = "King", A = "Ace" }
+local SUIT_WORDS = { s = "spades", h = "hearts", d = "diamonds", c = "clubs" }
+
+-- "Kh" -> "King of hearts", for the event log.
+function Cards.Pretty(card)
+    local r, s = RANK_WORDS[card:sub(1, 1)], SUIT_WORDS[card:sub(2, 2)]
+    if not r or not s then return card end
+    return r .. " of " .. s
+end
+
 function Cards.NewDeck()
     local deck = {}
     for s = 1, 4 do

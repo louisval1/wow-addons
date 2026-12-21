@@ -1,4 +1,4 @@
-Hold'em 1.6.7-dev3 for World of Warcraft: Forever
+Hold'em 1.6.7-dev4 for World of Warcraft: Forever
 ============================================
 
 No-Limit Texas Hold'em with friends in your party, raid or guild.
@@ -31,8 +31,14 @@ Play
    Short on chips? Top up brings you back to the starting amount for one rebuy.
    You can also drag the bet slider. Keyboard shortcuts (F fold, C check or
    call, R raise) can be turned on in Settings, the gear button at the top left.
+   After a hand, Show my cards turns your cards over for the table if you want.
 7. The "?" button at the top left shows which hand beats which. The host's
    Invite button tells your group or guild in chat that the table is open.
+
+Tournament: set "Tournament" to 3, 5 or 10 minute levels before you open the
+table. Blinds go up on the clock, there are no rebuys, and the last player
+with chips wins. Watch (in the list of open tables) lets you follow a table
+without a seat.
 
 Commands: /holdem (or /poker) opens the window, /holdem leave leaves your
 table (or closes it if you're the host), /holdem find looks for tables,

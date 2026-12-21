@@ -7,6 +7,7 @@ local Net, Session, UI = ns.Net, ns.Session, ns.UI
 local DEFAULTS = {
     stack = 1000, sb = 10, bb = 20, maxSeats = 6, turnTime = 45, rebuys = -1,
     scope = "group", scale = 1, sound = true, notify = true, pace = "normal", keys = false,
+    tourney = 0, muck = false,
 }
 
 local function Print(msg)
@@ -40,12 +41,14 @@ local function OnLoad()
     session = Session.New({
         net = Net,
         version = version,
+        clock = time,
+        save = function(t) HoldemDB.hostSave = t end,
         now = GetTime,
         after = function(sec, fn) C_Timer.After(sec, fn) end,
         random = RandomHex,
         onChange = function(s, what, data)
             if what == "table" or what == "state" then
-                HoldemDB.lastHost = (not s.isHost) and s.host or nil
+                HoldemDB.lastHost = (not s.isHost and not s.spectating) and s.host or nil
                 HoldemDB.lastScope = s.scope
             end
             if what == "newtable" and data and HoldemDB.notify then
@@ -63,9 +66,30 @@ local function OnLoad()
         end,
     })
     ns.session = session
+    session.muckPref = HoldemDB.muck and true or false
     Net.Init(function(body, sender, isWhisper) session:OnMessage(body, sender, isWhisper) end)
     UI.Create(session, HoldemDB)
     if GuildRoster then pcall(GuildRoster) elseif C_GuildInfo and C_GuildInfo.GuildRoster then pcall(C_GuildInfo.GuildRoster) end
+
+    -- After a /reload the host's table comes back as it stood when the last
+    -- finished hand ended (only within ten minutes, and only if the group or
+    -- guild is still there to play with).
+    local sv = HoldemDB.hostSave
+    if type(sv) == "table" and type(sv.opts) == "table" and time() - (tonumber(sv.at) or 0) < 600 then
+        C_Timer.After(3, function()
+            local reach = sv.opts.scope == "guild" and Net.InGuild() or (sv.opts.scope ~= "guild" and Net.GroupChannel())
+            if not session.host and reach and session:RestoreTable(sv) then
+                session:CheckRoster()
+                Print("Your table is back after the reload. |cffffd100/holdem leave|r closes it.")
+                UI.frame:Show()
+                UI.Refresh()
+            else
+                HoldemDB.hostSave = nil
+            end
+        end)
+    else
+        HoldemDB.hostSave = nil
+    end
 
     -- After a /reload, ask to be dealt back in at the table we were sitting at.
     if HoldemDB.lastHost then
