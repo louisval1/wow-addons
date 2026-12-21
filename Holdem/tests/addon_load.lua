@@ -69,6 +69,27 @@ SlashCmdList.HOLDEM("leave")
 print("host now:", s.host, "lobby shown:", ns.UI.lobby:IsShown())
 for i = math.max(1,#s.log-10), #s.log do print("  log:", s.log[i]) end
 print("sounds played:", #SOUNDS_PLAYED, table.concat(SOUNDS_PLAYED, " "):sub(1, 200))
+-- batch 1 widgets build and answer clicks
+local sent = {}
+SendChatMessage = function(text, ch) sent[#sent+1] = ch .. ": " .. text end
+ns.UI.helpBtn:Click(); assert(ns.UI.cheat and ns.UI.cheat:IsShown(), "cheat sheet opens")
+ns.UI.helpBtn:Click(); assert(not ns.UI.cheat:IsShown(), "cheat sheet closes")
+SlashCmdList.HOLDEM("hands"); assert(ns.UI.cheat:IsShown())
+SlashCmdList.HOLDEM("pace slow"); assert(HoldemDB.pace == "slow")
+IsInGroup = function() return true end
+ns.UI.lobby.open = ns.UI.lobby.open
+s:OpenTable{sb=10, bb=20, stack=1000, pace = HoldemDB.pace}
+assert(s.pace == "slow")
+ns.UI.Refresh()
+assert(ns.UI.inviteBtn:IsShown(), "host sees Invite")
+ns.UI.inviteBtn:Click()
+assert(#sent == 1 and sent[1]:find("^PARTY: I opened a Hold'em table"), tostring(sent[1]))
+s.engine.seats[1].chips = 300
+s:BroadcastState()
+assert(ns.UI.topupBtn:IsShown(), "short stack sees Top up")
+ns.UI.topupBtn:Click()
+assert(s.engine.seats[1].chips == 1000 and not ns.UI.topupBtn:IsShown(), "topped up between hands")
+SlashCmdList.HOLDEM("leave")
 print("ADDON LOAD TEST OK")
 -- themes cycle
 for i = 1, 7 do ns.UI.themeBtn._scripts.OnClick() end

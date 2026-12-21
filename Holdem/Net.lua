@@ -196,6 +196,22 @@ function Net.Broadcast(msg, scope)
     return true
 end
 
+-- A plain chat line to the group or guild (the host's table invite).
+-- Returns false when there is nobody to say it to.
+function Net.Chat(text, scope)
+    local channel
+    if scope == "guild" then
+        channel = Net.InGuild() and "GUILD" or nil
+    else
+        channel = Net.GroupChannel()
+    end
+    if not channel then return false end
+    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    if not send then return false end
+    send(text, channel)
+    return true
+end
+
 function Net.Whisper(target, msg)
     sendSplit(msg, "WHISPER", target)
 end

@@ -91,6 +91,46 @@ function Engine:Rebuy(name)
     return true
 end
 
+-- Top up: a short stack goes back to the starting amount. It uses one of
+-- the player's rebuys and, like a rebuy, only happens between hands: asked
+-- for during a hand it waits until the next deal. Asking again while it
+-- waits cancels it. Returns true plus "done", "queued" or "cancelled".
+function Engine:TopUp(name)
+    local _, s = self:FindSeat(name)
+    if not s then return false, "You're not at this table." end
+    if s.topup then s.topup = nil return true, "cancelled" end
+    if s.chips <= 0 then return self:Rebuy(name) end
+    if s.chips >= self.stack then return false, "You already have a full stack." end
+    if self.rebuys == 0 then return false, "Rebuys and top-ups are off at this table." end
+    local left = self:RebuysLeft(s)
+    if left and left <= 0 then return false, "You have no rebuys left." end
+    if self.hand and self.hand.street < Engine.DONE then
+        s.topup = true
+        return true, "queued"
+    end
+    s.chips = self.stack
+    s.rebuys = (s.rebuys or 0) + 1
+    return true, "done"
+end
+
+-- Gives out the top-ups that were waiting for the hand to end.
+function Engine:ApplyTopUps()
+    local names = {}
+    if self.hand and self.hand.street < Engine.DONE then return names end
+    for _, s in ipairs(self.seats) do
+        if s.topup then
+            s.topup = nil
+            local left = self:RebuysLeft(s)
+            if s.chips < self.stack and self.rebuys ~= 0 and not (left and left <= 0) then
+                s.chips = self.stack
+                s.rebuys = (s.rebuys or 0) + 1
+                names[#names + 1] = s.name
+            end
+        end
+    end
+    return names
+end
+
 function Engine:InHand(name)
     if not self.hand then return end
     for _, p in ipairs(self.hand.order) do
@@ -127,6 +167,7 @@ end
 
 -- secret: host's random secret string. Returns the commitment hash.
 function Engine:BeginHand(secret)
+    self.toppedUp = self:ApplyTopUps()
     local ok, err = self:CanStart()
     if not ok then return nil, err end
     -- Move the button to the next seat that has chips.

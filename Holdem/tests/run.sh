@@ -6,6 +6,7 @@ lua5.1 tests/sha.lua
 lua5.1 tests/sha_nobit.lua
 lua5.1 tests/cards.lua
 lua5.1 tests/engine.lua
+lua5.1 tests/features.lua | tail -1
 lua5.1 tests/sim.lua 1 | head -1
 lua5.1 tests/sim.lua 2 afk | head -1
 lua5.1 tests/sim.lua 3 cheat | head -1

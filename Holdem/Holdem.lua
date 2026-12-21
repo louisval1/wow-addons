@@ -6,7 +6,7 @@ local Net, Session, UI = ns.Net, ns.Session, ns.UI
 
 local DEFAULTS = {
     stack = 1000, sb = 10, bb = 20, maxSeats = 6, turnTime = 45, rebuys = -1,
-    scope = "group", scale = 1, sound = true, notify = true,
+    scope = "group", scale = 1, sound = true, notify = true, pace = "normal",
 }
 
 local function Print(msg)
@@ -33,8 +33,13 @@ local function OnLoad()
         if HoldemDB[k] == nil then HoldemDB[k] = v end
     end
 
+    local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    local version = meta and meta(ADDON_NAME, "Version") or nil
+    ns.version = version
+
     session = Session.New({
         net = Net,
+        version = version,
         now = GetTime,
         after = function(sec, fn) C_Timer.After(sec, fn) end,
         random = RandomHex,
@@ -52,6 +57,7 @@ local function OnLoad()
                 UI.frame:Show()      -- it's your turn: pop the table up
             end
             if what == "history" then UI.OnHistory() end
+            if what == "notice" and data then Print(data) end
             UI.Refresh()
         end,
     })
@@ -110,6 +116,9 @@ local HELP = {
     "|cffffd100/holdem sound|r turns the sound effects on or off.",
     "|cffffd100/holdem scale 0.9|r sets the window size (0.5 to 1.6), or drag the bottom-right corner.",
     "|cffffd100/holdem minimap|r shows or hides the minimap button.",
+    "|cffffd100/holdem pace fast|r sets the pause between hands at your table (fast, normal or slow).",
+    "|cffffd100/holdem invite|r tells your group or guild in chat that your table is open.",
+    "|cffffd100/holdem hands|r shows the hand rankings.",
     "|cffffd100/holdem notify|r turns the \"table opened\" chat notice on or off.",
     "|cffffd100/holdem debug|r prints every addon message.",
 }
@@ -144,6 +153,19 @@ SlashCmdList.HOLDEM = function(msg)
     elseif cmd == "notify" then
         HoldemDB.notify = not HoldemDB.notify
         Print("Table-opened notices " .. (HoldemDB.notify and "on." or "off."))
+    elseif cmd == "pace" then
+        if Session.PACES[arg] then
+            HoldemDB.pace = arg
+            if session.isHost then session:SetPace(arg) end
+            Print("Pause between hands: " .. arg .. (session.isHost and "." or " (used when you host a table)."))
+        else
+            Print("Pause between hands is " .. (HoldemDB.pace or "normal") .. ". Use /holdem pace fast, normal or slow.")
+        end
+    elseif cmd == "invite" then
+        if session.isHost then session:Invite() UI.Refresh() else Print("Open a table first, then invite.") end
+    elseif cmd == "hands" or cmd == "help" and arg == "hands" then
+        UI.frame:Show()
+        UI.ToggleCheatSheet(true)
     elseif cmd == "debug" then
         Net.debug = not Net.debug
         Print("Debug messages " .. (Net.debug and "on." or "off."))

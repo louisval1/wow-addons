@@ -649,6 +649,106 @@ function UI.CreateChrome(f)
     snd:SetScript("OnLeave", function() GameTooltip:Hide() end)
     UI.soundBtn = snd
     UI.SetSound(UI.db.sound ~= false)
+
+    -- "?" opens the hand rankings.
+    local help = CreateFrame("Button", nil, f)
+    help:SetSize(30, 30)
+    help:SetPoint("LEFT", snd, "RIGHT", 6, 0)
+    local hbg = help:CreateTexture(nil, "BACKGROUND")
+    hbg:SetTexture(MEDIA .. "circlemask.blp")
+    hbg:SetAllPoints()
+    hbg:SetVertexColor(0.12, 0.08, 0.05, 0.95)
+    local hring = help:CreateTexture(nil, "BORDER")
+    hring:SetTexture(MEDIA .. "circlemask.blp")
+    hring:SetPoint("TOPLEFT", -2, 2)
+    hring:SetPoint("BOTTOMRIGHT", 2, -2)
+    hring:SetVertexColor(0.85, 0.65, 0.25, 1)
+    hring:SetDrawLayer("BACKGROUND", -1)
+    local q = LobbyText(help, 19, 1, 0.86, 0.45, HEADING_FONT)
+    q:SetPoint("CENTER", 0, 0)
+    q:SetText("?")
+    local hhl = help:CreateTexture(nil, "HIGHLIGHT")
+    hhl:SetTexture(MEDIA .. "circlemask.blp")
+    hhl:SetAllPoints()
+    hhl:SetBlendMode("ADD")
+    hhl:SetVertexColor(1, 0.85, 0.4, 0.25)
+    help:SetScript("OnClick", function() UI.ToggleCheatSheet() end)
+    help:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+        GameTooltip:SetText("Hand rankings")
+        GameTooltip:AddLine("Which hand beats which, best first.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    help:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    UI.helpBtn = help
+end
+
+-- Hand rankings, best first, each with an example.
+UI.RANKINGS = {
+    { "Royal flush", "AsKsQsJsTs", "A to 10, all one suit" },
+    { "Straight flush", "9h8h7h6h5h", "Five in a row, one suit" },
+    { "Four of a kind", "QsQhQdQc4s", "Four cards of one rank" },
+    { "Full house", "JhJdJc8s8h", "Three of a kind and a pair" },
+    { "Flush", "KdJd8d6d3d", "Five cards of one suit" },
+    { "Straight", "Tc9d8h7s6c", "Five in a row, any suits" },
+    { "Three of a kind", "7s7h7dKc2s", "Three cards of one rank" },
+    { "Two pair", "AsAh9c9d5h", "Two different pairs" },
+    { "Pair", "KhKcJs7d3c", "Two cards of one rank" },
+    { "High card", "AdJc8h5s2d", "None of the above" },
+}
+
+function UI.ToggleCheatSheet(show)
+    local c = UI.cheat
+    if not c then
+        local f = UI.frame
+        local ROW = 40
+        c = CreateFrame("Frame", nil, f, BACKDROP)
+        c:SetSize(390, 64 + #UI.RANKINGS * ROW)
+        c:SetPoint("CENTER", f, "CENTER", 0, 30)
+        c:SetFrameLevel(f:GetFrameLevel() + 120)
+        c:EnableMouse(true)
+        SetBackdrop(c, { 0.04, 0.04, 0.07, 0.97 }, "Interface\\DialogFrame\\UI-DialogBox-Border", 16)
+        local title = LobbyText(c, 19, 1, 0.82, 0.35, HEADING_FONT)
+        title:SetPoint("TOP", 0, -14)
+        title:SetText("Hand rankings")
+        local sub = LobbyText(c, 11, 0.75, 0.72, 0.62)
+        sub:SetPoint("TOP", 0, -36)
+        sub:SetText("Best at the top. Your best five of seven cards count.")
+        local close = CreateFrame("Button", nil, c, "UIPanelCloseButton")
+        close:SetPoint("TOPRIGHT", 0, 0)
+        for i, r in ipairs(UI.RANKINGS) do
+            local row = CreateFrame("Frame", nil, c)
+            row:SetSize(358, ROW)
+            row:SetPoint("TOP", 0, -52 - (i - 1) * ROW)
+            local num = LobbyText(row, 12, 0.7, 0.68, 0.6)
+            num:SetPoint("LEFT", 0, 0)
+            num:SetWidth(18)
+            num:SetText(i)
+            local name = LobbyText(row, 14, 1, 0.86, 0.45, HEADING_FONT)
+            name:SetPoint("TOPLEFT", 22, -5)
+            name:SetText(r[1])
+            local desc = LobbyText(row, 10, 0.78, 0.76, 0.7)
+            desc:SetPoint("TOPLEFT", 22, -22)
+            desc:SetText(r[3])
+            for k, card in ipairs(Cards.Split(r[2])) do
+                local tex = row:CreateTexture(nil, "ARTWORK")
+                tex:SetSize(24, 34)
+                tex:SetPoint("RIGHT", row, "RIGHT", -(5 - k) * 26, 0)
+                tex:SetTexture(MEDIA .. "cards.blp")
+                tex:SetTexCoord(CardCoords(card))
+            end
+            if i > 1 then
+                local d = row:CreateTexture(nil, "BACKGROUND")
+                d:SetColorTexture(1, 0.82, 0.35, 0.12)
+                d:SetSize(358, 1)
+                d:SetPoint("TOP", 0, 1)
+            end
+        end
+        c:Hide()
+        UI.cheat = c
+    end
+    if show == nil then show = not c:IsShown() end
+    c:SetShown(show)
 end
 
 function UI.SetSound(on)
@@ -1176,6 +1276,7 @@ function UI.CreateLobby(f)
             return
         end
         opts.theme = db.theme or "tavern"
+        opts.pace = db.pace
         UI.session:OpenTable(opts)
         UI.Refresh()
     end)
@@ -1553,6 +1654,28 @@ function UI.CreateTable(f)
     -- the action buttons in the middle of the bar.
     UI.rebuyBtn = PlaqueButton(bar, "Rebuy", 200, 46, 18, "rebuy", function() s():Rebuy() end)
     UI.rebuyBtn:SetPoint("BOTTOM", bar, "BOTTOMLEFT", 590, 20)
+    -- Top up and Invite sit in the strip between the table and the console.
+    UI.topupBtn = PlaqueButton(t, "Top up", 150, 28, 12, nil, function() s():TopUp() end)
+    UI.topupBtn:SetPoint("BOTTOMLEFT", t, "BOTTOMLEFT", 178, 137)
+    UI.topupBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Top up")
+        GameTooltip:AddLine("Brings your stack back up to the starting amount. It uses one of your rebuys and happens between hands: pressed during a hand it waits for the next deal. Press again to cancel.", 0.8, 0.8, 0.8, true)
+        GameTooltip:Show()
+    end)
+    UI.topupBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    UI.topupBtn:Hide()
+    UI.inviteBtn = PlaqueButton(t, "Invite", 112, 28, 12, "party", function() s():Invite() UI.Refresh() end)
+    UI.inviteBtn:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", -16, 137)
+    UI.inviteBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Invite")
+        GameTooltip:AddLine("Posts a line in " .. (s().scope == "guild" and "guild" or "party or raid")
+            .. " chat saying your table is open.", 0.8, 0.8, 0.8, true)
+        GameTooltip:Show()
+    end)
+    UI.inviteBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    UI.inviteBtn:Hide()
     UI.waitText = Text(bar, 13, "OUTLINE", 0.9, 0.9, 0.95)
     UI.waitText:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 470, 36)
 
@@ -2082,6 +2205,16 @@ function UI.RefreshTable()
     -- have rebuys left. It works between hands only.
     local limit = v.rebuys or -1
     local left = mySeat and limit >= 0 and math.max(0, limit - (mySeat.rebuys or 0)) or nil
+    -- Top up: a short stack back to the starting amount, at the cost of a
+    -- rebuy. Queued during a hand, given out before the next deal.
+    local canTop = mySeat and mySeat.chips > 0 and mySeat.chips < (v.stack or 0)
+        and limit ~= 0 and (left == nil or left > 0)
+    UI.topupBtn:SetShown(canTop and true or false)
+    if canTop then
+        UI.topupBtn:SetText(mySeat.topup and "Top up queued" or ("Top up to " .. Comma(v.stack)))
+        UI.topupBtn:SetSelected(not mySeat.topup)
+    end
+    UI.inviteBtn:SetShown(sess.isHost and #v.seats < (v.maxSeats or 6))
     local myInHand = meP and inHand and not done
     local canShow = mySeat and mySeat.chips == 0 and limit ~= 0 and (left == nil or left > 0) and not myInHand
     UI.rebuyBtn:SetShown(canShow and true or false)

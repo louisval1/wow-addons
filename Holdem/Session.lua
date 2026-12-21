@@ -12,7 +12,8 @@
 --
 -- A table is either a group table (party or raid channel) or a guild table
 -- (guild channel). Whispers carry everything private either way.
---   J / L / B              player -> host      join / leave / rebuy
+--   J^version / L / B      player -> host      join / leave / rebuy
+--   B^t                    player -> host      top up a short stack
 --   S^1 / S^0              player -> host      sit out from next hand / back
 --   K^hand^seed            player -> host      my random seed for this hand
 --   A^hand^kind^amount     player -> host      fold / check / call / raise
@@ -22,7 +23,7 @@
 --   C^hand^cards           host   -> player    your two hole cards
 --   R^hand^secret^winners^shown^wait  host -> group  reveal after the hand
 --                          (wait: seconds until the next deal)
---   W^name                 host   -> player    welcome: your seat name
+--   W^name^version         host   -> player    welcome: your seat name
 --   M^text                 host   -> player    error message for you
 --   X                      host   -> group     table closed
 
@@ -38,6 +39,28 @@ Session.NEXT_HAND = 7        -- seconds between hands when everyone folded
 Session.SHOWDOWN_WAIT = 14   -- after a showdown: time to see what won,
                              -- plus a second for each card still to run out
 Session.TABLE_TTL = 30       -- seconds a discovered table stays listed
+-- The host picks how long the table rests between hands:
+-- { after everyone folded, after a showdown }.
+Session.PACES = { fast = { 4, 9 }, normal = { 7, 14 }, slow = { 10, 20 } }
+Session.PACE_ORDER = { "fast", "normal", "slow" }
+Session.AFK_TIMEOUTS = 2     -- turns missed in a row before you're sat out
+Session.INVITE_EVERY = 30    -- seconds between invite lines in chat
+
+-- Versions look like 1.6.7 or 1.6.7-dev2 (a dev build comes before its
+-- release). Returns -1, 0 or 1; nil when either can't be read.
+function Session.CompareVersions(a, b)
+    local function key(v)
+        local x, y, z, dev = tostring(v or ""):match("^(%d+)%.(%d+)%.(%d+)%-?d?e?v?(%d*)$")
+        if not x then return end
+        return { tonumber(x), tonumber(y), tonumber(z), dev == "" and 1 or 0, tonumber(dev) or 0 }
+    end
+    local ka, kb = key(a), key(b)
+    if not ka or not kb then return end
+    for i = 1, 5 do
+        if ka[i] ~= kb[i] then return ka[i] < kb[i] and -1 or 1 end
+    end
+    return 0
+end
 
 local SEP = "^"
 
@@ -81,6 +104,9 @@ function Session:ResetTable()
     self.lastHand = nil      -- the finished hand, kept for display
     self.paused = false
     self.nextHandPending = nil
+    self.versionTold = nil
+    self.timeouts = {}       -- host: turns each player has missed in a row
+    self.versionSeen = {}    -- host: players already told about a version gap
     self.scope = "group"     -- "group" or "guild"
     self.me = self.env.net.Me()   -- the host may tell us how it spells our name
 end
@@ -158,6 +184,7 @@ function Session:OpenTable(opts)
     self.turnTime = opts.turnTime or 45
     self.theme = opts.theme or "tavern"
     self.scope = opts.scope == "guild" and "guild" or "group"
+    self.pace = Session.PACES[opts.pace] and opts.pace or "normal"
     self:AdvertiseTable()
     self:BroadcastState(self.me .. " opened a table.")
     return true
@@ -181,7 +208,8 @@ function Session:EncodeState(event)
     local st = self.engine:PublicState()
     local seats = {}
     for _, s in ipairs(self.engine.seats) do
-        seats[#seats + 1] = s.name .. ":" .. s.chips .. ":" .. (s.rebuys or 0) .. ":" .. (s.away and "a" or "")
+        seats[#seats + 1] = s.name .. ":" .. s.chips .. ":" .. (s.rebuys or 0) .. ":"
+            .. (s.away and "a" or "") .. (s.topup and "t" or "")
     end
     local players = {}
     for _, p in ipairs(st.players or {}) do
@@ -219,7 +247,18 @@ function Session:StartTurnTimer()
         if self.timerKey ~= key or not self.isHost then return end
         local o = self.engine:Options()
         if not o then return end
-        self:HostAct(o.name, o.check and "check" or "fold", nil, o.name .. " ran out of time.")
+        local name = o.name
+        local missed = (self.timeouts[name] or 0) + 1
+        self.timeouts[name] = missed
+        self:HostAct(name, o.check and "check" or "fold", nil, name .. " ran out of time.")
+        -- Away from the keyboard: sit them out so the table isn't held up
+        -- every hand. They untick Sit out to come back.
+        local _, seat = self.engine:FindSeat(name)
+        if missed >= Session.AFK_TIMEOUTS and seat and not seat.away then
+            self.timeouts[name] = nil
+            self.engine:SetAway(name, true)
+            self:BroadcastState(name .. " missed " .. missed .. " turns in a row and is sitting out.")
+        end
     end)
 end
 
@@ -253,7 +292,12 @@ function Session:DealIfReady(no, force)
     for _, p in ipairs(h.order) do
         self:HostSendTo(p.name, join("C", h.no, p.hole))
     end
-    self:AfterChange("Hand #" .. h.no .. " dealt. Blinds " .. self.engine.sb .. "/" .. self.engine.bb .. ".")
+    local event = "Hand #" .. h.no .. " dealt. Blinds " .. self.engine.sb .. "/" .. self.engine.bb .. "."
+    for _, name in ipairs(self.engine.toppedUp or {}) do
+        event = event .. " " .. name .. " topped up to " .. self.engine.stack .. "."
+    end
+    self.engine.toppedUp = nil
+    self:AfterChange(event)
 end
 
 local VERBS = { fold = "folds", check = "checks", call = "calls", bet = "bets", raise = "raises to", allin = "goes all-in" }
@@ -278,7 +322,8 @@ function Session:AfterChange(event)
         h.revealed = true
         local showdown = h.results.shown and #h.results.shown > 1
         local runout = math.max(0, #(h.board or "") / 2 - (self.boardShown or 0))
-        local wait = showdown and (Session.SHOWDOWN_WAIT + runout) or Session.NEXT_HAND
+        local pace = Session.PACES[self.pace] or Session.PACES.normal
+        local wait = showdown and (pace[2] + runout) or pace[1]
         self:BroadcastState(event)
         local winners, shown = {}, {}
         for _, w in ipairs(h.results.winners) do
@@ -310,6 +355,54 @@ function Session:SetPaused(paused)
     end
 end
 
+-- Host: how long the table rests between hands ("fast", "normal", "slow").
+function Session:SetPace(pace)
+    if not self.isHost or not Session.PACES[pace] or pace == self.pace then return false end
+    self.pace = pace
+    self:BroadcastState("The host set the pause between hands to " .. pace .. ".")
+    return true
+end
+
+-- Host: tell the group or guild in chat that a table is open.
+function Session:Invite()
+    if not self.isHost then return false end
+    local now = self.env.now()
+    local wait = Session.INVITE_EVERY - (now - (self.lastInvite or -1000))
+    if wait > 0 then
+        self:Log(("You can invite again in %d seconds."):format(math.ceil(wait)))
+        return false
+    end
+    local e = self.engine
+    local text = ("I opened a Hold'em table: blinds %d/%d, %d of %d seats taken. Type /holdem to join (needs the Hold'em addon)."):format(
+        e.sb, e.bb, #e.seats, e.maxSeats)
+    local chat = self.env.net.Chat
+    if not chat or not chat(text, self.scope) then
+        self:Log(self.scope == "guild" and "You're not in a guild to invite." or "You're not in a group to invite.")
+        return false
+    end
+    self.lastInvite = now
+    self:Log("Invite posted to " .. (self.scope == "guild" and "guild" or "group") .. " chat.")
+    return true
+end
+
+-- Host: a player joined with another version of the addon. Both are told
+-- who should update; once per player per table.
+function Session:CheckVersion(name, theirs)
+    local mine = self.env.version
+    if not mine or self.versionSeen[name] or self:IsMe(name) then return end
+    self.versionSeen[name] = true
+    local cmp = theirs and Session.CompareVersions(theirs, mine)
+    if theirs == mine or cmp == 0 then return end
+    if not theirs or theirs == "" then
+        self:Log("|cffffd100" .. name .. " has an older Hold'em than yours (" .. mine .. ") and should update.|r")
+        self:HostSendTo(name, join("M", "Your Hold'em is older than the host's (" .. mine .. "). Please update it, or some things may not work."))
+    elseif cmp == 1 then
+        self:Log("|cffffd100" .. name .. " has a newer Hold'em (" .. theirs .. ") than yours (" .. mine .. "). Please update yours.|r")
+    else
+        self:Log("|cffffd100" .. name .. " has an older Hold'em (" .. theirs .. ") than yours (" .. mine .. ") and should update.|r")
+    end
+end
+
 function Session:OnHostMessage(body, sender)
     local f = split(body, SEP)
     local kind = f[1]
@@ -320,7 +413,8 @@ function Session:OnHostMessage(body, sender)
         if not self:Reachable(sender) then return end
         local _, seated = e:FindSeat(sender)
         -- Tell the player how the host spells their name: that is their seat.
-        self:HostSendTo(sender, join("W", sender))
+        self:HostSendTo(sender, join("W", sender, self.env.version or ""))
+        self:CheckVersion(sender, f[2])
         if seated then
             -- A seated player rejoining (usually after /reload): resend their hand.
             local h = e.hand
@@ -367,6 +461,17 @@ function Session:OnHostMessage(body, sender)
                 end)
             end
         end
+    elseif kind == "B" and f[2] == "t" then
+        local ok, how = e:TopUp(sender)
+        if not ok then
+            self:HostSendTo(sender, join("M", how))
+        elseif how == "queued" then
+            self:BroadcastState(sender .. " will top up to " .. e.stack .. " after this hand.")
+        elseif how == "cancelled" then
+            self:BroadcastState(sender .. " cancelled the top-up.")
+        else
+            self:BroadcastState(sender .. " topped up to " .. e.stack .. ".")
+        end
     elseif kind == "B" then
         local ok, err = e:Rebuy(sender)
         if not ok then
@@ -396,7 +501,8 @@ function Session:OnHostMessage(body, sender)
         local no = tonumber(f[2])
         if not e.hand or e.hand.no ~= no then return end
         local ok, err = self:HostAct(sender, f[3], tonumber(f[4]))
-        if not ok then self:HostSendTo(sender, join("M", err)) end
+        if ok then self.timeouts[sender] = nil       -- they're at the keyboard
+        else self:HostSendTo(sender, join("M", err)) end
     end
 end
 
@@ -475,7 +581,7 @@ function Session:Join(host)
     self.history = {}
     local t = self.tables[host]
     self.scope = t and t.scope or self.scope or "group"
-    self:SendToHost("J")
+    self:SendToHost(join("J", self.env.version or ""))
     -- No answer from the host in 10 seconds: give up so Join can be tried again.
     self.env.after(10, function()
         if self.pendingHost == host and not self.host then
@@ -504,6 +610,10 @@ function Session:Rebuy()
     self:SendToHost("B")
 end
 
+function Session:TopUp()
+    self:SendToHost("B^t")
+end
+
 function Session:SetAway(away)
     self:SendToHost(join("S", away and "1" or "0"))
 end
@@ -521,7 +631,8 @@ local function decodeState(f)
     }
     for entry in (f[14] or ""):gmatch("[^;]+") do
         local p = split(entry, ":")
-        v.seats[#v.seats + 1] = { name = p[1], chips = tonumber(p[2]) or 0, rebuys = tonumber(p[3]) or 0, away = p[4] == "a" }
+        v.seats[#v.seats + 1] = { name = p[1], chips = tonumber(p[2]) or 0, rebuys = tonumber(p[3]) or 0,
+            away = (p[4] or ""):find("a") ~= nil, topup = (p[4] or ""):find("t") ~= nil }
     end
     for entry in (f[15] or ""):gmatch("[^;]+") do
         local p = split(entry, ":")
@@ -562,6 +673,20 @@ function Session:OnPlayerMessage(body, sender)
 
     if kind == "W" then
         if f[2] and f[2] ~= "" then self.me = f[2] end
+        -- The host's version: say so when one of us is behind.
+        local mine, theirs = self.env.version, f[3]
+        if mine and not self.isHost and not self.versionTold then
+            self.versionTold = true
+            local cmp = theirs and theirs ~= "" and Session.CompareVersions(mine, theirs)
+            if not theirs or theirs == "" then
+                self:Log("|cffffd100The host has an older Hold'em than yours (" .. mine .. ") and should update. Some new things won't work at this table.|r")
+            elseif cmp == -1 then
+                self:Log("|cffffd100Your Hold'em (" .. mine .. ") is older than the host's (" .. theirs .. "). Please update it.|r")
+                self:Changed("notice", "Your Hold'em (" .. mine .. ") is older than the host's (" .. theirs .. "). Please update it.")
+            elseif cmp == 1 then
+                self:Log("|cffffd100The host's Hold'em (" .. theirs .. ") is older than yours (" .. mine .. ") and should update.|r")
+            end
+        end
         if not self.host then
             self.host, self.pendingHost = sender, nil
             self:Log("You joined " .. sender .. "'s table.")
@@ -610,7 +735,7 @@ function Session:OnPlayerMessage(body, sender)
         h.seedList = (f[4] or "") ~= "" and split(f[4], ",") or {}
         h.inHand = false
         for _, n in ipairs(h.order) do if n == self.me then h.inHand = true end end
-        if h.inHand and not h.resync then
+        if h.inHand and not h.resync and not self.isHost then   -- the host adds no seed
             h.seedUsed = false
             for _, entry in ipairs(h.seedList) do
                 if entry == self.me .. "=" .. h.seed then h.seedUsed = true end

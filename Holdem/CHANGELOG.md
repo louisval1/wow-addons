@@ -2,6 +2,12 @@
 
 ## Unreleased (dev builds since 1.6.6)
 
+- New: version check. When a player joins with a different version of the addon, the host and that player are both told who needs to update.
+- New: a player who runs out of time two turns in a row is sat out automatically, so the table isn't held up every hand. They untick "Sit out next hand" to come back.
+- New: the host can set the pause between hands with `/holdem pace fast`, `normal` or `slow` (4, 7 or 10 seconds after a fold, 9, 14 or 20 after a showdown).
+- New "Top up" button: brings a short stack back to the starting amount. It uses one of your rebuys and only happens between hands; pressed during a hand it waits for the next deal.
+- New "Invite" button for the host (also `/holdem invite`): posts a line in party, raid or guild chat saying the table is open.
+- New "?" button (also `/holdem hands`): a hand rankings sheet with an example of each hand.
 - Fixed: a big all-in that lost to a shorter stack was announced as a "Split pot", because the unmatched chips coming back counted as a win. Uncalled bets now simply go back.
 - Fixed: when everyone folded to a bet, the amount "won" included the winner's own uncalled bet (for example 520 instead of the 50 in blinds).
 - Fixed: a player leaving in the moment between the shuffle being sealed and the cards being dealt could break the hand or cause a false "Deck check FAILED". The hand is now called off and a fresh one starts.
