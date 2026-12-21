@@ -107,7 +107,7 @@ local HELP = {
     "|cffffd100/holdem find|r looks for tables in your group and guild.",
     "|cffffd100/holdem table|r changes the table style for everyone at your table.",
     "|cffffd100/holdem sound|r turns the sound effects on or off.",
-    "|cffffd100/holdem scale 0.9|r sets the window size (0.6 to 1.5).",
+    "|cffffd100/holdem scale 0.9|r sets the window size (0.5 to 1.6), or drag the bottom-right corner.",
     "|cffffd100/holdem minimap|r shows or hides the minimap button.",
     "|cffffd100/holdem notify|r turns the \"table opened\" chat notice on or off.",
     "|cffffd100/holdem debug|r prints every addon message.",

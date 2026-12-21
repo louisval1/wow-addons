@@ -2,7 +2,7 @@
 
 ## Unreleased (dev builds since 1.6.4)
 
-- Nothing yet.
+- The window can be resized: drag its bottom-right corner. It keeps its shape and remembers its size and position.
 
 ## 1.6.4 (production, 2026-12-20)
 

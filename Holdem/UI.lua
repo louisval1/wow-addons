@@ -430,6 +430,7 @@ function UI.Create(session, db)
 
     UI.CreateLobby(f)
     UI.CreateTable(f)
+    UI.CreateResizeGrip(f)
 
     -- Event log, bottom left of the console.
     local log = CreateFrame("ScrollingMessageFrame", nil, f)
@@ -659,8 +660,49 @@ function UI.SetSound(on)
     end
 end
 
+-- Drag corner, bottom right: resizes the whole window (it keeps its shape,
+-- since everything is laid out on the 880 x 640 art). The top-left corner
+-- stays where it is. The size is saved like /holdem scale.
+function UI.CreateResizeGrip(f)
+    local g = CreateFrame("Button", nil, f)
+    g:SetSize(20, 20)
+    g:SetPoint("BOTTOMRIGHT", -5, 5)
+    g:SetFrameLevel(f:GetFrameLevel() + 80)
+    g:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    g:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    g:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    g:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Drag to resize")
+        GameTooltip:Show()
+    end)
+    g:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    g:SetScript("OnMouseDown", function(self)
+        local eff = f:GetEffectiveScale()
+        local left, top = f:GetLeft() * eff, f:GetTop() * eff     -- screen pixels
+        local parentEff = UIParent:GetEffectiveScale()
+        self:SetScript("OnUpdate", function()
+            local cx, cy = GetCursorPosition()
+            -- fit the window inside the box from its top-left to the cursor
+            local newEff = math.min((cx - left) / 880, (top - cy) / 640)
+            local scale = math.max(0.5, math.min(1.6, newEff / parentEff))
+            local e = scale * parentEff
+            f:SetScale(scale)
+            f:ClearAllPoints()
+            f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left / e, top / e)
+        end)
+    end)
+    g:SetScript("OnMouseUp", function(self)
+        self:SetScript("OnUpdate", nil)
+        UI.db.scale = f:GetScale()
+        local point, _, rel, x, y = f:GetPoint()
+        UI.db.pos = { point, rel, x, y }
+    end)
+    UI.resizeGrip = g
+end
+
 function UI.SetScale(v)
-    v = math.max(0.6, math.min(1.5, tonumber(v) or 1))
+    v = math.max(0.5, math.min(1.6, tonumber(v) or 1))
     UI.db.scale = v
     if UI.frame then UI.frame:SetScale(v) end
 end
