@@ -34,6 +34,8 @@ def draw_texture(canvas, folder, f):
     x, y, w, h = (float(v) * SCALE for v in f[1:5])
     l, r, t, b = (float(v) for v in f[5:9])
     cr, cg, cb, ca = (float(v) for v in f[9:13])
+    rot = float(f[13]) if len(f) > 13 else 0
+    clip = [float(v) * SCALE for v in f[14:18]] if len(f) > 17 else None
     if w < 1 or h < 1 or ca <= 0.01:
         return
     if name == "SOLID":
@@ -58,7 +60,19 @@ def draw_texture(canvas, folder, f):
         mul = [px[0].point(lambda v: v * cr), px[1].point(lambda v: v * cg),
                px[2].point(lambda v: v * cb), px[3].point(lambda v: v * ca)]
         part = Image.merge("RGBA", mul)
-    canvas.alpha_composite(part, (int(round(x)), int(round(y))))
+    px, py = int(round(x)), int(round(y))
+    if abs(rot) > 1e-3:
+        import math
+        part = part.rotate(math.degrees(rot), resample=Image.BICUBIC, expand=True)
+        px -= (part.size[0] - int(round(w))) // 2
+        py -= (part.size[1] - int(round(h))) // 2
+    layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    layer.paste(part, (px, py))
+    if clip:
+        mask = Image.new("L", canvas.size, 0)
+        ImageDraw.Draw(mask).rectangle([clip[0], clip[1], clip[2] - 1, clip[3] - 1], fill=255)
+        layer.putalpha(Image.composite(layer.getchannel("A"), mask, mask))
+    canvas.alpha_composite(layer)
 
 
 def draw_text(canvas, f):

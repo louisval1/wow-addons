@@ -184,7 +184,7 @@ local function festival(db,w,season)
     local list={}
     for i=1,2 do
         local name,cost=current[i+1],i*2
-        list[i]=action(w.equippedName==name and "Take off" or w.keepsakes[name] and "Wear" or (name=="Ember Lantern" and "Lantern" or name),i==1 and 8 or 10,
+        list[i]=action(w.equippedName==name and "Take off" or w.keepsakes[name] and "Wear" or (name=="Ember Lantern" and "Lantern" or name),32+2*(season-1)+i-1,
             name.." is an album keepsake. Collect for "..cost.." tokens during "..current[1]..".",function()
                 local id=(season-1)*2+i
                 if w.equipped==id then
@@ -250,5 +250,5 @@ end
 
 function W.Pages(db)
     local w,d,s=refresh(db,time())
-    return {voyages(db,w,d),festival(db,w,s),honors(db,w),signals(w)}
+    return {voyages=voyages(db,w,d),festivals=festival(db,w,s),honors=honors(db,w),friends=signals(w)}
 end

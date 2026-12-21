@@ -3,7 +3,6 @@ local _, ns = ...
 ns.Mini={}
 local M=ns.Mini
 local path="Interface\\AddOns\\Tidekin\\"
-local paints={{1,1,1},{.75,.82,1},{1,.73,.78},{1,.93,.56}}
 local db,home,advance,button,sprite,hat
 local dragging,combat,pose,worn,lastTick
 local function cell(t,i)
@@ -31,7 +30,7 @@ local function update()
         else id=(low==1 and 26 or 24)+math.floor(now/1.2)%2 end
     elseif now%4.6<.17 then id=2
     elseif db.stats[2]>=90 and now%18<1 then id=28 end
-    if db.reduced then id=sleeping and 13 or db.stats[low]<30 and (low==1 and 26 or 24) or 0 end
+    if db.settings.reduced then id=sleeping and 13 or db.stats[low]<30 and (low==1 and 26 or 24) or 0 end
     if id~=pose then
         sprite:SetTexture(path..(id<16 and "PipCare" or "PipMotion"))
         cell(sprite,id%16)
@@ -60,20 +59,20 @@ end
 
 function M.Sync()
     if not button then return end
-    if not db.miniEnabled or combat or home:IsShown() or InCombatLockdown() then
+    if not db.settings.mini or not db.hatched or combat or home:IsShown() or InCombatLockdown() then
         stop()
         button:Hide()
         return
     end
-    sprite:SetVertexColor(ns.Life.Tint(db,unpack(paints[db.skin] or paints[1])))
+    sprite:SetVertexColor(ns.Pet.Tint(db))
     update()
     button:Show()
 end
 
 function M.Toggle()
-    db.miniEnabled=not db.miniEnabled
+    db.settings.mini=not db.settings.mini
     M.Sync()
-    return db.miniEnabled
+    return db.settings.mini
 end
 
 function M.Init(data,frame,tick)

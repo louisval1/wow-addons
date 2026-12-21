@@ -22,7 +22,7 @@ local function new(kind, parent, layer)
         points={}, w=0, h=0, shown=true, alpha=1, scale=1, serial=serial,
         color={1,1,1,1}, coord={0,1,0,1}, scripts={}, events={}}, Region)
     if kind == "Frame" or kind == "Button" then
-        r.level = parent and (parent.level or 0) + 1 or 0
+        r._lvl = parent and (parent._lvl or 0) + 1 or 0
         frames[#frames+1] = r
     end
     all[#all+1] = r
@@ -93,6 +93,13 @@ function Region:SetVertexColor(r, g, b, a) self.color = {r, g, b, a or 1} end
 function Region:SetBlendMode() end
 function Region:SetDrawLayer(l) self.layer = l end
 function Region:SetDesaturated() end
+function Region:SetRotation(r) self.rotation = r end
+function Region:SetClipsChildren(v) self.clips = v end
+function Region:SetAutoFocus() end
+function Region:SetMaxLetters() end
+function Region:ClearFocus() end
+function Region:SetFocus() end
+function Region:HighlightText() end
 
 -- Font strings
 function Region:SetFont(font, size, flags) self.font, self.size = font, size; return true end
@@ -123,8 +130,8 @@ function Region:UnregisterEvent(e) self.events[e] = nil end
 function Region:UnregisterAllEvents() self.events = {} end
 function Region:IsEventRegistered(e) return self.events[e] end
 function Region:SetFrameStrata(s) self.strata = s end
-function Region:SetFrameLevel(l) self.level = l end
-function Region:GetFrameLevel() return self.level end
+function Region:SetFrameLevel(l) self._lvl = l end
+function Region:GetFrameLevel() return self._lvl end
 function Region:SetMovable() end
 function Region:SetResizable() end
 function Region:SetClampedToScreen() end
@@ -170,8 +177,21 @@ function M.rect(r)
 end
 
 local function level(r)
-    if r.kind == "Frame" or r.kind == "Button" then return r.level or 0 end
+    if r.kind == "Frame" or r.kind == "Button" then return r._lvl or 0 end
     return r.parent and level(r.parent) or 0
+end
+
+-- The clip rectangle from the nearest ancestor that clips its children.
+local function clipOf(r, rl, rt)
+    local p = r.parent
+    while p do
+        if p.clips then
+            local l, t, rr, b = M.rect(p)
+            return l - rl, rt - t, rr - rl, rt - b
+        end
+        p = p.parent
+    end
+    return -1e4, -1e4, 1e4, 1e4
 end
 
 -- Writes one line per visible texture or font string, in drawing order,
@@ -205,9 +225,10 @@ function M.dump(root, file)
         if r.kind == "Texture" and (r.texture or r.solid) then
             local tex = r.texture and r.texture:gsub("^.*\\", "") or "SOLID"
             if r.solid then c = {c[1]*r.solid[1], c[2]*r.solid[2], c[3]*r.solid[3], r.solid[4]} end
-            out:write(string.format("T\t%s\t%.2f\t%.2f\t%.2f\t%.2f\t%.4f\t%.4f\t%.4f\t%.4f\t%.3f\t%.3f\t%.3f\t%.3f\n",
+            local cl, ct, cr, cb = clipOf(r, rl, rt)
+            out:write(string.format("T\t%s\t%.2f\t%.2f\t%.2f\t%.2f\t%.4f\t%.4f\t%.4f\t%.4f\t%.3f\t%.3f\t%.3f\t%.3f\t%.4f\t%.1f\t%.1f\t%.1f\t%.1f\n",
                 tex, l - rl, rt - t, rr - l, t - b, r.coord[1], r.coord[2], r.coord[3], r.coord[4],
-                c[1], c[2], c[3], (c[4] or 1) * alpha))
+                c[1], c[2], c[3], (c[4] or 1) * alpha, r.rotation or 0, cl, ct, cr, cb))
         elseif r.kind == "FontString" and r.text and r.text ~= "" then
             out:write(string.format("F\t%s\t%.2f\t%.2f\t%.2f\t%.2f\t%d\t%.3f\t%.3f\t%.3f\t%.3f\t%s\t%s\n",
                 r.text:gsub("[\t\n]", " "), l - rl, rt - t, rr - l, t - b, r.size or 12,
@@ -239,7 +260,7 @@ _G.date = function(fmt, t) return os.date(fmt, math.floor(t or wall)) end
 _G.GetCursorPosition = function() return M.cursorX or 0, M.cursorY or 0 end
 _G.IsMouseButtonDown = function() return M.mouseDown end
 _G.InCombatLockdown = function() return M.combat or false end
-_G.IsInGroup = function() return M.group or false end
+_G.IsInGroup = function(category) return (category == nil and M.group) or false end
 _G.IsInRaid = function() return false end
 _G.LE_PARTY_CATEGORY_INSTANCE = 2
 _G.UnitFullName = function() return "Tester", "Realm" end

@@ -25,5 +25,5 @@ for n = 1, rounds do
     if not ok2 then error("update after round " .. n .. ": " .. tostring(err2)) end
 end
 local db = TidekinDB
-io.write(string.format("FUZZ OK  rounds=%d seed=%d pets=%d shells=%d xp=%d wins=%d", rounds, seed,
-    #db.life.pets, db.shells, db.xp, db.wins) .. "\n")
+io.write(string.format("FUZZ OK  rounds=%d seed=%d hatched=%d shells=%d xp=%d wins=%d", rounds, seed,
+    db.hatched and 1 or 0, db.shells, db.xp, db.wins) .. "\n")

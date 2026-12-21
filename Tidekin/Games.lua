@@ -5,9 +5,20 @@ ns.Games = {}
 local G = ns.Games
 local random, min, max = math.random, math.min, math.max
 
+-- Winning any game lifts joy and pays out; fishing also stocks the pantry.
+function G.Win(db, task, xp, shells)
+    ns.Pet.Change(db, 2, 20)
+    ns.Pet.Change(db, 4, -3)
+    if task == "Fish" then
+        db.wins = db.wins + 1
+        db.pantry.fish = db.pantry.fish + 2
+    end
+    ns.Pet.Reward(db, task, xp, shells)
+end
+
 function G.Init(db, now)
     db.arcade = db.arcade or {}
-    for _, key in ipairs({"echo", "race", "lights", "dive"}) do
+    for _, key in ipairs({"fish", "echo", "race", "lights", "dive"}) do
         local a = db.arcade
         a[key] = a[key] or {wins=0, streak=0, best=0}
     end
@@ -29,7 +40,7 @@ local function result(db, game, message, xp, shells)
     game.wins = game.wins + 1
     game.streak = game.streak + 1
     game.best = max(game.best, game.streak)
-    G.Win(db, xp, shells)
+    G.Win(db, game.task or "Play", xp, shells)
     return message.."  +"..xp.." XP, +"..shells.." shells", "dance"
 end
 
@@ -58,7 +69,10 @@ local function page(db, key, title, rules, idle, begin, build)
         p.info = build(r, add, finish, quit)
     else
         p.info = idle
-        add("Play", 7, rules, function()
+        local icons = {fish=4, echo=28, race=29, lights=30, dive=31}
+        add(key == "fish" and "Fish" or "Play", icons[key], rules, function()
+            local need = key == "fish" and 5 or 3
+            if db.stats[4] < need then return "Too tired to play. A nap or tea helps.", "sad" end
             game.round = begin(game)
             game.round.revision = 0
             return title.." begins!"
@@ -75,6 +89,7 @@ local function page(db, key, title, rules, idle, begin, build)
 end
 
 local symbols, icons = {"Fish", "Moon", "Star"}, {0, 2, 8}
+local echoIcons = icons
 local function echo(db)
     return page(db, "echo", "Echo Cove",
         "Study the order, hide it, then repeat. Longer streaks unlock longer sequences.",
@@ -114,12 +129,12 @@ end
 
 local function race(db)
     return page(db, "race", "Pearl Race",
-        "Take turns adding 1 to 3 pearls to a shared pile. Reach the target before the crab. Try leaving a multiple of four.",
-        "Add 1-3. Beat the crab to the exact target.",
-        function() return {total=0, target=random(4,5)*4+random(3), crab=0} end,
+        "Take turns with the crab adding 1 to 3 pearls to a shared pile. Whoever lands exactly on the target wins. Hint: think in fours.",
+        "Add 1-3 pearls. Land exactly on the target first.",
+        function() return {total=0, target=random(16,23), crab=0} end,
         function(r, add, finish, quit)
             for i=1,3 do
-                add("+"..i, 9, "Add "..i.." to the shared pile.", function()
+                add("+"..i, 27, "Add "..i.." pearl"..(i>1 and "s" or "").." to the pile.", function()
                     local left = r.target-r.total-i
                     if left < 0 then return "Too many pearls. Choose fewer." end
                     if left == 0 then return finish("Pearl champion!", 10, 8) end
@@ -157,7 +172,7 @@ local function lights(db)
         function(r, add, finish)
             for i=1,4 do
                 local opposite=(i+1)%4+1
-                add(i..(r.lamps[i] and " Lit" or " Dark"), r.lamps[i] and 8 or 2,
+                add(i..(r.lamps[i] and " Lit" or " Dark"), 30,
                     "Flip every lamp except "..opposite..".", function()
                         toggle(r,i)
                         r.moves=r.moves-1
@@ -174,19 +189,25 @@ end
 
 local function dive(db)
     return page(db, "dive", "Deep Dive",
-        "Gather at least 9 pearls. Shallows cost 1 air for 1-2 pearls. Caves cost 2 for 1-6. Surface before air hits zero.",
+        "Gather at least 9 pearls. Shallows cost 1 air for 1-2 pearls. Caves cost 2 air for 1-6, but eels may steal some. Surface before your air runs out.",
         "Collect 9+ pearls. Surface with air left.",
         function() return {air=9, pearls=0} end,
         function(r, add, finish, quit)
-            local function collect(cost,limit)
+            local function collect(cost,limit,eels)
                 r.air=r.air-cost
                 if r.air<=0 then return finish("Out of air! The pearls slipped away.") end
+                -- Caves are richer, but an eel sometimes steals from the bag.
+                if eels and random(5)==1 and r.pearls>0 then
+                    local lost=min(3,r.pearls)
+                    r.pearls=r.pearls-lost
+                    return "An eel! It snatched "..lost.." pearls.", "sad"
+                end
                 local n=random(limit)
                 r.pearls=r.pearls+n
                 return "Found "..n.." pearls!"..(r.pearls>=9 and " You can surface." or "")
             end
             add("Shallows",9,"1 air for 1-2 pearls.",function() return collect(1,2) end)
-            add("Cave",10,"2 air for 1-6 pearls.",function() return collect(2,6) end)
+            add("Cave",10,"2 air for 1-6 pearls. Eels lurk: 1 in 5 dives loses up to 3 pearls.",function() return collect(2,6,true) end)
             add("Surface",12,"Bank 9 or more pearls. Extras earn bonus shells.",function()
                 if r.pearls<9 then return "Need "..(9-r.pearls).." more. Dive or end." end
                 return finish("Safe ashore!",10,r.pearls)
@@ -196,6 +217,88 @@ local function dive(db)
         end)
 end
 
+-- Fishing is the one game played against the clock: press Catch while the
+-- needle is in the green zone. Each catch makes the next one harder.
+local function fishing(db)
+    db.arcade.fish.task = "Fish"
+    local p = page(db, "fish", "Fishing",
+        "Press Catch while the needle is in the green zone. Three catches in a row win 12 shells and 15 XP.",
+        "Catch 3 fish in a row. The needle speeds up.",
+        function()
+            return {catches=0, start=GetTime(), speed=0.65, zone=0.12}
+        end,
+        function(r, add, finish, quit)
+            add("Catch!", 4, "Press when the needle is in the green zone.", function()
+                local pos = G.Needle(r)
+                if math.abs(pos-0.5) > r.zone then
+                    return finish("It got away! "..r.catches.." of 3.")
+                end
+                r.catches = r.catches + 1
+                if r.catches == 3 then return finish("Three in a row!", 15, 12) end
+                r.start, r.speed, r.zone = GetTime(), r.speed*1.25, r.zone*0.8
+                return "Caught one! "..r.catches.." of 3.", "feed"
+            end)
+            add("Stop", 5, "Reel in and end the round.", quit)
+            add("Rules", 15, "Three catches in a row win. Each catch makes the needle faster and the green zone smaller.", function()
+                return "Each catch speeds up the needle."
+            end)
+            add("Best", 12, "Fishing wins and your best streak.", function()
+                local g = db.arcade.fish
+                return db.wins.." fish wins. Best streak "..g.best.."."
+            end)
+            return "Catch in the green!   "..r.catches.." / 3"
+        end)
+    local r = db.arcade.fish.round
+    if r then p.meter = function() return G.Needle(r), r.zone end end
+    return p
+end
+
+-- Needle position from 0 (left) to 1 (right), sweeping back and forth.
+function G.Needle(r)
+    local t = (GetTime()-r.start)*r.speed
+    return 1-math.abs(t%2-1)
+end
+
+-- What the game card on the stage shows while a round is running.
+-- icons: {icon=, dim=, label=}; big: large text; text: small line.
+local BOARDS = {
+    fish = function(r)
+        local icons = {}
+        for i = 1, 3 do icons[i] = {icon=0, dim=i > r.catches} end
+        return {title="Fishing", icons=icons, text="Press Catch! in the green"}
+    end,
+    echo = function(r)
+        local icons = {}
+        for i, v in ipairs(r.sequence) do
+            if not r.hidden or i < r.index then
+                icons[i] = {icon=echoIcons[v]}
+            else
+                icons[i] = {icon=27, dim=true, label="?"}
+            end
+        end
+        return {title="Echo Cove", icons=icons,
+            text=r.hidden and ("Symbol "..r.index.." of "..#r.sequence) or "Memorize, then press Hide"}
+    end,
+    race = function(r)
+        return {title="Pearl Race", big=r.total.." / "..r.target,
+            text=r.crab > 0 and ("The crab added "..r.crab..". Your turn!") or "You go first"}
+    end,
+    lights = function(r)
+        local icons = {}
+        for i = 1, 4 do icons[i] = {icon=30, dim=not r.lamps[i], label=tostring(i)} end
+        return {title="Reef Lights", icons=icons, text=r.moves.." moves left"}
+    end,
+    dive = function(r)
+        return {title="Deep Dive", big="Air "..r.air.."   Pearls "..r.pearls,
+            text=r.pearls >= 9 and "Enough! Surface or risk it" or (9-r.pearls).." more pearls to surface"}
+    end,
+}
+
 function G.Pages(db)
-    return {echo(db), race(db), lights(db), dive(db)}
+    local list = {fishing(db), echo(db), race(db), lights(db), dive(db)}
+    for i, key in ipairs({"fish", "echo", "race", "lights", "dive"}) do
+        local r = db.arcade[key].round
+        if r then list[i].board = BOARDS[key](r) end
+    end
+    return list
 end

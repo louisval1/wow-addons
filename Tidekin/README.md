@@ -1,29 +1,29 @@
-# Tidekin 1.0.1-dev1
+# Tidekin 2.0.0-dev1
 
-WoW Forever 1.60.1, interface 16001. Tested with simulated game APIs and offline rendering. Live game behavior remains unverified.
+A tidepool companion for WoW Forever (interface 16001). Type /tide.
 
-## Getting started
+## Install
 
-Extract the Tidekin folder into _forever_\Interface\AddOns. Keep one folder level between AddOns and Tidekin.toc. The game saves progress account-wide in TidekinDB. Existing 0.3.1 companions keep their progress.
+Extract the Tidekin folder into _forever_\Interface\AddOns, so the path is AddOns\Tidekin\Tidekin.toc. If an older Tidekin is installed, delete its folder first and restart the game. Progress is saved account-wide in TidekinDB, and companions from 1.0.x keep their name, stats and purchases.
 
-Use /tide to open or close. Click Pip for a cuddle. Use More and Back or scroll to turn pages. Hover for rules and costs. Click the gift in the footer after completing three different daily tasks.
+## First launch
 
-Drag the frame to move it. Drag // in the lower right to resize and right-click // to restore default size. Use /tide reset to recenter, restore size and leave portrait mode.
+An egg washes up on the shore. It hatches by itself after three minutes. Warm it, sing to it or rock the nest to speed it up (once every few seconds). When it cracks open, give your hatchling a name.
 
-## Explore the 23 pages
+## Playing
 
-- Care includes Family, Nursery, Clinic and Kitchen. Warm the first free egg (once every 20 seconds) or let it incubate for two minutes. Visit Family to change companions. Pair unrelated level 2 companions with at least 50 health. Only the active companion needs care.
-- Play includes Fishing, Echo Cove, Pearl Race, Reef Lights and Deep Dive. In Fishing, press Catch when the marker crosses the green center three times. Arcade rounds persist between visits.
-- Explore includes Shore, Voyages and Festivals. Search for six finds, complete bounties and spend tokens on seasonal keepsakes.
-- Shop includes Coats, Hats, Habitat and Belts. Select an item to buy and equip it. Tap an owned accessory again to remove it.
-- Journal includes Honors, Friends, Wishes, Diary and Settings. Party greetings are off by default. Enabling them allows fixed greetings in regular parties, sent only on button presses. No pet records are shared.
+- Five tabs: Care, Play, Explore, Shop and Journal. The row of chips at the bottom opens any page of the tab directly. The mouse wheel also steps through them.
+- Click your pet for a cuddle. Hover any button to see what it does and costs.
+- Needs (food, joy, clean, energy) drop slowly, even while you are offline (up to 12 hours). Low food or clean slowly lowers health. Your pet never dies, and the Clinic heals.
+- Play has five games: Fishing (press Catch! in the green zone three times; it gets faster), Echo Cove (remember the symbols), Pearl Race (land exactly on the target before the crab), Reef Lights (light all four lamps) and Deep Dive (gather 9 pearls before your air runs out; eels lurk in caves). During a round, a card on the beach shows the game while your pet watches.
+- Explore: trips to the shore find treasures and ingredients. Voyages are daily bounties for WoW quests, travel and care. Festivals sell seasonal keepsakes for bounty tokens.
+- Shop: coats, hats, habitat props and belts.
+- Journal: the daily wish and gift, honors, a diary, party greetings (off by default; no pet data is sent) and settings (vacation, mini pet, still mode, portrait).
 
-## Shortcuts
+## Commands
 
-- /tide name Pebble renames the active pet.
-- /tide settings opens vacation mode, mini pet, reduced motion and portrait controls.
-- /tide mini toggles the floating companion while the main window is closed. It hides during combat.
-- /tide photo toggles portrait mode. Click Pip to return.
-- /tide help lists commands.
+/tide, /tide name Pebble, /tide reset, /tide settings, /tide mini, /tide photo, /tide help.
 
-Vacation pauses need decay and health loss. The daily clock and egg incubation continue. A pet cannot die from neglect.
+## For developers
+
+sh tests/run.sh runs the offline tests (Lua 5.1). tests/wowmock.lua fakes the WoW API; tools/render.py draws screenshots from a layout dump (see tests/loops.lua and tests/hatch.lua with an output folder).
