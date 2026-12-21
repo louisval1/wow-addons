@@ -1,4 +1,4 @@
-# Tidekin 1.0.0
+# Tidekin 1.0.1-dev1
 
 WoW Forever 1.60.1, interface 16001. Tested with simulated game APIs and offline rendering. Live game behavior remains unverified.
 
@@ -12,7 +12,7 @@ Drag the frame to move it. Drag // in the lower right to resize and right-click 
 
 ## Explore the 23 pages
 
-- Care includes Family, Nursery, Clinic and Kitchen. Warm the first free egg or let it incubate for two minutes. Visit Family to change companions. Pair unrelated level 2 companions with at least 50 health. Only the active companion needs care.
+- Care includes Family, Nursery, Clinic and Kitchen. Warm the first free egg (once every 20 seconds) or let it incubate for two minutes. Visit Family to change companions. Pair unrelated level 2 companions with at least 50 health. Only the active companion needs care.
 - Play includes Fishing, Echo Cove, Pearl Race, Reef Lights and Deep Dive. In Fishing, press Catch when the marker crosses the green center three times. Arcade rounds persist between visits.
 - Explore includes Shore, Voyages and Festivals. Search for six finds, complete bounties and spend tokens on seasonal keepsakes.
 - Shop includes Coats, Hats, Habitat and Belts. Select an item to buy and equip it. Tap an owned accessory again to remove it.

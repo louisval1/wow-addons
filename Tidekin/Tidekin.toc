@@ -1,7 +1,8 @@
 ## Interface: 16001
 ## Title: Tidekin
 ## Notes: Raise a little tidepool companion. Type /tide.
-## Version: 1.0.0
+## Version: 1.0.1-dev1
+## Author: Tsuda
 ## SavedVariables: TidekinDB
 Life.lua
 Games.lua

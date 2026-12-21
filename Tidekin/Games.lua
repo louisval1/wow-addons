@@ -1,7 +1,8 @@
 -- Interactive pages use only four actions, so every game is also playable
 -- without sound, color discrimination or a time limit.
-TideGames = {}
-local G = TideGames
+local _, ns = ...
+ns.Games = {}
+local G = ns.Games
 local random, min, max = math.random, math.min, math.max
 
 function G.Init(db, now)
