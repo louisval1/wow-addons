@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 1.0.0-dev2 (2026-12-21)
+
+The table redesign, with new Codex art.
+
+- A real blackjack table: royal blue felt with a marble rail, "Blackjack pays 3 to 2" printed on it, and the house's chips sitting in the chip tray at the top. Payouts fly out of the tray and lost bets fly back into it. The same table is used with every table style.
+- Players now sit around the outside of the table instead of on it, each with a compact name plate, and their cards and bets go on the felt in front of them.
+- A 3D dealer stands behind the rail. Each table style has its own innkeeper (Booty Bay goblin, Stormwind, Orgrimmar, Darnassus, Ironforge, Revantusk troll). The dealer waves or talks when bets open and at the deal, and reacts to the result: cheers on a dealer blackjack, bows after busting, laughs when the house wins, applauds when the players win. /blackjack dealer turns it off, /blackjack dealer 0.5 zooms it.
+- New console: icon buttons for Hit, Stand, Double, Split, Surrender, Insurance, Rebet and Clear, round chip buttons for betting, and the event log in the console's panel.
+- The table window is 60 px taller to make room for the dealer (the lobby keeps its size).
+- The phase line, the bet limits and the soft-17 rule sit on the left of the felt during betting; the shoe check takes their place once the cards are out.
+
 ## 1.0.0-dev1 (2026-12-21)
 
 First build.

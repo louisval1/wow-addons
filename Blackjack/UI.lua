@@ -11,17 +11,19 @@ local BACKDROP = BackdropTemplateMixin and "BackdropTemplate" or nil
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local FONT = STANDARD_TEXT_FONT
 
--- Table themes. "tavern" is the original look; the others use Codex art in
--- Media\themes\<id>\ (table, control bar and pre-tinted buttons).
--- log = { left, bottom, height, width } of the event log, fitted inside the
--- dark panel of that theme's console art.
+-- Table styles: the room behind the table, the button plates and the 3D
+-- dealer (Media\themes\<id>\). The blackjack table and console are the
+-- same in every style.
+-- The event log { left, bottom, height, width }, fitted inside the dark
+-- panel of the console art.
+local LOG_RECT = { 43, 18, 96, 256 }
 UI.THEMES = {
-    { id = "tavern",   name = "Tavern",            log = { 20, 16, 108, 270 } },
-    { id = "horde",    name = "Orcish war table",  log = { 45, 24, 74, 227 } },
-    { id = "alliance", name = "Royal human table", log = { 49, 21, 94, 249 } },
-    { id = "nightelf", name = "Moonglade table",   log = { 91, 30, 65, 237 } },
-    { id = "dwarf",    name = "Forge-hall table",  log = { 55, 24, 85, 230 } },
-    { id = "troll",    name = "Jungle voodoo table", log = { 70, 33, 47, 243 } },
+    { id = "tavern",   name = "Booty Bay tavern" },
+    { id = "horde",    name = "Orgrimmar" },
+    { id = "alliance", name = "Stormwind" },
+    { id = "nightelf", name = "Darnassus" },
+    { id = "dwarf",    name = "Ironforge" },
+    { id = "troll",    name = "Revantusk Village" },
 }
 
 local function Comma(n)
@@ -95,8 +97,8 @@ local function ActionButton(parent, text, w, h, r, g, b, onClick, colorKey)
     btn.label:SetShadowColor(0, 0, 0, 1)
     btn.label:SetPoint("CENTER", 0, 1)
     btn.label:SetText(text)
-    btn:SetScript("OnMouseDown", function() btn.label:SetPoint("CENTER", 1, 0) end)
-    btn:SetScript("OnMouseUp", function() btn.label:SetPoint("CENTER", 0, 1) end)
+    btn:SetScript("OnMouseDown", function() btn.label:SetPoint("CENTER", (btn.labelX or 0) + 1, 0) end)
+    btn:SetScript("OnMouseUp", function() btn.label:SetPoint("CENTER", btn.labelX or 0, 1) end)
     btn:SetScript("OnClick", onClick)
     function btn:SetLabel(t) self.label:SetText(t) end
     function btn:SetActive(on)
@@ -397,7 +399,7 @@ function UI.Create(session, db)
     f:Hide()
     tinsert(UISpecialFrames, "BlackjackFrame")    -- Escape closes it
 
-    -- Wood room behind the table.
+    -- The room behind the table.
     local wood = f:CreateTexture(nil, "BACKGROUND", nil, 1)
     wood:SetTexture(MEDIA .. "stone.blp")
     wood:SetPoint("TOPLEFT", 8, -8)
@@ -445,7 +447,7 @@ function UI.Create(session, db)
     local logBg = log:CreateTexture(nil, "BACKGROUND")
     logBg:SetPoint("TOPLEFT", -6, 4)
     logBg:SetPoint("BOTTOMRIGHT", 6, -4)
-    logBg:SetColorTexture(0, 0, 0, 0.55)
+    logBg:SetColorTexture(0, 0, 0, 0)
     log:SetSize(270, 108)
     log:SetFontObject(GameFontHighlightSmall)
     log:SetJustifyH("LEFT")
@@ -478,23 +480,17 @@ function UI.ApplyTheme(id, shared)
     UI.themeId = theme.id
     if not shared then UI.db.theme = theme.id end
     local art = theme.id ~= "tavern" and theme.id or nil
-    if UI.tableTex then
-        UI.tableTex:SetTexture(art and (MEDIA .. "themes\\" .. art .. "\\table.blp") or (MEDIA .. "table.blp"))
-    end
     if UI.wood then
         UI.wood:SetTexture(art and (MEDIA .. "themes\\" .. art .. "\\room.blp") or (MEDIA .. "stone.blp"))
     end
-    if art then
-        UI.consoleArt:SetTexture(MEDIA .. "themes\\" .. art .. "\\console.blp")
-        UI.consoleArt:Show()
-    else
-        UI.consoleArt:Hide()
-    end
+    UI.consoleArt:SetTexture(MEDIA .. "bj_console.blp")
+    UI.consoleArt:Show()
+    if UI.SetDealerModel then UI.SetDealerModel(theme.id) end
     for _, b in ipairs(allButtons) do b:SetTheme(art) end
     if UI.logFrame then
         UI.logFrame:ClearAllPoints()
-        UI.logFrame:SetPoint("BOTTOMLEFT", UI.frame, "BOTTOMLEFT", theme.log[1], theme.log[2])
-        UI.logFrame:SetSize(theme.log[4], theme.log[3])
+        UI.logFrame:SetPoint("BOTTOMLEFT", UI.frame, "BOTTOMLEFT", LOG_RECT[1], LOG_RECT[2])
+        UI.logFrame:SetSize(LOG_RECT[4], LOG_RECT[3])
     end
 end
 
@@ -701,7 +697,7 @@ function UI.CreateResizeGrip(f)
         self:SetScript("OnUpdate", function()
             local cx, cy = GetCursorPosition()
             -- fit the window inside the box from its top-left to the cursor
-            local newEff = math.min((cx - left) / 880, (top - cy) / 640)
+            local newEff = math.min((cx - left) / 880, (top - cy) / (UI.windowH or 640))
             local scale = math.max(0.5, math.min(1.6, newEff / parentEff))
             local e = scale * parentEff
             f:SetScale(scale)
@@ -907,7 +903,7 @@ end
 function UI.CreateBanner(felt)
     local holder = CreateFrame("Frame", nil, felt)
     holder:SetSize(1, 1)
-    holder:SetPoint("CENTER", felt, "CENTER", 0, 70)
+    holder:SetPoint("CENTER", felt, "CENTER", 0, -4)
     local b = CreateFrame("Frame", nil, holder)
     b:SetSize(360, 72)
     b:SetPoint("CENTER")
@@ -1252,16 +1248,22 @@ end
 
 local E = Engine
 
--- Positions are offsets from the centre of the table texture (y up). The
--- dealer sits at the top; players sit in an arc along the bottom. Seat 1
--- ("first base", who plays first) is on the right, as at a real table.
-local CW, CH = 50, 70            -- card size in a single hand
-local SPLIT_SCALE = 0.74         -- cards shrink when a seat has split hands
-local SPLIT_GAP = 64             -- distance between split hands
+-- Positions are offsets from the centre of UI.felt (y up), a 780x390 box
+-- whose centre is 322 px below the top of the window. The table art
+-- (660x330) sits 15 px below that centre, with the dealer's rail and chip
+-- tray along its top. The 3D dealer stands behind the rail. Players sit
+-- around the outside of the table, on an arc; seat 1 ("first base", who
+-- plays first) is on the right, as at a real table.
+local TABLE_W, TABLE_H, TABLE_Y = 660, 330, -15
+local CW, CH = 45, 63            -- card size in a single hand
+local SPLIT_SCALE = 0.76         -- cards shrink when a seat has split hands
+local SPLIT_GAP = 56             -- distance between split hands
 local FAN_X, FAN_Y = 16, 6       -- each card sits this far right of / above the last
-local DEALER_XY = { 0, 124 }
-local SHOE_XY = { 160, 118 }
-local TRAY_XY = { -160, 118 }
+local DEALER_XY = { 0, 68 }
+local DEALER_SPOT = { 0, 120 }   -- hands lean toward this point
+local SHOE_XY = { 215, 70 }
+local TRAY_XY = { 0, 120 }       -- the house's chips, in the painted tray
+local WINDOW_H = 700             -- the window is this tall at a table (640 in the lobby)
 
 local RESULT_TAGS = {
     B = { "BLACKJACK", 0.92, 0.72, 0.15, true }, W = { "WIN", 0.92, 0.72, 0.15, true },
@@ -1269,20 +1271,28 @@ local RESULT_TAGS = {
     X = { "BUST", 0.62, 0.16, 0.14 }, S = { "SURRENDER", 0.42, 0.42, 0.42 },
 }
 
--- Seat i of n, on an elliptical arc below the dealer.
+-- Seat i of n, on a wide arc around the outside of the table.
 local function SeatXY(i, n)
     local theta = 270
     if n > 1 then
-        local span = math.min(140, 30 * (n - 1))
+        local span = math.min(124, 25 * (n - 1))
         theta = 270 + span * (0.5 - (i - 1) / (n - 1))
     end
     local a = math.rad(theta)
-    return 345 * math.cos(a), 150 * math.sin(a) - 12
+    return 372 * math.cos(a), 144 + 350 * math.sin(a)
 end
 
--- Where a seat's cards go, and where its bet sits.
-local function HandAnchor(x, y) return x * 0.86, y + 134 end
-local function BetXY(x, y) return x * 0.93 - 14, y + 78 end
+-- A seat's cards go on the felt in front of it, leaning toward the dealer;
+-- its bet sits to the left of the cards.
+local function HandAnchor(x, y)
+    local dx, dy = DEALER_SPOT[1] - x, DEALER_SPOT[2] - y
+    local l = math.sqrt(dx * dx + dy * dy)
+    return x + dx / l * 92, y + dy / l * 92
+end
+local function BetXY(x, y)
+    local hx, hy = HandAnchor(x, y)
+    return hx - 70, hy - 18
+end
 
 -- Finds a unit token (player, party1, raid3...) for a seated name, for portraits.
 local function UnitFor(name)
@@ -1322,30 +1332,28 @@ function UI.SetPortrait(tex, name)
     end
 end
 
+-- A seat outside the table: portrait on the left, name and chips on a
+-- plate to its right, a status tag under the plate.
 local function CreateSeat(parent)
     local s = CreateFrame("Frame", nil, parent)
-    s:SetSize(150, 120)
+    s:SetSize(170, 64)
 
     s.glow = s:CreateTexture(nil, "BACKGROUND")
     s.glow:SetTexture(MEDIA .. "glow.blp")
-    s.glow:SetSize(104, 104)
-    s.glow:SetPoint("CENTER", 0, 24)
+    s.glow:SetSize(86, 86)
+    s.glow:SetPoint("CENTER", -52, 0)
     s.glow:SetVertexColor(1, 0.9, 0.5, 1)
     s.glow:SetBlendMode("ADD")
     s.glow:Hide()
 
     s.portrait = s:CreateTexture(nil, "ARTWORK")
-    s.portrait:SetSize(56, 56)
-    s.portrait:SetPoint("CENTER", 0, 24)
+    s.portrait:SetSize(48, 48)
+    s.portrait:SetPoint("CENTER", -52, 0)
     CircleMask(s, s.portrait)
-    s.ring = s:CreateTexture(nil, "OVERLAY")
-    s.ring:SetTexture(MEDIA .. "ring.blp")
-    s.ring:SetSize(74, 74)
-    s.ring:SetPoint("CENTER", s.portrait, "CENTER")
 
     s.plate = CreateFrame("Frame", nil, s)
-    s.plate:SetSize(134, 34)
-    s.plate:SetPoint("CENTER", 0, -20)
+    s.plate:SetSize(112, 32)
+    s.plate:SetPoint("CENTER", 22, 8)
     local pt = s.plate:CreateTexture(nil, "BACKGROUND")
     pt:SetAllPoints()
     pt:SetTexture(MEDIA .. "plate.blp")
@@ -1355,34 +1363,43 @@ local function CreateSeat(parent)
     s.plate.hl:SetBlendMode("ADD")
     s.plate.hl:SetVertexColor(0.35, 0.28, 0)
     s.plate.hl:Hide()
-    s.name = Text(s.plate, 12, "OUTLINE", 1, 1, 1)
+    s.name = Text(s.plate, 11, "OUTLINE", 1, 1, 1)
     s.name:SetPoint("CENTER", 0, 7)
-    s.name:SetWidth(110)
+    s.name:SetWidth(96)
     s.name:SetWordWrap(false)
-    s.chips = Text(s.plate, 12, "OUTLINE", 1, 0.84, 0.2)
+    s.chips = Text(s.plate, 11, "OUTLINE", 1, 0.84, 0.2)
     s.chips:SetPoint("CENTER", 0, -7)
 
+    -- the ring sits above the plate, so the plate tucks in behind it
+    local ringHolder = CreateFrame("Frame", nil, s)
+    ringHolder:SetAllPoints()
+    ringHolder:SetFrameLevel(s.plate:GetFrameLevel() + 2)
+    s.ring = ringHolder:CreateTexture(nil, "OVERLAY")
+    s.ring:SetTexture(MEDIA .. "ring.blp")
+    s.ring:SetSize(64, 64)
+    s.ring:SetPoint("CENTER", s.portrait, "CENTER")
+
     s.tag = CreateFrame("Frame", nil, s)
-    s.tag:SetSize(128, 17)
-    s.tag:SetPoint("CENTER", 0, -46)
+    s.tag:SetSize(108, 15)
+    s.tag:SetPoint("CENTER", 22, -17)
     s.tag.tex = s.tag:CreateTexture(nil, "ARTWORK")
     s.tag.tex:SetAllPoints()
     s.tag.tex:SetTexture(MEDIA .. "tag.blp")
-    s.tag.text = Text(s.tag, 10, "OUTLINE", 1, 1, 1)
+    s.tag.text = Text(s.tag, 9, "OUTLINE", 1, 1, 1)
     s.tag.text:SetPoint("CENTER", 0, 0)
     function s:SetTag(text, r, g, b, dark)
         if not text then self.tag:Hide() return end
         self.tag:Show()
         self.tag.tex:SetVertexColor(r, g, b)
         self.tag.text:SetText(text)
-        self.tag.text:SetFont(FONT, 10, dark and "" or "OUTLINE")
+        self.tag.text:SetFont(FONT, 9, dark and "" or "OUTLINE")
         if dark then self.tag.text:SetTextColor(0.15, 0.1, 0) else self.tag.text:SetTextColor(1, 1, 1) end
     end
 
     -- Turn timer: a thin bar under the tag that runs down, gold to red.
     s.timer = CreateFrame("StatusBar", nil, s)
-    s.timer:SetSize(118, 4)
-    s.timer:SetPoint("CENTER", 0, -57)
+    s.timer:SetSize(100, 4)
+    s.timer:SetPoint("CENTER", 22, -28)
     s.timer:SetStatusBarTexture(WHITE)
     s.timer:SetMinMaxValues(0, 1)
     local tbg = s.timer:CreateTexture(nil, "BACKGROUND")
@@ -1448,46 +1465,141 @@ local function HandLabel(i)
     return l
 end
 
+-- An icon from the Codex action atlas (4x2): 1 Hit, 2 Stand, 3 Double,
+-- 4 Split, 5 Surrender, 6 Insurance, 7 Rebet, 8 Clear.
+local function AddIcon(btn, idx, size)
+    local col, row = (idx - 1) % 4, math.floor((idx - 1) / 4)
+    local ic = btn:CreateTexture(nil, "ARTWORK")
+    ic:SetTexture(MEDIA .. "bj_icons.blp")
+    ic:SetTexCoord(col / 4, (col + 1) / 4, row / 2, (row + 1) / 2)
+    ic:SetSize(size, size)
+    ic:SetPoint("LEFT", 8, 0)
+    btn.icon = ic
+    btn.labelX = (size + 8) / 2
+    btn.label:SetPoint("CENTER", btn.labelX, 1)
+    return btn
+end
+
+-- A round chip from the Codex chip strip (1 white, 2 red, 3 green,
+-- 4 black, 5 purple) with its value printed on it.
+local function ChipButton(parent, idx, size, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(size, size)
+    local tex = b:CreateTexture(nil, "ARTWORK")
+    tex:SetAllPoints()
+    tex:SetTexture(MEDIA .. "bj_chips.blp")
+    tex:SetTexCoord((idx - 1) * 256 / 2048, idx * 256 / 2048, 0, 1)
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetTexture(MEDIA .. "bj_chips.blp")
+    hl:SetTexCoord((idx - 1) * 256 / 2048, idx * 256 / 2048, 0, 1)
+    hl:SetBlendMode("ADD")
+    hl:SetVertexColor(0.3, 0.3, 0.3)
+    b.label = Text(b, 12, "OUTLINE", 1, 1, 1)
+    b.label:SetPoint("CENTER", 0, 0)
+    b:SetScript("OnMouseDown", function() b.label:SetPoint("CENTER", 1, -1) end)
+    b:SetScript("OnMouseUp", function() b.label:SetPoint("CENTER", 0, 0) end)
+    b:SetScript("OnClick", onClick)
+    function b:SetLabel(t) self.label:SetText(t) end
+    return b
+end
+
+---------------------------------------------------------------------------
+-- The 3D dealer: a character model standing behind the table's rail. It
+-- changes with the table style and reacts to the deal and the results.
+---------------------------------------------------------------------------
+
+-- Creature display ids (unchanged since 1.12) and the NPC each comes from,
+-- as a fallback for SetCreature.
+UI.DEALERS = {
+    tavern   = { 7105, 6807 },     -- Innkeeper Skindle, Booty Bay (goblin)
+    alliance = { 5444, 6740 },     -- Innkeeper Allison, Stormwind (human)
+    horde    = { 5706, 6929 },     -- Innkeeper Gryshka, Orgrimmar (orc)
+    nightelf = { 5439, 6735 },     -- Innkeeper Saelienne, Darnassus (night elf)
+    dwarf    = { 3047, 5111 },     -- Innkeeper Firebrew, Ironforge (dwarf)
+    troll    = { 10714, 14731 },   -- Lard, Revantusk Village (troll)
+}
+-- Animation ids: stand, talk, wave, bow, cheer, laugh, applaud.
+local ANIM = { stand = 0, talk = 60, wave = 67, bow = 66, cheer = 68, laugh = 70, applaud = 80 }
+
+function UI.CreateDealer(t)
+    if not UI.db.dealer3d then return end
+    local ok, m = pcall(CreateFrame, "PlayerModel", nil, t)
+    if not ok or not m then return end
+    UI.dealer = m
+    m:SetSize(240, 128)
+    m:SetPoint("TOP", t, "TOP", 0, -50)
+    m:SetFrameLevel(t:GetFrameLevel() + 1)
+    UI.dealerModelId = nil
+    -- a model frame can drop its model while hidden: load it again on show
+    m:SetScript("OnShow", function()
+        UI.dealerModelId = nil
+        UI.SetDealerModel(UI.themeId)
+    end)
+end
+
+-- Shows the dealer for a table style.
+function UI.SetDealerModel(themeId)
+    local m = UI.dealer
+    if not m then return end
+    local d = UI.DEALERS[themeId] or UI.DEALERS.tavern
+    if UI.dealerModelId == d[1] then return end
+    UI.dealerModelId = d[1]
+    if not pcall(m.SetDisplayInfo, m, d[1]) then pcall(m.SetCreature, m, d[2]) end
+    pcall(m.SetPortraitZoom, m, UI.db.dealerZoom or 0.35)
+    pcall(m.SetFacing, m, 0)
+    pcall(m.SetAnimation, m, ANIM.stand)
+end
+
+-- Plays one of the ANIM gestures, then goes back to standing.
+function UI.DealerGesture(kind, hold)
+    local m = UI.dealer
+    if not m or not m:IsShown() or not ANIM[kind] then return end
+    pcall(m.SetAnimation, m, ANIM[kind])
+    UI.dealerGen = (UI.dealerGen or 0) + 1
+    local gen = UI.dealerGen
+    C_Timer.After(hold or 2.2, function()
+        if UI.dealerGen == gen then pcall(m.SetAnimation, m, ANIM.stand) end
+    end)
+end
+
 function UI.CreateTable(f)
     local t = CreateFrame("Frame", nil, f)
     UI.tablePanel = t
     t:SetAllPoints()
+    UI.CreateDealer(t)
 
     local felt = CreateFrame("Frame", nil, t)
     UI.felt = felt
     felt:SetSize(780, 390)
-    felt:SetPoint("TOP", 0, -67)
+    felt:SetPoint("TOP", 0, -127)
+    felt:SetFrameLevel(t:GetFrameLevel() + 3)
     local tt = felt:CreateTexture(nil, "BACKGROUND")
-    tt:SetAllPoints()
-    tt:SetTexture(MEDIA .. "table.blp")
+    tt:SetSize(TABLE_W, TABLE_H)
+    tt:SetPoint("CENTER", felt, "CENTER", 0, TABLE_Y)
+    tt:SetTexture(MEDIA .. "bj_table.blp")
     UI.tableTex = tt
     UI.pills = {}
     UI.CreateBanner(felt)
 
-    -- The shoe (a stack of backs) and the house's chip tray.
+    -- The shoe (a stack of backs) on the right of the felt.
     UI.shoe = {}
     for i = 1, 4 do
         local b = felt:CreateTexture(nil, "ARTWORK", nil, i)
         b:SetTexture(BackTexture())
         b:SetTexCoord(0, 234 / 256, 0, 330 / 512)
-        b:SetSize(44, 62)
+        b:SetSize(40, 56)
         b:SetPoint("CENTER", felt, "CENTER", SHOE_XY[1] + (i - 1) * 2, SHOE_XY[2] + (i - 1) * 2)
         UI.shoe[i] = b
     end
-    local tray = felt:CreateTexture(nil, "ARTWORK")
-    tray:SetTexture(MEDIA .. "chip_pile.blp")
-    tray:SetSize(58, 58)
-    tray:SetPoint("CENTER", felt, "CENTER", TRAY_XY[1], TRAY_XY[2])
-    local rules = Text(felt, 10, "OUTLINE", 1, 0.9, 0.6)
-    rules:SetPoint("CENTER", felt, "CENTER", 0, 168)
-    UI.rulesText = rules
 
-    UI.dealerLabel = Pill(felt, 13, 1, 0.93, 0.75)
-    UI.dealerLabel:SetPoint("CENTER", felt, "CENTER", DEALER_XY[1], DEALER_XY[2] - 48)
-    UI.phase = Pill(felt, 13, 1, 0.86, 0.55)
-    UI.phase:SetPoint("CENTER", felt, "CENTER", 0, 54)
-    UI.verify = Pill(felt, 11, 0.45, 1, 0.5)
-    UI.verify:SetPoint("CENTER", felt, "CENTER", SHOE_XY[1], SHOE_XY[2] - 46)
+    UI.dealerLabel = Pill(felt, 12, 1, 0.93, 0.75)
+    UI.phase = Pill(felt, 12, 1, 0.86, 0.55)
+    UI.phase:SetPoint("CENTER", felt, "CENTER", -190, 82)
+    UI.verify = Pill(felt, 10, 0.45, 1, 0.5)
+    UI.verify:SetPoint("CENTER", felt, "CENTER", -190, 56)
+    UI.rulesText = Pill(felt, 10, 1, 0.9, 0.6)
+    UI.rulesText:SetPoint("CENTER", felt, "CENTER", -190, 32)
 
     UI.activeGlow = felt:CreateTexture(nil, "BORDER")
     UI.activeGlow:SetTexture(MEDIA .. "glow.blp")
@@ -1512,74 +1624,75 @@ function UI.CreateTable(f)
         UI.bets[i] = b
     end
 
-    -- Console along the bottom.
+    -- Console along the bottom (the Codex console art is drawn by the
+    -- window; the event log fills its dark panel on the left).
     local bar = CreateFrame("Frame", nil, t)
     UI.bar = bar
     bar:SetPoint("BOTTOMLEFT", 8, 8)
     bar:SetPoint("BOTTOMRIGHT", -8, 8)
     bar:SetHeight(126)
+    bar:SetFrameLevel(t:GetFrameLevel() + 5)
     local s = function() return UI.session end
 
-    -- Betting: chip buttons add to the amount, then Place bet sends it.
-    UI.betBox = GoldBox(bar, 100, 30)
-    UI.betBox:SetPoint("TOPRIGHT", -46, -24)
-    UI.betBox:SetScript("OnTextChanged", function() UI.UpdateBetLabel() end)
+    -- Betting: chips add to the amount, then Place bet sends it.
     UI.chipBtns = {}
     for i = 1, 4 do
-        local b = ActionButton(bar, "", 62, 24, 0.32, 0.32, 0.36, function(self)
+        local b = ChipButton(bar, i, 52, function(self)
             local v = s().view
             if not v then return end
             local cur = tonumber(UI.betBox:GetText()) or 0
             UI.betBox:SetText(tostring(cur + self.amount))
             Sound("chip_throw")
         end)
+        b:SetPoint("CENTER", bar, "TOPLEFT", 350 + (i - 1) * 62, -34)
         UI.chipBtns[i] = b
     end
-    UI.chipBtns[4]:SetPoint("RIGHT", UI.betBox, "LEFT", -14, 0)
-    for i = 3, 1, -1 do UI.chipBtns[i]:SetPoint("RIGHT", UI.chipBtns[i + 1], "LEFT", -6, 0) end
-    UI.clearBtn = ActionButton(bar, "Clear", 56, 24, 0.32, 0.32, 0.36, function() UI.betBox:SetText("") end)
-    UI.clearBtn:SetPoint("RIGHT", UI.chipBtns[1], "LEFT", -6, 0)
+    UI.betBox = GoldBox(bar, 104, 32)
+    UI.betBox:SetPoint("CENTER", bar, "TOPLEFT", 640, -34)
+    UI.betBox:SetScript("OnTextChanged", function() UI.UpdateBetLabel() end)
+    UI.clearBtn = AddIcon(ActionButton(bar, "CLEAR", 104, 34, 0.32, 0.32, 0.36, function() UI.betBox:SetText("") end, "gray"), 8, 26)
+    UI.clearBtn:SetPoint("CENTER", bar, "TOPLEFT", 756, -34)
 
-    UI.betBtn = ActionButton(bar, "PLACE BET", 190, 46, 0.92, 0.52, 0.12, function()
-        local v = s().view
-        if not v then return end
-        local amt = UI.ClampBet(tonumber(UI.betBox:GetText()) or v.minBet)
-        UI.betBox:SetText(tostring(amt))
-        s():Bet(amt)
-    end, "orange")
-    UI.betBtn:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 560, 20)
-    UI.rebetBtn = ActionButton(bar, "REBET", 110, 46, 0.25, 0.62, 0.28, function()
+    UI.rebetBtn = AddIcon(ActionButton(bar, "REBET", 130, 50, 0.25, 0.62, 0.28, function()
         local sess = s()
         if sess.lastBet then
             local amt = UI.ClampBet(sess.lastBet)
             UI.betBox:SetText(tostring(amt))
             sess:Bet(amt)
         end
-    end, "green")
-    UI.rebetBtn:SetPoint("RIGHT", UI.betBtn, "LEFT", -10, 0)
-    UI.unbetBtn = ActionButton(bar, "TAKE BACK", 110, 46, 0.78, 0.2, 0.2, function() s():Bet(0) end, "red")
-    UI.unbetBtn:SetPoint("RIGHT", UI.rebetBtn, "LEFT", -10, 0)
+    end, "green"), 7, 38)
+    UI.rebetBtn:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 336, 16)
+    UI.unbetBtn = ActionButton(bar, "TAKE BACK", 130, 50, 0.78, 0.2, 0.2, function() s():Bet(0) end, "red")
+    UI.unbetBtn:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 336, 16)
+    UI.betBtn = ActionButton(bar, "PLACE BET", 230, 50, 0.92, 0.52, 0.12, function()
+        local v = s().view
+        if not v then return end
+        local amt = UI.ClampBet(tonumber(UI.betBox:GetText()) or v.minBet)
+        UI.betBox:SetText(tostring(amt))
+        s():Bet(amt)
+    end, "orange")
+    UI.betBtn:SetPoint("LEFT", UI.rebetBtn, "RIGHT", 12, 0)
     UI.betWidgets = { UI.betBox, UI.clearBtn, UI.betBtn, UI.rebetBtn, UI.unbetBtn }
     for _, b in ipairs(UI.chipBtns) do UI.betWidgets[#UI.betWidgets + 1] = b end
 
-    -- Playing: one row of big buttons.
+    -- Playing: one row of big buttons with icons, Surrender small above.
     local function act(kind) return function() s():Act(kind) end end
-    UI.hitBtn = ActionButton(bar, "HIT", 120, 46, 0.25, 0.62, 0.28, act("hit"), "green")
-    UI.standBtn = ActionButton(bar, "STAND", 120, 46, 0.78, 0.2, 0.2, act("stand"), "red")
-    UI.doubleBtn = ActionButton(bar, "DOUBLE", 120, 46, 0.92, 0.52, 0.12, act("double"), "orange")
-    UI.splitBtn = ActionButton(bar, "SPLIT", 100, 46, 0.32, 0.32, 0.36, act("split"), "gray")
-    UI.surrenderBtn = ActionButton(bar, "SURRENDER", 110, 36, 0.32, 0.32, 0.36, act("surrender"), "gray")
-    UI.hitBtn:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 330, 20)
+    UI.hitBtn = AddIcon(ActionButton(bar, "HIT", 118, 50, 0.25, 0.62, 0.28, act("hit"), "green"), 1, 38)
+    UI.standBtn = AddIcon(ActionButton(bar, "STAND", 118, 50, 0.78, 0.2, 0.2, act("stand"), "red"), 2, 38)
+    UI.doubleBtn = AddIcon(ActionButton(bar, "DOUBLE", 128, 50, 0.92, 0.52, 0.12, act("double"), "orange"), 3, 38)
+    UI.splitBtn = AddIcon(ActionButton(bar, "SPLIT", 118, 50, 0.32, 0.32, 0.36, act("split"), "gray"), 4, 38)
+    UI.surrenderBtn = AddIcon(ActionButton(bar, "Surrender", 118, 30, 0.32, 0.32, 0.36, act("surrender"), "gray"), 5, 24)
+    UI.hitBtn:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 320, 16)
     UI.standBtn:SetPoint("LEFT", UI.hitBtn, "RIGHT", 8, 0)
     UI.doubleBtn:SetPoint("LEFT", UI.standBtn, "RIGHT", 8, 0)
     UI.splitBtn:SetPoint("LEFT", UI.doubleBtn, "RIGHT", 8, 0)
-    UI.surrenderBtn:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -40, 76)
+    UI.surrenderBtn:SetPoint("BOTTOMRIGHT", UI.splitBtn, "TOPRIGHT", 0, 10)
     UI.playWidgets = { UI.hitBtn, UI.standBtn, UI.doubleBtn, UI.splitBtn, UI.surrenderBtn }
 
     -- Insurance question.
-    UI.insureBtn = ActionButton(bar, "INSURANCE", 190, 46, 0.25, 0.62, 0.28, function() s():Insure(true) end, "green")
-    UI.noInsureBtn = ActionButton(bar, "NO INSURANCE", 170, 46, 0.78, 0.2, 0.2, function() s():Insure(false) end, "red")
-    UI.insureBtn:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 380, 20)
+    UI.insureBtn = AddIcon(ActionButton(bar, "INSURANCE", 210, 50, 0.25, 0.62, 0.28, function() s():Insure(true) end, "green"), 6, 38)
+    UI.noInsureBtn = ActionButton(bar, "NO INSURANCE", 180, 50, 0.78, 0.2, 0.2, function() s():Insure(false) end, "red")
+    UI.insureBtn:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 380, 16)
     UI.noInsureBtn:SetPoint("LEFT", UI.insureBtn, "RIGHT", 10, 0)
     UI.insureWidgets = { UI.insureBtn, UI.noInsureBtn }
 
@@ -1600,11 +1713,12 @@ function UI.CreateTable(f)
     UI.leaveBtn:SetPoint("TOPRIGHT", t, "TOPRIGHT", -40, -9)
     UI.pauseBtn:SetPoint("RIGHT", UI.leaveBtn, "LEFT", -4, 0)
     UI.dealBtn:SetPoint("RIGHT", UI.pauseBtn, "LEFT", -4, 0)
+    for _, b in ipairs({ UI.dealBtn, UI.pauseBtn, UI.leaveBtn }) do b:SetFrameLevel(t:GetFrameLevel() + 6) end
     -- Rebuy only shows when you can't cover the minimum bet.
-    UI.rebuyBtn = PlaqueButton(bar, "Rebuy", 200, 46, 18, "rebuy", function() s():Rebuy() end)
-    UI.rebuyBtn:SetPoint("BOTTOM", bar, "BOTTOMLEFT", 590, 20)
+    UI.rebuyBtn = PlaqueButton(bar, "Rebuy", 220, 46, 18, "rebuy", function() s():Rebuy() end)
+    UI.rebuyBtn:SetPoint("BOTTOM", bar, "BOTTOMLEFT", 590, 18)
     UI.waitText = Text(bar, 13, "OUTLINE", 0.9, 0.9, 0.95)
-    UI.waitText:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 470, 36)
+    UI.waitText:SetPoint("CENTER", bar, "BOTTOMLEFT", 590, 82)
 
     -- Sit out: stays on until unticked. The box shows what the host has
     -- recorded, so it is only ticked once the host has taken it.
@@ -1717,7 +1831,7 @@ local function CardXY(hx, hy, s, ci, n)
 end
 
 local function DealerXY(ci, n)
-    return DEALER_XY[1] + ((ci - 1) - (n - 1) / 2) * 34, DEALER_XY[2]
+    return DEALER_XY[1] + ((ci - 1) - (n - 1) / 2) * 30, DEALER_XY[2]
 end
 
 -- Sends a card from the shoe to (x, y) and turns it over on landing.
@@ -1738,6 +1852,7 @@ local function NewRound(v)
     UI.resultsAt = nil
     if UI.HideBanner then UI.HideBanner() end
     ReleaseCards()
+    UI.DealerGesture(v.round <= 1 and "wave" or "talk")
 end
 
 -- Places and animates every card on the table.
@@ -1815,6 +1930,7 @@ local function AnimateCards(v, pos)
         anim.dealt = true
         anim.cursor = now + T.shuffle
         Sound("shuffle")
+        UI.DealerGesture("talk", T.shuffle + 1.5)
         local byKey = {}
         for _, q in ipairs(queue) do byKey[q.key] = q end
         local order = {}
@@ -1868,7 +1984,7 @@ end
 
 -- Chips: bets thrown in, then paid or taken once the round is over.
 local function ThrowChips(sp, slot, at)
-    local x, y = sp.x, sp.y + 22
+    local x, y = sp.x - 52, sp.y
     local bx, by = BetXY(sp.x, sp.y)
     local delay = math.max(0, at - GetTime())
     local t = Fly(UI.felt, "chip", x, y, bx + 14, by, {
@@ -1878,8 +1994,19 @@ local function ThrowChips(sp, slot, at)
     C_Timer.After(delay + t, UI.Refresh)
 end
 
+-- The dealer reacts to how the round went for the house.
+local function DealerReaction(v)
+    local total = Cards.Total(v.dealer)
+    if Cards.IsBlackjack(v.dealer) then return UI.DealerGesture("cheer", 2.5) end
+    if total > 21 then return UI.DealerGesture("bow", 2.5) end
+    local net = 0
+    for _, p in ipairs(v.players) do net = net + (p.net or 0) end
+    UI.DealerGesture(net < 0 and "laugh" or net > 0 and "applaud" or "talk", 2.5)
+end
+
 local function SettleChips(v, pos)
     local now = GetTime()
+    DealerReaction(v)
     local me = UI.session.me
     local k = 0
     for _, p in ipairs(v.players) do
@@ -1904,7 +2031,7 @@ local function SettleChips(v, pos)
                     start = d + T.chipFly + 0.3
                 end
                 for j = 0, 2 do
-                    Fly(UI.felt, "chip", bx + 14, by, sp.x, sp.y + 22, { dur = T.chipFly, arc = 26, delay = start + j * 0.07 })
+                    Fly(UI.felt, "chip", bx + 14, by, sp.x - 52, sp.y, { dur = T.chipFly, arc = 26, delay = start + j * 0.07 })
                 end
             end
             k = k + 1
@@ -2017,8 +2144,10 @@ function UI.RefreshTable()
     local done = v.phase == E.DONE
     local showResults = done and anim.resultsAt and now >= anim.resultsAt
 
-    UI.rulesText:SetText(("BLACKJACK PAYS 3 TO 2  ·  DEALER %s SOFT 17  ·  BETS %s-%s"):format(
-        v.h17 and "HITS" or "STANDS ON", Comma(v.minBet), Comma(v.maxBet)))
+    -- While bets are open the house rules sit under the phase line; once
+    -- the cards are out that spot shows whether the shoe checked out.
+    local betting = v.phase == E.BETTING
+    UI.rulesText:SetText(betting and ("Dealer " .. (v.h17 and "hits" or "stands on") .. " soft 17") or "")
 
     -- Dealer
     local dealerShown = LandedCards("D:", #v.dealer)
@@ -2030,6 +2159,9 @@ function UI.RefreshTable()
     else
         UI.dealerLabel:SetText(v.phase == E.BETTING and "Dealer" or "")
     end
+    -- the dealer's total sits just right of the dealer's cards
+    UI.dealerLabel:ClearAllPoints()
+    UI.dealerLabel:SetPoint("LEFT", UI.felt, "CENTER", DEALER_XY[1] + (math.max(1, #v.dealer) - 1) * 15 + CW / 2 + 22, DEALER_XY[2])
 
     -- Phase line
     local phase = E.PHASE_NAMES[v.phase] or ""
@@ -2048,7 +2180,8 @@ function UI.RefreshTable()
     if rd and rd.no == v.round and rd.verified ~= nil then
         UI.verify:SetText(rd.verified and "Shoe verified" or "|cffff4040Shoe check failed!|r")
     else
-        UI.verify:SetText(v.phase > E.BETTING and "|cffd8d8d8Shoe sealed|r" or "")
+        UI.verify:SetText(v.phase > E.BETTING and "|cffd8d8d8Shoe sealed|r"
+            or ("|cffffe699Bets " .. Comma(v.minBet) .. " to " .. Comma(v.maxBet) .. "|r"))
     end
 
     -- Hands: totals over each hand, and a glow behind the one being played.
@@ -2333,6 +2466,9 @@ function UI.Refresh()
     if not UI.frame or not UI.frame:IsShown() then return end
     local sess = UI.session
     local atTable = sess.host ~= nil
+    -- taller at a table, to make room for the dealer behind the rail
+    local h = atTable and WINDOW_H or 640
+    if UI.windowH ~= h then UI.windowH = h UI.frame:SetHeight(h) end
     UI.lobby:SetShown(not atTable)
     UI.tablePanel:SetShown(atTable)
     if atTable then UI.RefreshTable() else

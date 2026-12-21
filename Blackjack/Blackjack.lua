@@ -7,7 +7,7 @@ local Net, Session, UI = ns.Net, ns.Session, ns.UI
 local DEFAULTS = {
     stack = 1000, minBet = 10, maxBet = 500, maxSeats = 6, turnTime = 30, rebuys = -1,
     h17 = false, surrender = true, scope = "group", scale = 1, sound = true, notify = true,
-    autoRebet = false,
+    autoRebet = false, dealer3d = true, dealerZoom = 0.35,
 }
 
 local function Print(msg)
@@ -127,6 +127,7 @@ local HELP = {
     "|cffffd100/blackjack scale 0.9|r sets the window size (0.5 to 1.6), or drag the bottom-right corner.",
     "|cffffd100/blackjack minimap|r shows or hides the minimap button.",
     "|cffffd100/blackjack notify|r turns the \"table opened\" chat notice on or off.",
+    "|cffffd100/blackjack dealer|r shows or hides the 3D dealer; |cffffd100/blackjack dealer 0.5|r zooms it (0 = whole body, 1 = face).",
     "|cffffd100/blackjack debug|r prints every addon message.",
 }
 
@@ -160,6 +161,18 @@ SlashCmdList.BLACKJACK = function(msg)
     elseif cmd == "notify" then
         BlackjackDB.notify = not BlackjackDB.notify
         Print("Table-opened notices " .. (BlackjackDB.notify and "on." or "off."))
+    elseif cmd == "dealer" then
+        local v = tonumber(arg)
+        if v then
+            BlackjackDB.dealerZoom = math.max(0, math.min(1, v))
+            if UI.dealer then pcall(UI.dealer.SetPortraitZoom, UI.dealer, BlackjackDB.dealerZoom) end
+            Print(("Dealer zoom %.2f."):format(BlackjackDB.dealerZoom))
+        else
+            BlackjackDB.dealer3d = not BlackjackDB.dealer3d
+            if UI.dealer then UI.dealer:SetShown(BlackjackDB.dealer3d) end
+            Print("3D dealer " .. (BlackjackDB.dealer3d and "on" or "off") ..
+                ((BlackjackDB.dealer3d and not UI.dealer) and " after /reload." or "."))
+        end
     elseif cmd == "debug" then
         Net.debug = not Net.debug
         Print("Debug messages " .. (Net.debug and "on." or "off."))

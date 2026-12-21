@@ -1,107 +1,135 @@
-# Composite preview of the Blackjack table layout from the real addon art,
-# Composite preview of the table layout from the addon art (python3 tools/table_preview.py Media out.jpg alliance).
-# using the same positions as UI.lua. Not an in-game screenshot.
-import math, sys
+# Composite preview of the Blackjack table window from the addon's own
+# textures, with the same positions as UI.lua (not an in-game screenshot;
+# the 3D dealer is only marked by a box).
+#   python3 tools/table_preview.py OUT.jpg [play|bet] [theme]
+import math, os, sys
 from PIL import Image, ImageDraw, ImageFont
-M = sys.argv[1]; OUT = sys.argv[2]; THEME = sys.argv[3] if len(sys.argv) > 3 else "alliance"
+HERE = os.path.dirname(os.path.abspath(__file__))
+M = os.path.join(HERE, "..", "Media")
+OUT = sys.argv[1]; MODE = sys.argv[2] if len(sys.argv) > 2 else "play"; THEME = sys.argv[3] if len(sys.argv) > 3 else "alliance"
 S = 2
-W, H = 880, 640
-img = Image.new("RGBA", (W*S, H*S), (12, 12, 16, 255))
-def load(p): return Image.open(M + "/" + p).convert("RGBA")
+W, H = 880, 700
+img = Image.new("RGBA", (W * S, H * S), (12, 12, 16, 255))
+_cache = {}
+def load(p):
+    if p not in _cache: _cache[p] = Image.open(os.path.join(M, p)).convert("RGBA")
+    return _cache[p]
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-def font(sz): return ImageFont.truetype(FONT, int(sz*S))
-def paste(im, cx, cy, w, h, crop=None, alpha=1.0, flip=False):
+def font(sz): return ImageFont.truetype(FONT, int(sz * S))
+def paste(im, cx, cy, w, h, crop=None, alpha=1.0):
     if crop: im = im.crop(crop)
-    im = im.resize((max(1,int(w*S)), max(1,int(h*S))), Image.LANCZOS)
+    im = im.resize((max(1, int(w * S)), max(1, int(h * S))), Image.LANCZOS)
     if alpha < 1:
-        a = im.split()[3].point(lambda v: int(v*alpha)); im.putalpha(a)
-    img.alpha_composite(im, (int(cx*S - w*S/2), int(cy*S - h*S/2)))
+        im.putalpha(im.split()[3].point(lambda v: int(v * alpha)))
+    img.alpha_composite(im, (int(cx * S - w * S / 2), int(cy * S - h * S / 2)))
 d = ImageDraw.Draw(img)
-def text(s, cx, cy, sz, col=(255,255,255), pill=False):
-    f = font(sz); bb = d.textbbox((0,0), s, font=f); tw, th = bb[2]-bb[0], bb[3]-bb[1]
-    if pill:
-        paste(load("lobby/input.blp"), cx, cy, tw/S + 22, 20)
-    d.text((cx*S - tw/2, cy*S - th/2 - bb[1]), s, font=f, fill=col, stroke_width=S, stroke_fill=(0,0,0))
-# room, console
-paste(load(f"themes/{THEME}/room.blp"), W/2, 8 + (H-8-134)/2, W-16, H-8-134)
-paste(load(f"themes/{THEME}/console.blp"), W/2, H-8-63, W-16, 126)
-paste(load("title.blp"), W/2, 2+22, 320, 44)
-text("Tsuda's table", W/2, 24, 15, (255, 214, 102))
-# felt: centre of the felt in window coordinates
-FX, FY = W/2, 67 + 195
-paste(load(f"themes/{THEME}/table.blp"), FX, FY, 780, 390)
+def text(s, cx, cy, sz, col=(255, 255, 255), pill=False, left=False):
+    f = font(sz); bb = d.textbbox((0, 0), s, font=f); tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    if left: cx = cx + tw / S / 2 + 11
+    if pill: paste(load("lobby/input.blp"), cx, cy, tw / S + 22, 20)
+    d.text((cx * S - tw / 2, cy * S - th / 2 - bb[1]), s, font=f, fill=col, stroke_width=S, stroke_fill=(0, 0, 0))
+room = "stone.blp" if THEME == "tavern" else f"themes/{THEME}/room.blp"
+paste(load(room), W / 2, 8 + (H - 8 - 134) / 2, W - 16, H - 8 - 134)
+# 3D dealer box (model frame: 240x128, 50 px from the top)
+ov = Image.new("RGBA", (240 * S, 128 * S), (0, 0, 0, 0))
+ImageDraw.Draw(ov).rounded_rectangle((0, 0, 240 * S - 1, 128 * S - 1), 12 * S, fill=(255, 255, 255, 35), outline=(255, 220, 140, 200), width=S)
+img.alpha_composite(ov, (int((W / 2 - 120) * S), int(50 * S)))
+text("3D dealer (innkeeper)", W / 2, 110, 11, (255, 230, 170))
+paste(load("bj_console.blp"), W / 2, H - 8 - 63, W - 16, 126)
+paste(load("title.blp"), W / 2, 2 + 22, 320, 44)
+text("Tsuda's table", W / 2, 24, 15, (255, 214, 102))
+FX, FY = W / 2, 127 + 195            # centre of UI.felt
 def at(x, y): return FX + x, FY - y
+paste(load("bj_table.blp"), *at(0, -15), 660, 330)
 cards = load("cards.blp"); back = load("cardback_alliance.blp")
 R, SU = "23456789TJQKA", "shdc"
-def card(c, x, y, w=50, h=70):
+def card(c, x, y, w=45, h=63):
     cx, cy = at(x, y)
-    if c == "??": paste(back, cx, cy, w, h, crop=(0,0,234,330))
+    if c == "??": paste(back, cx, cy, w, h, crop=(0, 0, 234, 330))
     else:
         r, s = R.index(c[0]), SU.index(c[1])
-        paste(cards, cx, cy, w, h, crop=(r*156, s*220, (r+1)*156, (s+1)*220))
-# shoe, tray, rules
-for i in range(4): paste(back, *at(160+i*2, 118+i*2), 44, 62, crop=(0,0,234,330))
-paste(load("chip_pile.blp"), *at(-160, 118), 58, 58)
-text("BLACKJACK PAYS 3 TO 2  ·  DEALER STANDS ON SOFT 17  ·  BETS 10-500", *at(0, 168), 10, (255, 230, 150))
-# dealer
-dealer = ["9h", "??"]
-for i, c in enumerate(dealer): card(c, (i - (len(dealer)-1)/2)*34, 124)
-text("Dealer: 9", *at(0, 76), 13, (255, 237, 191), pill=True)
-text("Tsuda's turn", *at(0, 54), 13, (255, 219, 140), pill=True)
-text("Shoe sealed", *at(160, 72), 11, (216, 216, 216), pill=True)
+        paste(cards, cx, cy, w, h, crop=(r * 156, s * 220, (r + 1) * 156, (s + 1) * 220))
+for i in range(4): paste(back, *at(215 + i * 2, 70 + i * 2), 40, 56, crop=(0, 0, 234, 330))
+dealer = ["9h", "??"] if MODE == "play" else []
+for i, c in enumerate(dealer): card(c, (i - (len(dealer) - 1) / 2) * 30, 68)
+text("Dealer: 9" if dealer else "Dealer", *at((max(1, len(dealer)) - 1) * 15 + 22.5 + 22, 68), 12, (255, 237, 191), pill=True, left=True)
+text("Tsuda's turn" if MODE == "play" else "Place your bets  ·  12s", *at(-190, 82), 12, (255, 219, 140), pill=True)
+if MODE == "play":
+    text("Shoe sealed", *at(-190, 56), 10, (216, 216, 216), pill=True)
+else:
+    text("Bets 10 to 500", *at(-190, 56), 10, (255, 230, 153), pill=True)
+    text("Dealer stands on soft 17", *at(-190, 32), 10, (255, 230, 153), pill=True)
 def seatxy(i, n):
     th = 270
     if n > 1:
-        span = min(140, 30*(n-1)); th = 270 + span*(0.5 - (i-1)/(n-1))
-    a = math.radians(th); return 345*math.cos(a), 150*math.sin(a) - 12
+        span = min(124, 25 * (n - 1)); th = 270 + span * (0.5 - (i - 1) / (n - 1))
+    a = math.radians(th)
+    return 372 * math.cos(a), 144 + 350 * math.sin(a)
+def toward(x, y):
+    dx, dy = 0 - x, 120 - y; l = math.hypot(dx, dy); return x + dx / l * 92, y + dy / l * 92
 players = [
-  ("Bob Birch", 860, [["Ts","7d"]], "STANDS", 100, [""]),
-  ("Cat Cedar", 455, [["As","Kd"]], "BLACKJACK!", 50, [""]),
-  ("Tsuda", 640, [["8s","3c","Kd"], ["8d"]], "YOUR TURN  18s", 200, ["21 x2", ""]),
-  ("Dan Dogwood", 1210, [["5c","4h"]], "WAITING", 25, [""]),
-  ("Eve Elm", 300, [], "NEXT ROUND", 0, []),
+    ("Bob Birch", 860, [["Ts", "7d"]], "STANDS", 100),
+    ("Cat Cedar", 455, [["As", "Kd"]], "BLACKJACK!", 50),
+    ("Tsuda", 640, [["8s", "3c", "Kd"], ["8d"]], "YOUR TURN  18s", 200),
+    ("Dan Dogwood", 1210, [["5c", "4h"]], "WAITING", 25),
+    ("Eve Elm", 300, [], "NEXT ROUND", 0),
 ]
+if MODE == "bet":
+    players = [(n, c, [], t, b) for n, c, h, t, b in
+               [("Bob Birch", 860, 0, "BET IN", 100), ("Cat Cedar", 455, 0, "BETTING...", 0), ("Tsuda", 640, 0, "BETTING...", 0),
+                ("Dan Dogwood", 1210, 0, "BET IN", 25), ("Eve Elm", 300, 0, "SITTING OUT", 0)]]
 n = len(players)
 glow = load("glow.blp")
-for i, (name, chips, hands, tag, bet, extra) in enumerate(players, 1):
+totals = {"Ts7d": "17", "AsKd": "Blackjack", "8s3cKd": "21 x2", "8d": "8", "5c4h": "9"}
+for i, (name, chips, hands, tag, bet) in enumerate(players, 1):
     x, y = seatxy(i, n)
-    ax, ay = x*0.86, y + 134
-    nh = len(hands); s = 0.74 if nh > 1 else 1
+    ax, ay = toward(x, y)
+    nh = len(hands); s = 0.76 if nh > 1 else 1
     for hi, hc in enumerate(hands, 1):
-        hx = ax + (hi - (nh+1)/2)*64
-        if name == "Tsuda" and hi == 2: pass
-        if name == "Tsuda" and hi == 1:
-            paste(glow, *at(hx, ay+6), 130*s, 150*s, alpha=0.8)
+        hx = ax + (hi - (nh + 1) / 2) * 56
+        if name == "Tsuda" and hi == 1: paste(glow, *at(hx, ay + 6), 130 * s, 150 * s, alpha=0.8)
         for ci, c in enumerate(hc, 1):
-            cx = hx + ((ci-1) - (len(hc)-1)/2)*16*s; cy = ay + (ci-1)*6*s
-            card(c, cx, cy, 50*s, 70*s)
-        tot = {"Ts7d":"17","AsKd":"Blackjack","8s3cKd":"21 x2","8d":"8","5c4h":"9"}["".join(hc)]
-        top = ay + 70*s/2 + (len(hc)-1)*6*s + 10
-        text(tot, *at(hx, top), 11, (255, 242, 204), pill=True)
+            card(c, hx + ((ci - 1) - (len(hc) - 1) / 2) * 16 * s, ay + (ci - 1) * 6 * s, 45 * s, 63 * s)
+        top = ay + 63 * s / 2 + (len(hc) - 1) * 6 * s + 10
+        text(totals["".join(hc)], *at(hx, top), 11, (255, 242, 204), pill=True)
     if bet:
-        bx, by = x*0.93 - 14, y + 78
-        paste(load("chip_stack.blp"), *at(bx+14, by), 28, 28)
-        text(f"{bet}", *at(bx+40, by), 12)
+        bx, by = ax - 70, ay - 18
+        paste(load("chip_stack.blp"), *at(bx + 14, by), 28, 28)
+        text(f"{bet}", *at(bx + 40, by), 12)
     cx, cy = at(x, y)
-    if tag.startswith("YOUR"): paste(glow, cx, cy-24, 104, 104, alpha=0.9)
-    # portrait placeholder + ring
-    pc = Image.new("RGBA", (56*S, 56*S), (0,0,0,0)); ImageDraw.Draw(pc).ellipse((0,0,56*S-1,56*S-1), fill=(90,70,60,255))
-    img.alpha_composite(pc, (int((cx-28)*S), int((cy-24-28)*S)))
-    paste(load("ring.blp"), cx, cy-24, 74, 74)
-    paste(load("plate.blp"), cx, cy+20, 134, 34)
-    text(name, cx, cy+13, 12)
-    text(f"{chips:,}", cx, cy+27, 12, (255, 214, 51))
-    tg = load("tag.blp")
-    paste(tg, cx, cy+46, 128, 17)
-    text(tag, cx, cy+46, 10)
-# console buttons (your turn)
-def btn(label, x, w, h, col):
-    b = load(f"themes/{THEME}/btn_{col}.blp")
-    cx, cy = 8 + x + w/2, H - 8 - 20 - h/2
-    paste(b, cx, cy, w, h); text(label, cx, cy, 15 if h >= 36 else 11)
-btn("HIT", 330, 120, 46, "green"); btn("STAND", 458, 120, 46, "red")
-btn("DOUBLE 200", 586, 120, 46, "orange"); btn("SPLIT", 714, 100, 46, "gray")
-text("Sit out      Rebet automatically", 120, H - 145, 12, (255, 237, 204))
-img = img.convert("RGB")
-img.save(OUT, quality=90)
+    px = cx - 52
+    if tag.startswith("YOUR"): paste(glow, px, cy, 86, 86, alpha=0.9)
+    pc = Image.new("RGBA", (48 * S, 48 * S), (0, 0, 0, 0)); ImageDraw.Draw(pc).ellipse((0, 0, 48 * S - 1, 48 * S - 1), fill=(90, 70, 60, 255))
+    img.alpha_composite(pc, (int((px - 24) * S), int((cy - 24) * S)))
+    paste(load("plate.blp"), cx + 22, cy - 8, 112, 32)
+    paste(load("ring.blp"), px, cy, 64, 64)
+    text(name, cx + 22, cy - 15, 11)
+    text(f"{chips:,}", cx + 22, cy - 1, 11, (255, 214, 51))
+    paste(load("tag.blp"), cx + 22, cy + 17, 108, 15)
+    text(tag, cx + 22, cy + 17, 9)
+icons = load("bj_icons.blp"); chipsT = load("bj_chips.blp")
+def icon(k, cx, cy, sz):
+    k -= 1; c, r = k % 4, k // 4
+    paste(icons, cx, cy, sz, sz, crop=(c * 256, r * 256, (c + 1) * 256, (r + 1) * 256))
+btnroot = "" if THEME == "tavern" else f"themes/{THEME}/"
+def btn(label, left, bottom, w, h, col, ic=None, isz=38, sz=15):
+    cx, cy = 8 + left + w / 2, H - 8 - bottom - h / 2
+    paste(load(f"{btnroot}btn_{col}.blp"), cx, cy, w, h)
+    if ic: icon(ic, cx - w / 2 + 8 + isz / 2, cy, isz)
+    text(label, cx + ((isz + 8) / 2 if ic else 0), cy, sz)
+    return cx, cy
+if MODE == "play":
+    btn("HIT", 320, 16, 118, 50, "green", 1); btn("STAND", 446, 16, 118, 50, "red", 2)
+    btn("DOUBLE", 572, 16, 128, 50, "orange", 3); btn("SPLIT", 708, 16, 118, 50, "gray", 4)
+    btn("Surrender", 708, 76, 118, 30, "gray", 5, 24, 11)
+else:
+    for k, amt in enumerate([10, 50, 250, 500]):
+        cx, cy = 8 + 350 + k * 62, H - 8 - 126 + 34
+        paste(chipsT, cx, cy, 52, 52, crop=(k * 256, 0, (k + 1) * 256, 256))
+        text(str(amt), cx, cy, 12)
+    paste(load("lobby/input.blp"), 8 + 640, H - 8 - 126 + 34, 104, 32); text("100", 8 + 640, H - 8 - 126 + 34, 16)
+    btn("CLEAR", 704, 126 - 34 - 17, 104, 34, "gray", 8, 26, 12)
+    btn("REBET", 336, 16, 130, 50, "green", 7); btn("PLACE BET 100", 478, 16, 230, 50, "orange")
+text("Sit out      Rebet automatically", 120, H - 151, 12, (255, 237, 204))
+img.convert("RGB").save(OUT, quality=90)
 print("saved", OUT)
