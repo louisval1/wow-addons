@@ -282,7 +282,7 @@ _G.GetCursorPosition = function() return M.cursorX or 0, M.cursorY or 0 end
 _G.IsMouseButtonDown = function() return M.mouseDown end
 _G.InCombatLockdown = function() return M.combat or false end
 _G.UnitAffectingCombat = function() return M.combat or false end
-_G.IsInInstance = function() if M.instance then return true, "party" end return false, "none" end
+_G.IsInInstance = function() if M.instance then return true, (M.instance == true and "party" or M.instance) end return false, "none" end
 _G.UnitIsAFK = function() return M.afk or false end
 _G.IsResting = function() return M.resting or false end
 _G.GetRealZoneText = function() return M.zoneName or "Elwynn Forest" end

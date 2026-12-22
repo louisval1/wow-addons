@@ -24,7 +24,8 @@ end
 function Adv.InInstance()
     if not IsInInstance then return false end
     local inside, kind = IsInInstance()
-    return inside and (kind == "party" or kind == "raid" or kind == "scenario") or false
+    return inside and (kind == "party" or kind == "raid" or kind == "scenario"
+        or kind == "pvp" or kind == "arena") or false
 end
 
 function Adv.Earn(n, why)

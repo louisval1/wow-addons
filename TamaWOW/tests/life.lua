@@ -213,6 +213,16 @@ assert(S.game and S.home:IsShown())
 mock.click(S.home)
 assert(not S.game and not S.ov:IsShown(), "home quits a game without a menu")
 
+-- Battlegrounds and arenas pause the needs too
+for _, kind in ipairs({"pvp", "arena", "raid"}) do
+    mock.instance = kind
+    assert(ns.Adventure.InInstance(), kind)
+    local h0, j0 = p.hunger, p.happy
+    mock.advance(120, 0.1)
+    assert(p.hunger == h0 and p.happy == j0, kind .. " pauses")
+end
+mock.instance = false
+
 -- Dying in a raid costs no happiness
 mock.instance = true
 local hp0 = p.happy

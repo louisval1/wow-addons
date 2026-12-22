@@ -1,5 +1,8 @@
 # TamaWOW changelog
 
+## 1.0.0-dev10 (2026-12-22)
+- Battlegrounds and arenas now pause hunger, happiness and mess too, like dungeons and raids.
+
 ## 1.0.0-dev9 (2026-12-22): quality pass
 - New home button (a little shell hut) on the bottom-left corner of every menu, card and mini-game: one click closes everything and goes back to your murloc.
 - The Escape key no longer risks swallowing movement keys: keys pass through again as soon as Escape is let go, and whenever combat starts.
