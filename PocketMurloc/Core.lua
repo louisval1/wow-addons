@@ -1,7 +1,7 @@
 -- Pocket Murloc: shared helpers, saved data and a tiny event bus.
 local ADDON, ns = ...
 ns.NAME = "Pocket Murloc"
-ns.VERSION = "1.0.0-dev12"
+ns.VERSION = "1.0.0"
 ns.MEDIA = "Interface\\AddOns\\PocketMurloc\\Media\\"
 ns.SOUNDS = "Interface\\AddOns\\PocketMurloc\\Sounds\\"
 

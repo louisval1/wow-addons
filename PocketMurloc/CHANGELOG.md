@@ -1,5 +1,23 @@
 # Pocket Murloc changelog
 
+## 1.0.0 (2026-12-22): first release
+Hatch, raise and care for your own little murloc in a hand-painted seashell device, right inside WoW: Forever.
+
+- Full virtual-pet care: hunger and happiness hearts, discipline, weight, naps and lights, messes, sickness and medicine, calls for attention and care mistakes.
+- Six adult forms decided by your care (Tidecaller, Mrgler, Gorgemaw, Bogfin, Grumblefin and the secret Pearlfin), a life of about 30 to 66 hours of play, and new generations that inherit traits and colours.
+- Eleven colours: five starter eggs, five special colours bred by pairing with painted markings, a rare Abyss and a 1 in 50 shiny.
+- Six mini-games: Which Way?, Bubble Pop, Pearl Guess, Fish Catch, Mrgl Song and the co-op Net Haul.
+- Friends in your guild and group: wave, visit, race, gifts, gift eggs, Net Haul and pairing; a leaderboard and murloc tooltips.
+- Bond levels, secret food likes and dislikes, tricks, wishes, chatter with translations and a diary that writes itself.
+- 16 hats, 16 furniture pieces, 19 homes (souvenirs from zones you visit, the inn and holidays) and 4 device skins.
+- Daily gift and streak, three weekly quests, a weekly treasure hunt with picture clues, mailbox gifts, 27 achievements and a 66-entry collection book.
+- Reacts to your game: real fish and food from your bags, level-ups, boss kills, other murlocs, holidays, night and zone weather.
+- Plays fair: paused in dungeons, raids, battlegrounds and arenas, no care mistakes in combat or while AFK, slower while logged out, and never dies while you're away.
+- /murloc to open (also /pocketmurloc and /tama), a minimap button, a mini pet bubble, and a home button on every screen.
+- An icon in the addon list.
+
+Coming from a TamaWOW test build: with the game closed, rename WTF\Account\<account>\SavedVariables\TamaWOW.lua to PocketMurloc.lua (and the same in a character's folder if you used a per-character murloc).
+
 ## 1.0.0-dev12 (2026-12-22): new name, Pocket Murloc
 - The addon is now called Pocket Murloc, with Codex's new logo bent onto the device's gold plate (all four device skins).
 - The addon folder is now PocketMurloc. Delete the old TamaWOW folder when you install this one.

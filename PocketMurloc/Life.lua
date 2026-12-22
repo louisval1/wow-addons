@@ -121,11 +121,11 @@ local function buildSay()
     -- points down-left at the murloc
     f.bg = f:CreateTexture(nil, "BACKGROUND")
     ns.Art.Fx2(f.bg, "speech")
-    f.bg:SetPoint("TOPLEFT", f, "TOPLEFT", -12, 12)
-    f.bg:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 12, -16)
+    f.bg:SetPoint("TOPLEFT", f, "TOPLEFT", -16, 12)
+    f.bg:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 16, -22)
     f.mrgl = ns.Screens.Text(f, 11, "OVERLAY", 0.22, 0.12, 0.06)
     f.mrgl:SetFont(STANDARD_TEXT_FONT, 11, ""); f.mrgl:SetShadowOffset(0, 0)
-    f.mrgl:SetPoint("TOP", f, "TOP", 0, -4)
+    f.mrgl:SetPoint("TOP", f, "TOP", 0, -5)
     f.tr = ns.Screens.Text(f, 9, "OVERLAY", 0.25, 0.3, 0.45)
     f.tr:SetFont(STANDARD_TEXT_FONT, 9, ""); f.tr:SetShadowOffset(0, 0)
     f.tr:SetPoint("TOP", f.mrgl, "BOTTOM", 0, -2)
@@ -139,8 +139,9 @@ function Life.Say(m, t, secs)
     local tr = ns.db.settings.translate and t or nil
     f.mrgl:SetText(m)
     f.tr:SetText(tr and ("\"" .. tr .. "\"") or "")
-    local w = math.max(f.mrgl:GetStringWidth(), tr and f.tr:GetStringWidth() or 0) + 16
-    f:SetSize(math.min(ns.Screens.W - 12, w), tr and 34 or 20)
+    -- the painted bubble is an oval: leave room so words stay inside its rim
+    local w = math.max(f.mrgl:GetStringWidth(), tr and f.tr:GetStringWidth() or 0) + 40
+    f:SetSize(math.min(ns.Screens.W - 40, w), tr and 40 or 22)
     f.left = secs or 4.5
     f:Show()
 end
@@ -158,7 +159,7 @@ function Life.Update(dt)
         if f.left <= 0 or blocked then f:Hide()
         else
             local a = s.actor
-            local x = ns.Clamp(a.x, f:GetWidth() / 2 + 4, Sc.W - f:GetWidth() / 2 - 4)
+            local x = ns.Clamp(a.x, f:GetWidth() / 2 + 18, Sc.W - f:GetWidth() / 2 - 18)
             local y = math.min(Sc.GROUND + a.y + Sc.PET_SIZE * a.scale * 0.86, Sc.H - 30 - f:GetHeight())
             f:ClearAllPoints()
             f:SetPoint("BOTTOM", s.screen, "BOTTOMLEFT", x, y)
