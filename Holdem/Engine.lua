@@ -347,7 +347,12 @@ function Engine:Act(name, kind, amount)
             if p.allin then p.last = "allin" end
         end
     elseif kind == "raise" then
-        amount = math.floor(tonumber(amount) or 0)
+        amount = tonumber(amount) or 0
+        -- not-a-number or infinite amounts (a tampered addon) are no bet at all
+        if amount ~= amount or amount == math.huge or amount == -math.huge then
+            return false, "That is not an amount."
+        end
+        amount = math.floor(amount)
         local maxTo = p.bet + p.seat.chips         -- all-in: may fall short of a full raise
         local cap = math.min(maxTo, self:PotLimit(toCall))
         if amount > cap then amount = cap end

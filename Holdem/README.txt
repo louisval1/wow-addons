@@ -1,7 +1,8 @@
-Hold'em 1.6.9 for World of Warcraft: Forever
+Hold'em 1.6.10-dev1 for World of Warcraft: Forever
 ============================================
 
-No-Limit Texas Hold'em with friends in your party, raid or guild.
+No-Limit Texas Hold'em and pot-limit Omaha with friends in your party,
+raid or guild, or against computer players for practice.
 Chips are pretend. No gold is ever moved, tracked or owed.
 
 Install
@@ -51,7 +52,7 @@ The minimap button opens the window (left-click) or mutes it (right-click).
 Guild tables: players don't need to be grouped. Portraits show the
 character when they're in your group, otherwise their class crest. If a
 player goes offline they leave the table; if the host goes offline the
-table closes.
+next seated player takes the table over.
 
 The sealed deck
 ---------------
@@ -69,7 +70,9 @@ Limits worth knowing:
   with people you trust to host.
 - After the reveal, every addon can work out all hands, including folded
   ones. The window only shows hands that reached showdown.
-- If the host reloads or logs out, the table closes. If a player reloads,
+- If the host leaves or logs out, the next seated player becomes the host
+  and the hand that was cut off is called off, bets returned. A host who
+  reloads gets the table back. If a player reloads,
   they are dealt back into the current hand automatically.
 - Play outside dungeons and raids: the game limits addon messages there.
 - Trial accounts can't send addon messages, so they can't play.

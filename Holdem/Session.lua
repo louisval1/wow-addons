@@ -130,6 +130,7 @@ function Session:ResetTable()
     self.tableKOs, self.tourneyCounted = nil, nil
     self.practice, self.bots = nil, nil
     self.migrating, self.pinged, self.watchdog, self.handover = nil, nil, nil, nil
+    self.dealSoon, self.hostVersion, self.oldEmoteTold = nil, nil, nil
     self.closing = nil       -- { champ=, at= } once the game is won and the table is about to close
     self.timeouts = {}       -- host: turns each player has missed in a row
     self.versionSeen = {}    -- host: players already told about a version gap
@@ -148,6 +149,9 @@ function Session:FlushWinLog(no)
     local lines = h.winLines
     h.winLines = nil
     for _, l in ipairs(lines) do self:Log(l) end
+    local ids = h.achLater
+    h.achLater = nil
+    if ids then self:Unlocked(ids) end
 end
 
 function Session:Log(text)
@@ -386,13 +390,15 @@ function Session:HandoverOrder(old)
     for _, seat in ipairs(self.view and self.view.seats or {}) do
         if not self:Same(seat.name, old) then order[#order + 1] = seat.name end
     end
-    return { old = old, order = order }
+    return { old = old, order = order, at = self.env.now() }
 end
 
 function Session:HostLost(reason)
     if self.isHost or not self.host or self.migrating then return end
     local v, old = self.view, self.host
-    if not v then
+    -- An older host's table can't be carried on: its state lacks the bets
+    -- and settings a new host needs, so it closes as it always did.
+    if not v or not v.cfg then
         self:ResetTable()
         self:Log("The host is gone, so the table closed.")
         self:Changed("table")
@@ -858,6 +864,24 @@ end
 
 -- manual: the host pressed Deal. A tournament's first hand is only dealt
 -- that way, so everyone has time to sit down before the doors close.
+-- Host: deal in a moment if the table is idle and able to play. Safe to
+-- call whenever something may have made a game possible again (a join, a
+-- rebuy, someone sitting back in); the between-hands timer still owns the
+-- normal rhythm, and a tournament still waits for its host to start it.
+function Session:DealSoon(delay)
+    if not self.isHost or self.paused or self.nextHandPending or self.dealSoon then return end
+    local e = self.engine
+    local h = e.hand
+    if (h and h.street ~= Engine.DONE) or not e:CanStart() then return end
+    self.dealSoon = true
+    self.env.after(delay or 2, function()
+        self.dealSoon = nil
+        if not self.isHost or self.engine ~= e or self.paused or self.nextHandPending then return end
+        local cur = e.hand
+        if (not cur or cur.street == Engine.DONE) and e:CanStart() then self:StartHand() end
+    end)
+end
+
 function Session:StartHand(manual)
     if not self.isHost then return false end
     if self.engine.tourney > 0 and self.engine.handNo == 0 and not manual then return false end
@@ -1095,6 +1119,14 @@ function Session:OnHostMessage(body, sender)
             self:BroadcastState()
             return
         end
+        -- Omaha came with 1.6.9: an older addon would show two of the four
+        -- cards and fail every deck check, so it can't be seated.
+        if e.game == "omaha" and (Session.CompareVersions(f[2], "1.6.9-dev3") or -1) < 0 then
+            self:HostSendTo(sender, join("M", "This is an Omaha table. Update Hold'em to 1.6.9 or newer to play Omaha."))
+            self:Log("|cffffd100" .. sender .. " could not join: their Hold'em is too old for Omaha.|r")
+            self:Changed("table")
+            return
+        end
         local ok, err = e:AddPlayer(sender)
         if not ok then
             self:HostSendTo(sender, join("M", err))
@@ -1110,12 +1142,9 @@ function Session:OnHostMessage(body, sender)
             self.closing = nil
         end
         self:BroadcastState(sender .. " joined the table" .. wait .. "." .. (reopened and " The table stays open." or ""))
-        if (not h or h.street == Engine.DONE) and not self.paused and (#e.seats == 2 or reopened) then
-            self.env.after(2, function()
-                local cur = e.hand
-                if self.isHost and (not cur or cur.street == Engine.DONE) and e:CanStart() then self:StartHand() end
-            end)
-        end
+        -- A table that was waiting for players (or whose seated players are
+        -- sitting out or out of chips) deals as soon as there are two to play.
+        self:DealSoon(2)
     elseif kind == "L" then
         self:RemovePlayer(sender, sender .. " left the table.")
     elseif kind == "S" then
@@ -1127,12 +1156,7 @@ function Session:OnHostMessage(body, sender)
             self:BroadcastState(sender .. (away and (running and " will sit out from the next hand." or " is sitting out.")
                 or " is back in."))
             -- Someone coming back may let a stalled game deal again.
-            if not away and not self.nextHandPending and not self.paused and e:CanStart() then
-                self.env.after(2, function()
-                    local cur = e.hand
-                    if self.isHost and (not cur or cur.street == Engine.DONE) and e:CanStart() then self:StartHand() end
-                end)
-            end
+            if not away then self:DealSoon(2) end
         end
     elseif kind == "B" and f[2] == "t" then
         local ok, how = e:TopUp(sender)
@@ -1153,12 +1177,7 @@ function Session:OnHostMessage(body, sender)
             self:BroadcastState(sender .. " rebought for " .. e.stack .. ".")
             -- If the game was stalled for lack of players, deal again soon;
             -- otherwise the usual between-hands timer deals the next hand.
-            if not self.nextHandPending and not self.paused and e:CanStart() then
-                self.env.after(2, function()
-                    local cur = e.hand
-                    if self.isHost and (not cur or cur.street == Engine.DONE) and e:CanStart() then self:StartHand() end
-                end)
-            end
+            self:DealSoon(2)
         end
     elseif kind == "K" then
         local no = tonumber(f[2])
@@ -1398,7 +1417,18 @@ function Session:Rebuy()
 end
 
 function Session:Emote(n, target)
-    if self.host then self:SendToHost(join("E", n, target or "")) end
+    if not self.host then return end
+    -- A host on 1.6.8 or older only knows the first eight emotes.
+    if n > 8 and not self.isHost and self.hostVersion ~= nil
+        and (Session.CompareVersions(self.hostVersion, "1.6.9-dev6") or -1) < 0 then
+        if not self.oldEmoteTold then
+            self.oldEmoteTold = true
+            self:Log("|cffffd100The host has an older Hold'em, so the new emotes and throws don't work at this table.|r")
+            self:Changed("table")
+        end
+        return
+    end
+    self:SendToHost(join("E", n, target or ""))
 end
 
 -- Host, practice: a computer player who has something thrown at them
@@ -1493,7 +1523,10 @@ function Session:OnPlayerMessage(body, sender)
         -- Someone says they host <old host>'s table now. Seat order decides:
         -- if two players took it over at once, the one seated first keeps it
         -- and the other, with anyone who followed them, comes across.
+        -- That only holds for a short while after the old host went: later, a
+        -- settled table can't be claimed.
         local ho = self.handover
+        if ho and self.env.now() - (ho.at or 0) > Session.MIGRATE_GIVE_UP then ho, self.handover = nil, nil end
         if ho and self:Same(f[2], ho.old) and self.host and not self:Same(sender, self.host) then
             local function rank(name)
                 for k, n in ipairs(ho.order) do if self:Same(n, name) then return k end end
@@ -1535,6 +1568,7 @@ function Session:OnPlayerMessage(body, sender)
         if f[2] and f[2] ~= "" then self.me = f[2] end
         -- The host's version: say so when one of us is behind.
         local mine, theirs = self.env.version, f[3]
+        self.hostVersion = theirs
         if mine and not self.isHost and not self.versionTold then
             self.versionTold = true
             local cmp = theirs and theirs ~= "" and Session.CompareVersions(mine, theirs)
@@ -1730,7 +1764,15 @@ end
 Session.BOARD_SHARE_EVERY = 300     -- my record goes to the guild at most this often
 Session.BOARD_ASK_EVERY = 30
 
-local function unlocked(self, ids)
+function Session:Unlocked(ids)
+    -- An achievement can name the winner ("Royal flush"), so it waits with
+    -- the "X wins" line until the cards have been shown.
+    local h = self.hand
+    if #ids > 0 and h and h.winLines then
+        h.achLater = h.achLater or {}
+        for _, id in ipairs(ids) do h.achLater[#h.achLater + 1] = id end
+        return
+    end
     for _, id in ipairs(ids) do
         local a = ns.Life.BY_ID[id]
         self:Log("|cffffd100Achievement unlocked: " .. a.name .. "|r  " .. a.text)
@@ -1781,7 +1823,7 @@ function Session:RecordLife(h)
             info.knockouts, info.koTotal = kos, self.tableKOs
         end
     end
-    unlocked(self, Life.Hand(life, info, self.env.clock and self.env.clock() or nil))
+    self:Unlocked(Life.Hand(life, info, self.env.clock and self.env.clock() or nil))
     self.boardDirty = true
 end
 
@@ -1793,7 +1835,7 @@ function Session:RecordTourney()
         if seat.name == self.me and (seat.place or seat.name == v.closing.champ) then
             self.tourneyCounted = true
             local place = seat.name == v.closing.champ and 1 or seat.place
-            unlocked(self, Life.Tourney(life, place, self.env.clock and self.env.clock() or nil))
+            self:Unlocked(Life.Tourney(life, place, self.env.clock and self.env.clock() or nil))
             self.boardDirty = true
             self:ShareLife()
         end
@@ -1826,7 +1868,10 @@ function Session:OnBoardMessage(body, sender)
     local board, Life = self.env.board, ns.Life
     if not board or not Life then return end
     if body == "F?" then
-        self:ShareLife(true)
+        -- Everyone in the guild hears the question at once: answer after a
+        -- short random wait so the replies don't all land in the same second.
+        local rnd = self.env.rnd or math.random
+        self.env.after(0.5 + rnd() * 6, function() self:ShareLife(true) end)
         return
     end
     local f = split(body, "^")

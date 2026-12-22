@@ -67,3 +67,8 @@ function UnitExists(u) return u == "player" or u == "party1" end
 function UnitFactionGroup() return "Horde" end
 function SetPortraitTexture() end
 SOUNDKIT.IG_BACKPACK_OPEN = 2
+
+-- the addon's version, as the game reads it from the TOC
+C_AddOns = C_AddOns or {}
+function C_AddOns.GetAddOnMetadata(_, key) if key == "Version" then return "9.9.9" end end
+GetAddOnMetadata = C_AddOns.GetAddOnMetadata

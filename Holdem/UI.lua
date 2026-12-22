@@ -3911,7 +3911,25 @@ function UI.UpdateTimer()
     seat.timer:Show()
 end
 
+-- A different table (or none): nothing of the last table's hand may carry
+-- over, or the new table's first hand would look already played.
+function UI.ForgetTable()
+    anim.handNo, anim.street, anim.bets, anim.board, anim.paid = -1, -1, {}, "", false
+    anim.winAt, anim.boardAt, anim.boardFree, anim.holesAt, anim.boardReady, anim.last = nil, nil, nil, nil, 0, {}
+    UI.animGen = (UI.animGen or 0) + 1
+    UI.betHold, UI.odds, UI.dealingUntil = {}, nil, nil
+    UI.autoHand, UI.autoAct, UI.autoBet, UI.lastPrompt = nil, nil, nil, nil
+    if UI.HideBanner then UI.HideBanner() end
+    if UI.HideShowcase then UI.HideShowcase() end
+    if UI.StopCelebration then UI.StopCelebration() end
+end
+
 function UI.Refresh()
+    local key = UI.session and (UI.session.host or UI.session.pendingHost) or false
+    if key ~= UI.tableKey then
+        UI.tableKey = key
+        UI.ForgetTable()
+    end
     if not UI.frame or not UI.frame:IsShown() then return end
     local sess = UI.session
     local atTable = sess.host ~= nil

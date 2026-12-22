@@ -17,7 +17,7 @@ local function mk(name, version, extra)
     Reachable = function(n) return sessions[n] ~= nil end,
     Chat = function(text, scope) chat[#chat+1] = {from=name, text=text, scope=scope} return true end,
   }
-  local env = { net = net, now = function() return now end, after = after, version = version,
+  local env = { net = net, now = function() return now end, after = after, version = (version == nil and "9.9.9") or version or nil,
     random = function() return string.format("%08x", math.random(0, 0x7fffffff)) end }
   for k, v in pairs(extra or {}) do env[k] = v end
   local s = Session.New(env)
@@ -64,7 +64,7 @@ do
   assert(C("1.6.7-dev2", "1.6.7") == -1 and C("1.6.7-dev3", "1.6.7-dev2") == 1 and C("1.6.7-dev1", "1.6.6") == 1)
   assert(C("junk", "1.6.7") == nil)
   local host = mk("Host", "1.6.7"); local old = mk("Old", "1.6.6"); local same = mk("Same", "1.6.7")
-  local ancient = mk("Ancient", nil)
+  local ancient = mk("Ancient", false)
   host:OpenTable{sb=10, bb=20, stack=500, turnTime=30}; pump()
   host.paused = true
   old:Join("Host"); same:Join("Host"); pump()
@@ -972,6 +972,91 @@ do
   for i = 2, #seen do if seen[i].name == bot then answered = true end end
   assert(answered, "the computer player reacts")
   print("emotes ok")
+  reset()
+end
+do
+  -- review fixes for 1.6.10
+  local T = _G.T
+  local mk, pump, run, reset, logHas = T.mk, T.pump, T.run, T.reset, T.logHas
+  -- a table whose seated players can't play deals as soon as two can
+  reset()
+  local h, b, c, d = mk("Host"), mk("Bob"), mk("Cat"), mk("Dan")
+  h:OpenTable{ sb = 10, bb = 20, stack = 500, turnTime = 30 }; pump()
+  b:Join("Host"); pump(); run(8)
+  assert(h.engine.handNo >= 1)
+  h:SetAway(true); pump()
+  for _ = 1, 400 do local o = b:MyOptions() or h:MyOptions() if o then (b:MyOptions() and b or h):Act("fold") pump() end T.tick(0.25) end
+  local stalled = h.engine.handNo
+  run(30); assert(h.engine.handNo == stalled, "one player can't play alone")
+  c:Join("Host"); pump(); run(6)
+  assert(h.engine.handNo > stalled, "a third player sitting down starts the game again (host still sitting out)")
+  -- Omaha needs 1.6.9
+  reset()
+  h = mk("Host"); local old = mk("Old", "1.6.8"); local new = mk("New", "1.6.9")
+  h:OpenTable{ sb = 10, bb = 20, stack = 500, turnTime = 30, game = "omaha" }; pump()
+  old:Join("Host"); new:Join("Host"); pump()
+  assert(#h.engine.seats == 2 and h.engine.seats[2].name == "New", "only the up-to-date player is seated")
+  assert(logHas(old, "Update Hold'em to 1.6.9") and logHas(h, "Old could not join"))
+  -- the same old player is welcome at a Hold'em table
+  reset()
+  h = mk("Host"); old = mk("Old", "1.6.8")
+  h:OpenTable{ sb = 10, bb = 20, stack = 500, turnTime = 30 }; pump()
+  old:Join("Host"); pump(); assert(#h.engine.seats == 2)
+  -- new emotes at an old host's table: told once, nothing sent
+  reset()
+  h = mk("Host", "1.6.8"); new = mk("New", "1.6.9")
+  h:OpenTable{ sb = 10, bb = 20, stack = 500, turnTime = 30 }; pump(); h.paused = true
+  new:Join("Host"); pump()
+  local sent = 0
+  local ow = new.env.net.Whisper
+  new.env.net.Whisper = function(to, msg) if msg:sub(1, 1) == "E" then sent = sent + 1 end return ow(to, msg) end
+  new:Emote(12); new:Emote(18, "Host"); pump()
+  assert(sent == 0 and logHas(new, "new emotes and throws don't work at this table"))
+  new:Emote(3); pump(); assert(sent == 1, "the first eight still go")
+  -- an old host's table is not taken over (its state can't be carried on)
+  new.view.cfg = nil
+  new:HostLost("roster")
+  assert(new.host == nil and logHas(new, "the table closed"))
+  -- a raise that is not a number is refused and harms nobody
+  reset()
+  h = mk("Host"); b = mk("Bob")
+  h:OpenTable{ sb = 10, bb = 20, stack = 500, turnTime = 30 }; pump()
+  b:Join("Host"); pump(); run(8)
+  local actor
+  for _ = 1, 40 do actor = (b:MyOptions() and b) or (h:MyOptions() and h) if actor then break end T.tick(0.25) end
+  assert(actor, "someone is to act")
+  for _, bad in ipairs{ "nan", "-nan", "inf", "-inf", "1e999" } do
+    actor:SendToHost(table.concat({ "A", h.engine.hand.no, "raise", bad }, "^")); pump()
+  end
+  local total = 0
+  for _, seat in ipairs(h.engine.seats) do
+    assert(seat.chips == seat.chips and seat.chips >= 0 and seat.chips < 1e6, "stacks stay numbers")
+    total = total + seat.chips
+  end
+  for _, p in ipairs(h.engine.hand.order) do total = total + (p.total or 0) end
+  assert(total == 1000, "all chips still there: " .. tostring(total))
+  -- an achievement waits for the cards
+  reset()
+  h = mk("Host")
+  local got = {}
+  h.env.holdWinLog = true
+  h.env.onChange = function(_, what, data) if what == "achievement" then got[#got + 1] = data end end
+  h.hand = { no = 7, winLines = { "Host wins 40." } }
+  h:Unlocked{ ns.Life.ACH[1].id }
+  assert(#got == 0 and not logHas(h, "Achievement unlocked"), "held while the winner is hidden")
+  h:FlushWinLog(7)
+  assert(#got == 1 and logHas(h, "Achievement unlocked"), "shown with the wins line")
+  -- a settled table can't be claimed later
+  reset()
+  h, b, c = mk("Host"), mk("Bob"), mk("Cat")
+  h:OpenTable{ sb = 10, bb = 20, stack = 500, turnTime = 30 }; pump()
+  b:Join("Host"); c:Join("Host"); pump(); run(4)
+  h:Leave(); pump(); run(10)
+  assert(b.isHost and c.host == "Bob", "Bob took the table over")
+  run(70)
+  c:OnMessage("I^Host", "Cat"); b:OnMessage("I^Host", "Cat"); pump()
+  assert(b.isHost and b.host == "Bob", "the settled host keeps the table")
+  print("1.6.10 review fixes ok")
   reset()
 end
 print("features ok")

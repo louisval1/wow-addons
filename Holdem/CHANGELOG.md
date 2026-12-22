@@ -1,5 +1,19 @@
 # Hold'em changelog
 
+## Unreleased (dev builds since 1.6.9)
+
+### 1.6.10-dev1 (review pass)
+- Fixed: a table could stop dealing. If two or more seated players could not play (sitting out, or out of chips) and others then joined, sat back in or bought back in, no new hand started until the host pressed Deal. A hand now starts about two seconds after two players are able to play.
+- Omaha tables turn away players whose Hold'em is older than 1.6.9, with a message telling them to update. An older addon would show only two of the four cards and fail the deck check.
+- At a table hosted on 1.6.8 or older, the new emotes and throws now say once that they don't work there, instead of doing nothing.
+- A table hosted on 1.6.8 or older closes when its host leaves, as it always did, instead of a newer player trying to carry it on without the information a new host needs.
+- Fixed: an achievement ("Royal flush", "High roller" and the others) popped up as soon as a hand was decided, before the cards were shown, which could give the winner away. It now waits with the "wins" line.
+- Fixed: after leaving one table and joining another, the new table's first hand could show the winner before its cards were turned, the old table's winner panel could stay on screen, and a ticked Check/Fold could carry over.
+- Fixed: a tampered addon could send a raise that was not a number and ruin every stack at the table. Such a bet is refused.
+- Fixed: after a host hand-over had settled, an earlier-seated player's addon could still claim the table. A claim only counts in the first minute after the old host went.
+- README brought up to date (Omaha, practice, host hand-over).
+- Guild leaderboard: answers to a request are spread over a few seconds so a large guild doesn't answer all at once.
+
 ## 1.6.9 (production, 2026-12-21)
 
 **New ways to play**
