@@ -1620,6 +1620,25 @@ function Screens.Icon(key)
     elseif key == "attention" then Screens.Attention() end
 end
 
+-- Escape: back out of a menu or quit a game first; only when nothing is
+-- open does it fall through and close the device. Returns true if used.
+function Screens.Escape()
+    if not S.screen then return false end
+    if S.game then
+        if S.game.key ~= "race" then ns.Games.Stop() end
+        return true
+    end
+    local ov = S.ov
+    if ov:IsShown() then
+        -- naming and the farewell card need an answer; keep them open
+        if ov.mode == "name" or (ov.mode == "card" and pet().stage == "dead") then return true end
+        sound("tap")
+        Screens.CloseOverlay()
+        return true
+    end
+    return false
+end
+
 function Screens.Button(letter)
     if S.game then ns.Games.Button(letter) return end
     local ov = S.ov

@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: TamaWOW
 ## Notes: Hatch, raise and care for your own little murloc. Type /tama.
-## Version: 1.0.0-dev2
+## Version: 1.0.0-dev3
 ## Author: Tsuda
 ## SavedVariables: TamaWOWDB
 Core.lua

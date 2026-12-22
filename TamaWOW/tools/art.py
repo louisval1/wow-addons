@@ -112,13 +112,95 @@ def hats():
     save(load("icons2").resize((512, 512), Image.LANCZOS), "icons2")
 
 
+# The name plate on the shell is an arch. Its inner face runs from about
+# x 280 to 750; the middle line of the face is MID_Y at the centre and
+# sinks by SAG at the ends (u = -1..1 across the plate).
+PLATE_X0, PLATE_X1, MID_Y, SAG = 280, 750, 194, 24
+LETTERS = (24, 185, 1512, 485)   # the word in logo.png, without the murloc
+PEEK = (60, 27, 335, 232)        # the little murloc peeking over the T
+
+
+def arch(x):
+    u = (x - (PLATE_X0 + PLATE_X1) / 2) / ((PLATE_X1 - PLATE_X0) / 2)
+    return MID_Y + SAG * u * u
+
+
+def bend(im, left):
+    """Shift every column of im down so its middle follows the arch."""
+    w, h = im.size
+    out = Image.new("RGBA", (w, h + SAG + 4), (0, 0, 0, 0))
+    for x in range(w):
+        col = im.crop((x, 0, x + 1, h))
+        out.paste(col, (x, int(round(arch(left + x) - MID_Y))))
+    return out
+
+
+def logo_on(shell):
+    # The word, bent along the plate and centred in its face. Rerun this if
+    # the logo art changes (the name is still temporary).
+    src = load("logo")
+    word = src.crop(LETTERS)
+    width = 372
+    height = round(word.size[1] * width / word.size[0])
+    word = word.resize((width, height), Image.LANCZOS)
+    left = (PLATE_X0 + PLATE_X1) // 2 - width // 2
+    shell.alpha_composite(bend(word, left), (left, MID_Y - height // 2 + 2))
+    # The murloc keeps peeking over the top rim, above the T.
+    peek = src.crop(PEEK)
+    pw = 70
+    peek = peek.resize((pw, round(peek.size[1] * pw / peek.size[0])), Image.LANCZOS)
+    px_ = left + 4
+    shell.alpha_composite(peek, (px_, int(arch(px_ + pw / 2)) - height // 2 - peek.size[1] + 22))
+
+
+# The status window painted where the toy's three pearl buttons were:
+# a dark glass panel in a gold rim, between the gold swirls.
+STATUS = (282, 1182, 742, 1370)   # left, top, right, bottom in device px
+
+
+def status_plate(shell):
+    import numpy as np
+    l, t, r, b = STATUS
+    w, h = r - l, b - t
+    rad, rim = 34, 9
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32) + 0.5
+    # signed distance to a rounded rectangle (negative inside)
+    qx = np.abs(xx - w / 2) - (w / 2 - rad)
+    qy = np.abs(yy - h / 2) - (h / 2 - rad)
+    d = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - rad
+    out = np.zeros((h, w, 4), np.float32)
+    # gold rim: bright top, darker bottom, with a dark outline either side
+    v = yy / h
+    gold = np.stack([255 - 40 * v, 215 - 60 * v, 110 - 60 * v], -1)
+    ring = (d > -rim) & (d <= 0)
+    shade = 1.08 - 0.3 * np.abs((d + rim / 2) / (rim / 2))   # rounded bevel
+    out[ring, :3] = (gold * shade[..., None])[ring]
+    out[ring, 3] = 255
+    edge = (d > -rim - 2.5) & (d <= -rim)
+    out[edge] = (40, 28, 8, 255)
+    outer = (d > 0) & (d <= 2.5)
+    out[outer] = (60, 40, 10, 230)
+    # glass: deep sea blue, lighter at the top, with a soft diagonal shine
+    inside = d <= -rim - 2.5
+    glass = np.stack([10 + 18 * (1 - v), 34 + 34 * (1 - v), 52 + 40 * (1 - v)], -1)
+    shine = np.clip(1 - np.abs((xx * 0.35 + yy) - h * 0.55) / 22, 0, 1) * 18 * (yy < h * 0.6)
+    glass = glass + shine[..., None]
+    out[inside, :3] = glass[inside]
+    out[inside, 3] = 255
+    # anti-alias the outside edge
+    aa = np.clip(-d + 2.5, 0, 1)
+    out[..., 3] *= np.where(d > 0, aa, 1)
+    panel = Image.fromarray(out.clip(0, 255).astype("uint8"), "RGBA")
+    shell.alpha_composite(panel, (l, t))
+
+
 def device():
     src = load("device")
+    logo_on(src)
+    status_plate(src)
     im = Image.new("RGBA", (1024, 2048), (0, 0, 0, 0))
     im.paste(src, (0, 0))
     save(im, "device")
-    b = load("device_button_pressed").resize((128, 128), Image.LANCZOS)
-    save(b, "button_pressed")
 
 
 def backgrounds():
@@ -133,10 +215,6 @@ def backgrounds():
 def sheets():
     for name in ("icons", "items"):
         save(load(name).resize((512, 512), Image.LANCZOS), name)
-    logo = load("logo").resize((1024, 341), Image.LANCZOS)
-    im = Image.new("RGBA", (1024, 512), (0, 0, 0, 0))
-    im.paste(logo, (0, 0))
-    save(im, "logo")
 
 
 if __name__ == "__main__":

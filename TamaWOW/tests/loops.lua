@@ -304,3 +304,16 @@ if out then
     f:write(table.concat(shots, "\n"), "\n")
     f:close()
 end
+
+-- Escape backs out of menus before it closes the device.
+do
+    local f = ns.Device.frame
+    ns.Device.Show()
+    mock.click(ns.Device.icons.status)
+    assert(S.ov:IsShown())
+    f.scripts.OnKeyDown(f, "ESCAPE")
+    assert(not S.ov:IsShown() and f.propagate == false, "escape closes the menu")
+    f.scripts.OnKeyDown(f, "ESCAPE")
+    assert(f.propagate == true, "escape passes on with nothing open")
+    io.write("escape ok\n")
+end

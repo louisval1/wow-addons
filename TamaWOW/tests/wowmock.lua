@@ -137,6 +137,8 @@ function Region:SetResizable() end
 function Region:SetClampedToScreen() end
 function Region:EnableMouse() end
 function Region:EnableMouseWheel() end
+function Region:EnableKeyboard() end
+function Region:SetPropagateKeyboardInput(v) self.propagate = v end
 function Region:RegisterForDrag() end
 function Region:RegisterForClicks() end
 function Region:StartMoving() end

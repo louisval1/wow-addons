@@ -366,7 +366,7 @@ local function updateSong(dt)
             lightPearl(cur.song[idx])
         elseif cur.playT >= #cur.song * 0.6 then
             cur.listening = true
-            show("Mrgl Song", "Your turn! Click the pearls or press A/B/C.")
+            show("Mrgl Song", "Your turn! Click the pearls in order.")
         end
     end
 end
@@ -388,13 +388,13 @@ function Games.Start(key)
     a:Do("idle")
     a.x = a.x
     if key == "which" then
-        G.left.label:SetText("< Left (A)"); G.right.label:SetText("Right (B) >")
+        G.left.label:SetText("< Left"); G.right.label:SetText("Right >")
         whichRound()
     elseif key == "pearl" then
-        G.left.label:SetText("Higher (A)"); G.right.label:SetText("Lower (B)")
+        G.left.label:SetText("Higher"); G.right.label:SetText("Lower")
         pearlRound()
     elseif key == "fish" then
-        G.left.label:SetText("< Left (A)"); G.right.label:SetText("Right (B) >")
+        G.left.label:SetText("< Left"); G.right.label:SetText("Right >")
         G.left:Show(); G.right:Show()
         cur.spawn, cur.left, cur.target = 0.5, 25, W() / 2
         show("Fish Catch", "Catch 10! Gold fish count 3, boots take 2.")

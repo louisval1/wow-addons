@@ -1,5 +1,5 @@
 -- TamaWOW: the handheld device window: shell, logo, icon bands, screen and
--- the three A/B/C buttons. The screen contents live in Screens.lua.
+-- the status window below them. The screen contents live in Screens.lua.
 local ADDON, ns = ...
 local Device = {}
 ns.Device = Device
@@ -94,20 +94,23 @@ function Device.Create()
         ns.db.settings.pos = {p, rp, x, y}
     end)
     table.insert(UISpecialFrames, "TamaWOWFrame")
+    -- Escape goes back one step (menu, game); with nothing open the key
+    -- passes on and UISpecialFrames closes the device as usual. Keyboard
+    -- propagation can't be changed in combat, so there Escape just closes.
+    f:EnableKeyboard(true)
+    if f.SetPropagateKeyboardInput then f:SetPropagateKeyboardInput(true) end
+    f:SetScript("OnKeyDown", function(self, key)
+        if not self.SetPropagateKeyboardInput or (InCombatLockdown and InCombatLockdown()) then return end
+        local used = key == "ESCAPE" and ns.Screens.Escape()
+        self:SetPropagateKeyboardInput(not used)
+    end)
 
     local shell = f:CreateTexture(nil, "BACKGROUND")
     shell:SetTexture(ns.MEDIA .. "device")
     shell:SetTexCoord(0, 1, 0, 0.75)
     shell:SetAllPoints(f)
 
-    local logo = f:CreateTexture(nil, "ARTWORK")
-    logo:SetTexture(ns.MEDIA .. "logo")
-    logo:SetTexCoord(0, 1, 0, 0.666)
-    local pl = Art.PLATE
-    local lw = px(pl[3] - pl[1])
-    logo:SetSize(lw, lw / 3)
-    logo:SetPoint("CENTER", f, "TOPLEFT", px((pl[1] + pl[3]) / 2), -px((pl[2] + pl[4]) / 2))
-    Device.logo = logo
+    -- The TamaWOW name is painted onto the plate by tools/art.py (bent to its arch).
 
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     close:SetPoint("CENTER", f, "TOPLEFT", px(880), -px(92))
@@ -136,36 +139,46 @@ function Device.Create()
     band(Device.TOP, Art.TOP_BAND)
     band(Device.BOTTOM, Art.BOTTOM_BAND)
 
-    -- A / B / C: cycle, select, cancel, like the toy.
-    Device.abc = {}
-    local tips = {
-        A = {"A: Next", "Moves the selection to the next icon or menu row."},
-        B = {"B: Select", "Uses the selected icon or menu row."},
-        C = {"C: Back", "Closes menus and clears the selection."},
-    }
-    for i, letter in ipairs({"A", "B", "C"}) do
-        local pos = Art.BUTTONS[i]
-        local b = CreateFrame("Button", nil, f)
-        local size = px(Art.BUTTON_SIZE)
-        b:SetSize(size, size)
-        b:SetPoint("CENTER", f, "TOPLEFT", px(pos[1]), -px(pos[2]))
-        b.down = b:CreateTexture(nil, "ARTWORK")
-        b.down:SetTexture(ns.MEDIA .. "button_pressed")
-        b.down:SetSize(px(Art.BUTTON_ART), px(Art.BUTTON_ART))
-        b.down:SetPoint("CENTER")
-        b.down:Hide()
-        b.label = b:CreateFontString(nil, "OVERLAY")
-        b.label:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
-        b.label:SetPoint("TOP", b, "BOTTOM", 0, -1)
-        b.label:SetText(letter)
-        b.label:SetTextColor(1, 0.9, 0.6, 0.8)
-        b:SetScript("OnMouseDown", function(self) self.down:Show() end)
-        b:SetScript("OnMouseUp", function(self) self.down:Hide() end)
-        b:SetScript("OnClick", function() sound("tap"); ns.Screens.Button(letter) end)
-        b:SetScript("OnEnter", function(self) tooltip(self, tips[letter][1], tips[letter][2]) end)
-        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        Device.abc[letter] = b
+    -- Status window, painted where the toy has its buttons: hunger and
+    -- happy hearts, age, weight, discipline and what the murloc is up to.
+    local st = CreateFrame("Frame", nil, f)
+    local r = Art.STATUS
+    st:SetSize(px(r[3] - r[1] - 30), px(r[4] - r[2] - 30))
+    st:SetPoint("CENTER", f, "TOPLEFT", px((r[1] + r[3]) / 2), -px((r[2] + r[4]) / 2))
+    st:EnableMouse(true)
+    st:SetScript("OnMouseUp", function() ns.Screens.Icon("status") end)
+    st:SetScript("OnEnter", function(self) tooltip(self, "Status", "Click for the full status book.") end)
+    st:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    local function label(size, r_, g, b_)
+        local fs = st:CreateFontString(nil, "OVERLAY")
+        fs:SetFont(STANDARD_TEXT_FONT, size, "OUTLINE")
+        fs:SetTextColor(r_, g, b_)
+        fs:SetShadowOffset(1, -1)
+        return fs
     end
+    st.rows = {}
+    for row, key in ipairs({"feed", "play"}) do
+        local icon = st:CreateTexture(nil, "ARTWORK")
+        Art.Icon(icon, key)
+        icon:SetSize(17, 17)
+        local x = row == 1 and 6 or 98
+        icon:SetPoint("TOPLEFT", st, "TOPLEFT", x, -7)
+        local hearts = {}
+        for i = 1, 4 do
+            local h = st:CreateTexture(nil, "ARTWORK")
+            h:SetSize(14, 14)
+            h:SetPoint("LEFT", icon, "RIGHT", 2 + (i - 1) * 15, 0)
+            hearts[i] = h
+        end
+        st.rows[row] = {icon = icon, hearts = hearts}
+    end
+    st.line = label(10, 0.85, 0.92, 1)
+    st.line:SetPoint("TOP", st, "TOP", 0, -30)
+    st.mood = label(11, 1, 0.84, 0.35)
+    st.mood:SetPoint("TOP", st.line, "BOTTOM", 0, -4)
+    st.mood:SetWidth(px(r[3] - r[1] - 40))
+    st.mood:SetWordWrap(false)
+    Device.status = st
 
     f:SetScale(ns.db.settings.scale or 1)
     local pos = ns.db.settings.pos
@@ -199,8 +212,47 @@ function Device.Activate(key)
 end
 
 -- Glow pulses: the attention icon while calling, the hovered icon softly.
+local MOOD = {sick = "Feeling sick...", hungry = "Hungry! Feed me.", unhappy = "Bored. Play with me!",
+              lights = "Sleepy. Lights off, please.", fake = "Calling for attention..."}
+
+function Device.UpdateStatus()
+    local st, p = Device.status, ns.db and ns.db.pet
+    if not st or not p then return end
+    local Sim = ns.Sim
+    local alive = p.stage ~= "egg" and p.stage ~= "dead"
+    for row, data in ipairs(st.rows) do
+        local v = row == 1 and p.hunger or p.happy
+        data.icon:SetShown(alive)
+        for i, h in ipairs(data.hearts) do
+            Art.Icon(h, v >= i - 0.5 and "heart" or "heartEmpty")
+            h:SetShown(alive)
+        end
+    end
+    if p.stage == "egg" then
+        st.line:SetText("Generation " .. (p.gen or 1))
+        st.mood:SetText("An egg! Hatching in " .. ns.FormatTime(p.eggT or 0))
+    elseif p.stage == "dead" then
+        st.line:SetText((p.name or "Your murloc") .. ", " .. ns.FormatAge(p.age))
+        st.mood:SetText("Resting in the sea")
+    else
+        st.line:SetText(string.format("%s  |cff7f8fa6\194\183|r  %d oz  |cff7f8fa6\194\183|r  Discipline %d%%",
+            ns.FormatAge(p.age), math.floor((p.weight or 0) + 0.5), p.discipline or 0))
+        local need = Sim.Calling(p)[1]
+        local mood
+        if need then mood = MOOD[need]
+        elseif p.asleep then mood = "Sleeping... zzz"
+        elseif p.wish then mood = "Has a wish! See the bubble"
+        elseif p.hunger >= 3 and p.happy >= 3 then mood = "Happy as a clam"
+        else mood = "Doing fine" end
+        st.mood:SetText(mood)
+        if need then st.mood:SetTextColor(1, 0.55, 0.45) else st.mood:SetTextColor(1, 0.84, 0.35) end
+    end
+end
+
 function Device.Update(dt, calling)
     Device.t = (Device.t or 0) + dt
+    Device.st = (Device.st or 0) - dt
+    if Device.st <= 0 then Device.st = 0.25; Device.UpdateStatus() end
     for k, b in pairs(Device.icons) do
         local target = 0
         if b.hover then target = 0.45 end

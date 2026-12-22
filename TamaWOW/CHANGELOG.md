@@ -1,5 +1,10 @@
 # TamaWOW changelog
 
+## 1.0.0-dev3 (2026-12-21)
+- The TamaWOW name is painted onto the gold plate, bent to follow its arch and centred in it.
+- The A/B/C buttons are gone; a status window in their place shows hunger and happy hearts, age, weight, discipline and what your murloc needs. Click it for the status book.
+- Escape closes the open menu or quits the mini-game first, and only closes the device when nothing is open.
+
 ## 1.0.0-dev2 (2026-12-21)
 - Smoother animation: new Codex walk, chew, wave, dance, bow and surprised frames for every stage and form.
 - Tricks (Wave, Dance, Bow) taught from the Play menu; learned tricks are shown off on their own.

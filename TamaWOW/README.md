@@ -27,7 +27,7 @@ A murloc virtual pet for WoW: Forever (Classic, interface 16001), in the spirit 
 The pet lives while you play. While you are logged out time runs at a quarter speed (settings: quarter, paused or real time), and being away never causes care mistakes, sickness or death.
 
 ## Controls
-Click the icons above and below the screen, or use the A/B/C buttons like the toy: A moves the selection, B uses it, C goes back. Drag the device to move it. With the device closed, a little pet bubble shows how it is doing (drag to move, right-click for settings).
+Click the icons above and below the screen. The status window at the bottom shows the hearts, age, weight, discipline and mood (click it for the full status book). Escape backs out of a menu or game, and closes the device when nothing is open. Drag the device to move it. With the device closed, a little pet bubble shows how it is doing (drag to move, right-click for settings).
 
 `/tama` open or close, `/tama mini`, `/tama scale 0.8-1.4`, `/tama status`, `/tama reset`.
 
