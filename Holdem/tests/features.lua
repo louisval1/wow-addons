@@ -824,4 +824,84 @@ do
   print("host migration ok")
   reset()
 end
+do
+  -- Omaha: four cards, exactly two of them count, pot-limit betting
+  local T = _G.T
+  local mk, pump, tick, run, reset, logHas = T.mk, T.pump, T.tick, T.run, T.reset, T.logHas
+  local Cards, Engine = T.ns.Cards, T.ns.Engine
+  -- the rule: two from the hand, three from the table
+  local _, cat = Cards.BestOf("AhKdQcJs", "3h4h5h6h9c")
+  assert(Cards.HAND_NAMES[cat] == "High card", "one heart is no flush in Omaha: " .. Cards.HAND_NAMES[cat])
+  _, cat = Cards.BestOf("AhKh", "3h4h5h6h9c"); assert(cat == 9 or cat == 6, "but it is in Hold'em")
+  _, cat = Cards.BestOf("AhKhQc2s", "3h4h5h6c9c"); assert(Cards.HAND_NAMES[cat] == "Flush")
+  _, cat = Cards.BestOf("KsQdJc9c", "AhAcAsAd2h"); assert(Cards.HAND_NAMES[cat] == "Three of a kind", "four aces on the table are not four of a kind for me")
+  _, cat = Cards.BestOf("9s9d2c3c", "KhKdKsKc5h"); assert(Cards.HAND_NAMES[cat] == "Full house", "four on the table: only three count")
+  local _, _, five = Cards.BestOf("AsKsQdJd", "Ts9s2s3h4h")
+  local mine = 0 for _, c in ipairs(five) do if c == "As" or c == "Ks" or c == "Qd" or c == "Jd" then mine = mine + 1 end end
+  assert(mine == 2, "exactly two of the hand in the five")
+  assert(Cards.BestOf("AsKsQdJd", "Ts9s") == -1, "nothing before the flop")
+  local holes, board = Cards.Deal(Cards.NewDeck(), 3, 4)
+  assert(#holes == 3 and #holes[1] == 8 and #board == 10)
+  local seen = {}
+  for _, h in ipairs(holes) do for _, c in ipairs(Cards.Split(h)) do assert(not seen[c]) seen[c] = true end end
+  for _, c in ipairs(Cards.Split(board)) do assert(not seen[c]) end
+  local eq = Cards.Equity({ "AsAhKsKh", "7c6c5d4d" }, {}, 300)
+  assert(eq[1] > 0.5 and eq[1] < 0.75 and math.abs(eq[1] + eq[2] - 1) < 1e-6, "aces double suited are ahead, not by miles: " .. eq[1])
+
+  -- pot limit
+  local e = Engine.New{ sb = 10, bb = 20, stack = 2000, game = "omaha" }
+  e:AddPlayer("A"); e:AddPlayer("B"); e:AddPlayer("C")
+  assert(e:BeginHand("secret")); e:Deal()
+  local o = e:Options()
+  assert(o.maxTo == 70 and o.potLimit, "first to act may raise to 3.5 big blinds: " .. o.maxTo)
+  assert(#e.hand.order[1].hole == 8)
+  assert(e:Act(o.name, "raise", 5000)); assert(e.hand.currentBet == 70, "a bigger raise is cut to the pot")
+  o = e:Options(); assert(o.maxTo == 70 + (10 + 20 + 70) + (70 - (e.hand.order[e.hand.toAct].bet)), "pot raise after a raise: " .. o.maxTo)
+  local nl = Engine.New{ sb = 10, bb = 20, stack = 2000 }
+  nl:AddPlayer("A"); nl:AddPlayer("B"); nl:BeginHand("s"); nl:Deal()
+  assert(nl:Options().maxTo == 2000 and not nl:Options().potLimit and #nl.hand.order[1].hole == 4, "Hold'em is unchanged")
+
+  -- a whole table over the wire
+  reset()
+  local h, b, c = mk("Host"), mk("Bob"), mk("Cat")
+  h:OpenTable{ sb = 10, bb = 20, stack = 1000, turnTime = 30, game = "omaha" }; pump()
+  assert(b.tables.Host and b.tables.Host.game == "omaha", "the lobby says it is Omaha")
+  b:Join("Host"); c:Join("Host"); pump(); run(8)
+  assert(b.view.game == "omaha" and #b.hand.hole == 8 and #c.hand.hole == 8, "four cards each")
+  local hands, show = 0, 0
+  for _ = 1, 4 * 240 do
+    for _, s in pairs(T.sessions()) do
+      local o2 = s:MyOptions()
+      if o2 then
+        assert(o2.maxTo <= s.view.currentBet + s.view.pot + math.max(0, s.view.currentBet - o2.myBet), "never more than the pot")
+        if o2.canRaise and o2.potLimit and s.view.street == 0 and o2.myBet <= 20 then s:Act("raise", o2.maxTo) else s:Act(o2.check and "check" or "call") end
+        pump()
+      end
+    end
+    tick(0.25)
+    if h.engine.handNo >= 5 then break end
+  end
+  assert(h.engine.handNo >= 4, "hands play out: " .. h.engine.handNo)
+  for _, s in pairs({ h, b, c }) do
+    assert(not logHas(s, "Deck check FAILED"), "decks verify with four cards each")
+    assert(logHas(s, "Deck verified") or s.hand, "verified")
+  end
+  local total = 0 for _, seat in ipairs(h.engine.seats) do total = total + seat.chips end
+  if h.engine.hand and h.engine.hand.street < Engine.DONE then total = total + h.engine:Pot() end
+  assert(total % 1000 == 0, "no chips made or lost: " .. total)
+  -- the game survives a change of host
+  h:Leave(); pump(); run(3)
+  assert(b.isHost and b.engine.game == "omaha" and c.view.game == "omaha", "still Omaha under a new host")
+  -- practice: computer players cope with four cards
+  reset()
+  local p = mk("Solo")
+  p:OpenTable{ sb = 10, bb = 20, stack = 1000, turnTime = 30, game = "omaha", practice = true, bots = 3 }; pump()
+  for _ = 1, 4 * 200 do
+    local o3 = p:MyOptions() if o3 then p:Act(o3.check and "check" or "call") end
+    tick(0.25)
+  end
+  assert(p.engine.handNo >= 4, "practice Omaha plays: " .. p.engine.handNo)
+  print("omaha ok")
+  reset()
+end
 print("features ok")

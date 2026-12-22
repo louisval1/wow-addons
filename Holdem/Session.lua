@@ -29,7 +29,7 @@
 --                          the tournament "minutes:level:seconds left")
 --   H^hand^commit          host   -> group     new hand, sha256 of the secret
 --   D^hand^order^seeds     host   -> group     seat order and seeds used
---   C^hand^cards           host   -> player    your two hole cards
+--   C^hand^cards           host   -> player    your hole cards (two, or four in Omaha)
 --   R^hand^secret^winners^shown^wait^s  host -> group  reveal after the hand
 --                          (wait: seconds until the next deal; s: there was
 --                          a showdown, even if only the winner showed)
@@ -249,7 +249,7 @@ function Session:AdvertiseTable(target)
     if self.practice then return end
     local e = self.engine
     local msg = join("T", e.sb, e.bb, e.stack, e.maxSeats, #e.seats, self.scope, e.rebuys,
-        e.tourney, (e.tourney > 0 and e.handNo > 0) and 1 or 0)
+        e.tourney, (e.tourney > 0 and e.handNo > 0) and 1 or 0, e.game == "omaha" and "o" or "")
     if target then self.env.net.Whisper(target, msg) else self.env.net.Broadcast(msg, self.scope) end
 end
 
@@ -287,7 +287,8 @@ function Session:EncodeState(event)
         (st.pots and #st.pots > 1) and table.concat(st.pots, ",") or "",
         -- what a new host needs to carry the table on: turn time, pace, base blinds
         table.concat({ self.turnTime or 45, self.pace or "normal", self.engine.baseSb or self.engine.sb,
-            self.engine.baseBb or self.engine.bb }, ":"))
+            self.engine.baseBb or self.engine.bb }, ":"),
+        self.engine.game == "omaha" and "o" or "")
 end
 
 -- "seconds left:winner" while a finished game counts down to closing.
@@ -465,8 +466,46 @@ Session.BOTS = {
 Session.BOT_THINK = { 0.9, 2.2 }       -- seconds a computer player takes
 
 -- How good the bot's hand looks, 0..1. A rule of thumb, not a solver.
+-- Omaha: four cards, and made hands run much bigger, so one pair is
+-- nearly nothing and only the top of each kind of hand is strong.
+local function OmahaStrength(c, b)
+    if #b == 0 then
+        local s, suits, ranks = 0, {}, {}
+        for _, x in ipairs(c) do
+            local r, su = Cards.Rank(x), Cards.Suit(x)
+            s = s + r / 110
+            suits[su] = (suits[su] or 0) + 1
+            ranks[r] = (ranks[r] or 0) + 1
+        end
+        for _, n in pairs(suits) do if n == 2 then s = s + 0.07 elseif n >= 3 then s = s + 0.02 end end
+        for r, n in pairs(ranks) do
+            if n == 2 then s = s + 0.05 + r / 90 elseif n >= 3 then s = s - 0.08 end
+            if ranks[r + 1] then s = s + 0.035 end
+        end
+        return math.max(0.05, math.min(0.95, s))
+    end
+    local _, cat, five = Cards.BestOf(c, b)
+    local s = ({ 0.08, 0.2, 0.42, 0.56, 0.7, 0.76, 0.9, 0.97, 0.99 })[cat] or 0.1
+    if cat == 6 then        -- a flush: how high is mine?
+        local top = 0
+        for _, x in ipairs(c) do
+            if Cards.Suit(x) == Cards.Suit(five[3]) then top = math.max(top, Cards.Rank(x)) end
+        end
+        s = 0.62 + (top - 2) / 12 * 0.26
+    end
+    if #b < 5 and cat < 5 then
+        -- two of my suit and two on the table: a draw worth staying for
+        local mine, table_ = {}, {}
+        for _, x in ipairs(c) do local su = Cards.Suit(x) mine[su] = (mine[su] or 0) + 1 end
+        for _, x in ipairs(b) do local su = Cards.Suit(x) table_[su] = (table_[su] or 0) + 1 end
+        for su, n in pairs(mine) do if n >= 2 and table_[su] == 2 then s = s + 0.14 end end
+    end
+    return math.min(1, s)
+end
+
 function Session.BotStrength(hole, board)
     local c = Cards.Split(hole)
+    if #c == 4 then return OmahaStrength(c, Cards.Split(board or "")) end
     local r1, r2 = Cards.Rank(c[1]), Cards.Rank(c[2])
     if r1 < r2 then r1, r2 = r2, r1 end
     local suited = Cards.Suit(c[1]) == Cards.Suit(c[2])
@@ -522,7 +561,7 @@ end
 -- "raise") and the amount to raise to. rnd is a function giving 0..1.
 function Session.BotDecide(bot, o, s, pot, bb, stack, rnd)
     local function raiseTo(frac)
-        local to = math.floor((o.maxTo - stack) + o.call + pot * frac + 0.5)     -- my bet so far + call + a share of the pot
+        local to = math.floor((o.bet or (o.maxTo - stack)) + o.call + pot * frac + 0.5)     -- my bet so far + call + a share of the pot
         to = math.max(o.minTo, math.min(o.maxTo, to))
         return "raise", to
     end
@@ -586,7 +625,7 @@ function Session:Highlight(h)
         if (p.won or 0) > 0 then
             local rank, text = 0, nil
             if not h.results.uncontested and p.hole then
-                local score, cat, five = Cards.Best(Cards.Split(p.hole .. h.fullBoard))
+                local score, cat, five = Cards.BestOf(p.hole, h.fullBoard)
                 local royal = false
                 if cat == 9 then
                     local hasA, hasK = false, false
@@ -690,7 +729,8 @@ function Session:SaveTable()
     self.lastSave = {
         at = self.env.clock and self.env.clock() or 0,
         opts = { sb = e.baseSb, bb = e.baseBb, stack = e.stack, maxSeats = e.maxSeats, rebuys = e.rebuys,
-            tourney = e.tourney, turnTime = self.turnTime, theme = self.theme, scope = self.scope, pace = self.pace },
+            tourney = e.tourney, turnTime = self.turnTime, theme = self.theme, scope = self.scope, pace = self.pace,
+            game = e.game },
         seats = seats, button = e.button, handNo = e.handNo, level = e.level, paused = self.paused,
         levelElapsed = self.levelStart and (self.env.now() - self.levelStart) or nil,
     }
@@ -1347,6 +1387,7 @@ local function decodeState(f)
         scope = f[20] == "guild" and "guild" or "group",
         rebuys = tonumber(f[21]) or -1,
         pots = {},
+        game = f[26] == "o" and "omaha" or nil,
     }
     for amount in (f[24] or ""):gmatch("%d+") do v.pots[#v.pots + 1] = tonumber(amount) end
     local tt, pace, bsb, bbb = (f[25] or ""):match("^(%d+):(%a+):(%d+):(%d+)$")
@@ -1386,6 +1427,7 @@ function Session:OnPlayerMessage(body, sender)
             scope = f[7] == "guild" and "guild" or "group",
             rebuys = tonumber(f[8]) or -1,
             tourney = tonumber(f[9]) or 0, started = f[10] == "1",
+            game = f[11] == "o" and "omaha" or nil,
         }
         -- A table that showed up without us asking: someone just opened one.
         if isNew and not self.host and now - (self.lastQuery or -100) > 5 then
@@ -1634,7 +1676,7 @@ function Session:RecordLife(h)
     end
     info.showdown = h.showdown and not folded
     if info.showdown and h.fullBoard and #h.fullBoard >= 10 then
-        local _, cat, five = Cards.Best(Cards.Split(h.hole .. h.fullBoard))
+        local _, cat, five = Cards.BestOf(h.hole, h.fullBoard)
         info.cat = cat
         if cat == 9 then
             local hasA, hasK = false, false
@@ -1816,7 +1858,8 @@ function Session:Verify(h)
     if not h.order or not h.secret then return fail("the host never announced the seat order.") end
     if ns.sha256(h.secret) ~= h.commit then return fail("the revealed deck does not match the sealed one.") end
     local deck = Cards.ShuffledDeck(h.secret, h.seedList)
-    local holes, board = Cards.Deal(deck, #h.order)
+    local per = (h.hole and #h.hole / 2) or ((self.view and self.view.game == "omaha") and 4 or 2)
+    local holes, board = Cards.Deal(deck, #h.order, per)
     h.revealedHoles = {}
     for i, name in ipairs(h.order) do
         h.revealedHoles[name] = holes[i]
@@ -1831,8 +1874,7 @@ function Session:Verify(h)
     if h.showdown and #h.shown > 0 then
         local best, bestNames = -1, {}
         for _, name in ipairs(h.shown) do
-            local cards = Cards.Split(h.revealedHoles[name] .. board)
-            local score = Cards.Best(cards)
+            local score = Cards.BestOf(h.revealedHoles[name], board)
             if score > best then best, bestNames = score, { name }
             elseif score == best then bestNames[#bestNames + 1] = name end
         end
@@ -1859,6 +1901,10 @@ function Session:MyOptions()
     o.check = toCall <= 0
     o.call = math.min(math.max(toCall, 0), chips)
     o.maxTo = me.bet + chips
+    if v.game == "omaha" then       -- pot limit
+        local cap = v.currentBet + v.pot + math.max(toCall, 0)
+        if cap < o.maxTo then o.maxTo, o.potLimit = cap, true end
+    end
     o.minTo = math.min(v.currentBet + math.max(v.minRaise, v.bb), o.maxTo)
     o.canRaise = o.maxTo > v.currentBet and not me.noRaise
     o.isBet = v.currentBet == 0

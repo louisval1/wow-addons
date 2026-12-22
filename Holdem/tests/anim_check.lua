@@ -65,7 +65,7 @@ ns.UI.ShowShowcase = function(hole, best, hand, title, d, board, side) showcases
   showcaseEnds[#showcaseEnds + 1] = GetTime() + (d or 0) + 0.45 + 6   -- at least 6 s on screen
   print("   SHOWCASE", table.concat(hole, " "), "|", table.concat(best, " "), hand, title) return SS(hole, best, hand, title, d, board, side) end
 ns.UI.ShowBanner = function(t, s, d) banners = banners + 1 print("   BANNER", t, s) return SB(t, s, d) end
-bob:OpenTable{sb=10, bb=20, stack=1000, maxSeats=6, turnTime=30}
+bob:OpenTable{sb=10, bb=20, stack=1000, maxSeats=6, turnTime=30, game=os.getenv("GAME")}
 pump()
 alice:Join("Bob") pump()
 -- Alice sometimes leaves it to an auto action picked before her turn.
@@ -190,6 +190,14 @@ do
   advance(1.5)
   assert(U.seats[slot].cards[1].target ~= "back" and U.seats[slot].cards[1].target ~= nil, "Bob's cards face up on Alice's table")
   print("show cards ok")
+end
+if os.getenv("GAME") == "omaha" then
+  -- pot limit: nobody can shove before the flop, so the replay ends here
+  for _, seat in ipairs(ns.UI.seats) do
+    if type(seat.count) == "number" and seat:IsShown() then assert(seat.count == 4, "seats lay out four cards") end
+  end
+  print("ANIM CHECK OK (Omaha)")
+  return
 end
 -- all-in run-out: hands face up first, win chances shown, then the table cards
 do

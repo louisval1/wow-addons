@@ -1,4 +1,4 @@
-Hold'em 1.6.9-dev2 for World of Warcraft: Forever
+Hold'em 1.6.9-dev3 for World of Warcraft: Forever
 ============================================
 
 No-Limit Texas Hold'em with friends in your party, raid or guild.
@@ -41,7 +41,7 @@ with chips wins. Watch (in the list of open tables) lets you follow a table
 without a seat.
 
 Commands: /holdem (or /poker) opens the window, /holdem leave leaves your
-table (or closes it if you're the host), /holdem find looks for tables,
+table (if you host it, the next player takes it over), /holdem find looks for tables,
 /holdem table changes the table style, /holdem sound turns sounds on or off,
 /holdem scale 0.9 resizes the window, /holdem minimap shows or hides the
 minimap button, /holdem notify turns the "table opened" notice on or off, and

@@ -12,6 +12,10 @@
 - New: guild top 10 in the player record, ranked by tournaments won, hands won or biggest pot. Each player's addon shares its own record with the guild.
 - All-in hands are played face up. When no more betting is possible, every hand still in is turned over at once, each seat shows its chance to win, and the table cards then come street by street with the chances updating. Hands are never mucked in a run-out. Other players' face-up cards are drawn larger so they can be read across the table.
 - New: practice mode. Pick "Practice" next to Party and Guild in the lobby and open the table: computer players fill the other seats. Nothing is sent to anyone and practice hands don't count towards your record.
+- New: the table outlives its host. If the host leaves, or drops out without a word, the next player in seat order takes the table over and play carries on with everyone's chips, the blinds, the rebuy rules and the tournament clock as they were. A hand that was cut off is called off and its bets are handed back. The host's button now reads "Leave table" when others are seated. Players on 1.6.8 or older still see the table close.
+- New: Omaha. Pick "Omaha" in the Game row when you host. Everyone gets four cards, a hand is exactly two of them plus three table cards, and betting is pot-limit (the biggest raise is the size of the pot). Seats, the winner reveal, win chances, hand history, tournaments, practice players and the sealed-deck check all work with four cards. The table title and the lobby list say when a table is Omaha.
+- Practice tables play faster: computer players think for a shorter time and the pause between hands is the short one.
+- The winner panel sits a little lower so it no longer covers the top seat's WINNER tag.
 
 ## 1.6.8 (production, 2026-12-21)
 

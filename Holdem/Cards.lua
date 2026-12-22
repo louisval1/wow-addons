@@ -96,11 +96,17 @@ end
 -- Fixed dealing order, so every addon can rebuild who got what.
 -- Seat k (1-based, counted from the first player left of the button) gets
 -- deck[k] and deck[k + n]; the board is the next five cards.
-function Cards.Deal(deck, n)
+-- per: cards each player gets (2 in Hold'em, 4 in Omaha), dealt one at a
+-- time around the table.
+function Cards.Deal(deck, n, per)
+    per = per or 2
     local holes = {}
-    for k = 1, n do holes[k] = deck[k] .. deck[k + n] end
+    for k = 1, n do
+        holes[k] = ""
+        for r = 0, per - 1 do holes[k] = holes[k] .. deck[k + r * n] end
+    end
     local board = ""
-    for i = 2 * n + 1, 2 * n + 5 do board = board .. deck[i] end
+    for i = per * n + 1, per * n + 5 do board = board .. deck[i] end
     return holes, board
 end
 
@@ -195,6 +201,43 @@ function Cards.Best(cards)
     return best, bestCat, bestHand
 end
 
+-- The best hand a player can make from their own cards and the table's.
+-- Both may be strings ("AsKd") or lists. With two cards any five of the
+-- seven count (Hold'em). With four it is Omaha: exactly two from the hand
+-- and exactly three from the table. Returns score, category, the five cards
+-- (score -1 when there are not enough cards yet).
+function Cards.BestOf(hole, board)
+    if type(hole) == "string" then hole = Cards.Split(hole) end
+    if type(board) == "string" then board = Cards.Split(board) end
+    if #hole ~= 4 then
+        local all = {}
+        for _, c in ipairs(hole) do all[#all + 1] = c end
+        for _, c in ipairs(board) do all[#all + 1] = c end
+        return Cards.Best(all)
+    end
+    local best, bestCat, bestHand = -1, nil, nil
+    local nb = #board
+    local five = {}
+    for a = 1, 3 do
+        for b = a + 1, 4 do
+            five[1], five[2] = hole[a], hole[b]
+            for x = 1, nb - 2 do
+                for y = x + 1, nb - 1 do
+                    for z = y + 1, nb do
+                        five[3], five[4], five[5] = board[x], board[y], board[z]
+                        local sc, cat = Score5(five)
+                        if sc > best then
+                            best, bestCat = sc, cat
+                            bestHand = { five[1], five[2], five[3], five[4], five[5] }
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return best, bestCat, bestHand
+end
+
 function Cards.HandName(cards)
     local _, cat = Cards.Best(cards)
     return Cards.HAND_NAMES[cat]
@@ -232,11 +275,10 @@ function Cards.EquityJob(holes, board, samples)
     local function score(extra)
         local best, winners = -1, {}
         for i, hand in ipairs(hands) do
-            local cards = { hand[1], hand[2] }
-            for k = 3, #hand do cards[#cards + 1] = hand[k] end
+            local cards = {}
             for _, c in ipairs(board) do cards[#cards + 1] = c end
             for _, c in ipairs(extra) do cards[#cards + 1] = c end
-            local s = Cards.Best(cards)
+            local s = Cards.BestOf(hand, cards)
             if s > best then best, winners = s, { i }
             elseif s == best then winners[#winners + 1] = i end
         end

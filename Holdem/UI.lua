@@ -1110,7 +1110,7 @@ function UI.ToggleCheatSheet(show)
         title:SetText("Hand rankings")
         local sub = LobbyText(c, 11, 0.75, 0.72, 0.62)
         sub:SetPoint("TOP", 0, -36)
-        sub:SetText("Best at the top. Your best five of seven cards count.")
+        c.sub = sub
         local close = CreateFrame("Button", nil, c, "UIPanelCloseButton")
         close:SetPoint("TOPRIGHT", 0, 0)
         for i, r in ipairs(UI.RANKINGS) do
@@ -1145,6 +1145,9 @@ function UI.ToggleCheatSheet(show)
         UI.cheat = c
     end
     if show == nil then show = not c:IsShown() end
+    local omaha = UI.session and UI.session.view and UI.session.view.game == "omaha"
+    c.sub:SetText(omaha and "Omaha: exactly two of your four cards, plus three from the table."
+        or "Best at the top. Your best five of seven cards count.")
     c:SetShown(show)
     if show and UI.settings then UI.settings:Hide() end
     if show and UI.profile then UI.profile:Hide() end
@@ -1258,10 +1261,9 @@ function UI.CreateHistory(f)
         r.hand = LobbyText(r, 12, 1, 0.82, 0.45)
         r.hand:SetPoint("TOPLEFT", 2, -42)
         r.cards = {}
-        for c = 1, 2 do
-            local card = r:CreateTexture(nil, "ARTWORK")
+        for c = 1, 4 do
+            local card = r:CreateTexture(nil, "ARTWORK", nil, c)
             card:SetSize(22, 31)
-            card:SetPoint("BOTTOMRIGHT", -2 - (2 - c) * 24, 6)
             r.cards[c] = card
         end
         local d = r:CreateTexture(nil, "ARTWORK")
@@ -1453,8 +1455,14 @@ function UI.RefreshHistory()
                 r.hand:SetTextColor(0.6, 0.58, 0.52)
             end
             local cards = (e.showdown and w1.hole) and Cards.Split(w1.hole) or {}
-            for c = 1, 2 do
+            for c = 1, 4 do
                 local tex = r.cards[c]
+                tex:ClearAllPoints()
+                if #cards == 4 then       -- Omaha: four, overlapping
+                    tex:SetPoint("BOTTOMRIGHT", -2 - (4 - c) * 15, 6)
+                else
+                    tex:SetPoint("BOTTOMRIGHT", -2 - (2 - c) * 24, 6)
+                end
                 if cards[c] then
                     tex:SetTexture(CardsTex())
                     tex:SetTexCoord(CardCoords(cards[c]))
@@ -1611,7 +1619,7 @@ end
 function UI.CreateShowcase(felt)
     local f = CreateFrame("Frame", nil, felt)
     f:SetSize(440, 168)
-    f:SetPoint("CENTER", felt, "CENTER", 0, -6)
+    f:SetPoint("CENTER", felt, "CENTER", 0, -18)      -- low enough to clear the top seat's tag
     f:SetFrameLevel(felt:GetFrameLevel() + 45)
     local bg = f:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
@@ -1623,11 +1631,19 @@ function UI.CreateShowcase(felt)
     ribbon:SetPoint("BOTTOM", f, "TOP", 0, -18)
     f.title = LobbyText(f, 18, 1, 0.88, 0.5, HEADING_FONT)
     f.title:SetPoint("CENTER", ribbon, "CENTER", 0, 4)
-    f.hole = { CreateCard(f, 80, 112), CreateCard(f, 80, 112) }
-    for i, c in ipairs(f.hole) do
-        c:SetPoint("LEFT", f, "LEFT", 18 + (i - 1) * 86, -8)
-        c:SetFrameLevel(f:GetFrameLevel() + 2)
+    f.hole = { CreateCard(f, 80, 112), CreateCard(f, 80, 112), CreateCard(f, 80, 112), CreateCard(f, 80, 112) }
+    for i, c in ipairs(f.hole) do c:SetFrameLevel(f:GetFrameLevel() + 1 + i) end
+    -- two big cards side by side, or Omaha's four in a row in the same space
+    function f:LayHole(n)
+        for i, c in ipairs(self.hole) do
+            local w, h = (n == 4) and 45 or 80, (n == 4) and 63 or 112
+            c:SetSize(w, h)
+            c.w, c.h = w, h
+            c:ClearAllPoints()
+            c:SetPoint("LEFT", self, "LEFT", 16 + (i - 1) * ((n == 4) and 47 or 86) + ((n == 4) and 0 or 2), -8)
+        end
     end
+    f:LayHole(2)
     f.hand = LobbyText(f, 22, 1, 0.84, 0.3, HEADING_FONT)
     f.hand:SetPoint("TOPLEFT", f, "TOPLEFT", 208, -40)
     f.five = {}
@@ -1660,15 +1676,20 @@ function UI.ShowShowcase(hole, best, handName, title, delay, board, side)
         local inBest = {}
         for _, card in ipairs(best) do inBest[card] = true end
         local row = (board and #board == 5) and board or best
+        f:LayHole(#hole == 4 and 4 or 2)
         for i, c in ipairs(f.hole) do
-            c:Reset() c:SetFace(hole[i])
-            c:SetAlpha((row == best or inBest[hole[i]]) and 1 or 0.45)
+            c:Reset()
+            if hole[i] then
+                c:SetFace(hole[i])
+                c:SetAlpha((row == best or inBest[hole[i]]) and 1 or 0.45)
+            end
         end
         for i, c in ipairs(f.five) do
             c:Reset() c:SetFace(row[i])
             c:SetAlpha((row == best or inBest[row[i]]) and 1 or 0.4)
         end
-        f.note:SetText(side or "The five lit cards make the hand")
+        f.note:SetText(side or (#hole == 4 and "Two from the hand and three from the table"
+            or "The five lit cards make the hand"))
         f.note:SetShown(row ~= best or side ~= nil)
         -- dim the board cards that aren't part of the winning hand
         for _, c in ipairs(UI.board or {}) do
@@ -1716,7 +1737,7 @@ function UI.StartOdds(handNo, h, nBoard, delay)
         local job = Cards.EquityJob(holes, board, UI.ODDS_SAMPLES)
         local function work()
             if UI.animGen ~= gen then return end
-            if not job:Step(UI.ODDS_STEP) then C_Timer.After(0.01, work) return end
+            if not job:Step(#holes[1] == 8 and UI.ODDS_STEP_OMAHA or UI.ODDS_STEP) then C_Timer.After(0.01, work) return end
             local res = job:Result()
             local odds = { no = handNo, pct = {}, cards = nBoard }
             for i, name in ipairs(names) do odds.pct[name] = math.floor(res[i] * 100 + 0.5) end
@@ -1729,6 +1750,7 @@ function UI.StartOdds(handNo, h, nBoard, delay)
 end
 UI.ODDS_SAMPLES = 500     -- boards sampled before the flop
 UI.ODDS_STEP = 60         -- boards counted per frame
+UI.ODDS_STEP_OMAHA = 20   -- Omaha hands take three times the work
 
 function UI.HideShowcase()
     if UI.showcase then UI.showcase.gen = UI.showcase.gen + 1 UI.showcase:Hide() end
@@ -2137,6 +2159,7 @@ function UI.CreateLobby(f)
     h1:SetText("Host a table")
     At(h1, 197, 104)
     local fields = {
+        { key = "game", label = "Game", icon = "cards" },
         { key = "stack", label = "Starting chips", icon = "chips" },
         { key = "sb", label = "Small blind", icon = "small" },
         { key = "bb", label = "Big blind", icon = "big" },
@@ -2147,16 +2170,34 @@ function UI.CreateLobby(f)
     }
     UI.hostFields = {}
     for i, fd in ipairs(fields) do
-        local y = 142 + (i - 1) * 38
-        local ic = LobbyIcon(l, fd.icon, 34)
+        local y = 143 + (i - 1) * 33
+        local ic = LobbyIcon(l, fd.icon, 30)
         At(ic, 64, y)
         local lab = LobbyText(l, 15, 1, 0.93, 0.8)
         lab:SetText(fd.label)
         At(lab, 94, y, "LEFT")
-        if fd.key == "tourney" then
+        if fd.key == "game" then
+            -- Texas Hold'em, or Omaha: four cards each and pot-limit betting.
+            local b
+            b = PlaqueButton(l, "", 124, 30, 13, nil, function()
+                db.game = db.game ~= "omaha" and "omaha" or nil
+                UI.RefreshLobby()
+            end)
+            b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            At(b, 264, y)
+            b:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:AddLine("Game")
+                GameTooltip:AddLine("Hold'em: two cards each, bet as much as you like.", 0.8, 0.8, 0.8, true)
+                GameTooltip:AddLine("Omaha: four cards each. Your hand is exactly two of them plus three from the table, and no bet can be bigger than the pot.", 0.8, 0.8, 0.8, true)
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            UI.gameChoice = b
+        elseif fd.key == "tourney" then
             -- Off, or a tournament with blinds going up every 3, 5 or 10 minutes.
             local b
-            b = PlaqueButton(l, "", 124, 32, 12, nil, function(_, button)
+            b = PlaqueButton(l, "", 124, 30, 12, nil, function(_, button)
                 local i0 = 1
                 for k, v in ipairs(UI.TOURNEY_CHOICES) do if v == (db.tourney or 0) then i0 = k end end
                 local n = #UI.TOURNEY_CHOICES
@@ -2177,7 +2218,7 @@ function UI.CreateLobby(f)
         elseif fd.key == "rebuys" then
             -- Cycles Unlimited, Off, 1, 2, 3, 5. Right-click goes back.
             local b
-            b = PlaqueButton(l, "", 104, 32, 13, nil, function(_, button)
+            b = PlaqueButton(l, "", 104, 30, 13, nil, function(_, button)
                 local i0 = 1
                 for k, v in ipairs(UI.REBUY_CHOICES) do if v == db.rebuys then i0 = k end end
                 local n = #UI.REBUY_CHOICES
@@ -2190,12 +2231,12 @@ function UI.CreateLobby(f)
             b:SetText(UI.RebuyLabel(db.rebuys))
             UI.rebuyChoice = b
         else
-            local e = GoldBox(l, 88, 30)
+            local e = GoldBox(l, 88, 28)
             At(e, 282, y)
             e:SetText(tostring(db[fd.key]))
             UI.hostFields[fd.key] = e
         end
-        if i < #fields then Divider(l, 48, 324, y + 19) end
+        if i < #fields then Divider(l, 48, 324, y + 16.5) end
     end
 
     -- Where to open it: your party or raid, or the whole guild.
@@ -2223,6 +2264,7 @@ function UI.CreateLobby(f)
         for k, v in pairs(opts) do db[k] = v end
         opts.rebuys = db.rebuys or -1
         opts.tourney = db.tourney or 0
+        opts.game = db.game == "omaha" and "omaha" or nil
         opts.scope = db.scope == "guild" and "guild" or "group"
         if db.scope == "practice" then
             -- alone against computer players, who fill the other seats
@@ -2321,9 +2363,10 @@ function UI.RefreshLobby()
                     Comma(t.sb), Comma(t.bb), t.count or 0, t.maxSeats or 6, Comma(t.stack)))
             end
             row.rebuys:SetText(RebuyInfo(t.rebuys) .. " per player")
+            if t.game == "omaha" then row.rebuys:SetText("|cffffd100Omaha|r  ·  " .. row.rebuys:GetText()) end
             if (t.tourney or 0) > 0 then
                 row.rebuys:SetText(t.started and "|cffffd100Tournament|r  ·  started, watch only"
-                    or ("|cffffd100Tournament|r  ·  " .. t.tourney .. " min levels"))
+                    or ("|cffffd100" .. (t.game == "omaha" and "Omaha tournament" or "Tournament") .. "|r  ·  " .. t.tourney .. " min levels"))
             end
             UI.SetPortrait(row.portrait, t.host)
             local pending = s.pendingHost == t.host
@@ -2336,6 +2379,7 @@ function UI.RefreshLobby()
     end
     UI.noTables:SetShown(#list == 0)
     UI.tourneyChoice:SetText(UI.TourneyLabel(UI.db.tourney))
+    UI.gameChoice:SetText(UI.db.game == "omaha" and "Omaha" or "Hold'em")
     local tourney = (UI.db.tourney or 0) > 0
     UI.rebuyChoice:SetText(tourney and "Off" or UI.RebuyLabel(UI.db.rebuys))
     UI.rebuyChoice:SetActive(not tourney)
@@ -2488,30 +2532,49 @@ local function CreateSeat(parent, slot)
     -- Cards: small backs beside the portrait for others, big faces for you.
     local mine = slot == 1
     local cw, ch = (mine and 52 or 28), (mine and 73 or 39)
-    s.cards = { CreateCard(s, cw, ch), CreateCard(s, cw, ch) }
+    -- Four cards a seat: Hold'em uses two of them, Omaha all four.
+    s.cards = { CreateCard(s, cw, ch), CreateCard(s, cw, ch), CreateCard(s, cw, ch), CreateCard(s, cw, ch) }
     local side = (slot == 5 or slot == 6) and -1 or 1
-    for i, c in ipairs(s.cards) do
-        c:ClearAllPoints()
-        local x = mine and (60 + (i - 1) * 40) or side * (44 + (i - 1.5) * 14)
-        c:SetPoint("CENTER", s, "CENTER", x, mine and 22 or 26)
-        c:SetFrameLevel(s:GetFrameLevel() + i + 2)
-    end
+    for i, c in ipairs(s.cards) do c:SetFrameLevel(s:GetFrameLevel() + i + 2) end
     s.cardX = (mine and 80 or side * 44)
     s.cardY = (mine and 22 or 26)
-    -- Another player's cards grow when they are turned face up, so a
-    -- showdown or an all-in run-out can be read from across the table.
-    function s:SetBig(on)
-        if mine or self.big == (on and true or false) then return end
-        self.big = on and true or false
+    s.count, s.big = 2, false
+    function s:Arrange()
+        local four, on = self.count == 4, self.big
         for i, c in ipairs(self.cards) do
-            local w, h = on and 44 or 28, on and 62 or 39
+            local w, h = cw, ch
+            if on then w, h = 44, 62 end
             c:SetSize(w, h)
             c.w, c.h = w, h
             c:ClearAllPoints()
-            local big = side > 0 and (64 + (i - 1) * 36) or -(100 - (i - 1) * 36)     -- first card on the left
-            local x = on and big or side * (44 + (i - 1.5) * 14)
-            c:SetPoint("CENTER", self, "CENTER", x, on and 30 or 26)
+            local x
+            if mine then
+                x = four and (58 + (i - 1) * 31) or (60 + (i - 1) * 40)
+            elseif on then
+                -- face up: the first card on the left, the rest fanned over it
+                local step = four and 26 or 36
+                local span = step * (self.count - 1)
+                x = side > 0 and (64 + (i - 1) * step) or -(64 + span - (i - 1) * step)
+            else
+                x = four and side * (37 + (i - 1) * 8) or side * (44 + (i - 1.5) * 14)
+            end
+            c:SetPoint("CENTER", self, "CENTER", x, mine and 22 or (on and 30 or 26))
         end
+    end
+    s:Arrange()
+    function s:SetCount(n)
+        if self.count == n then return end
+        self.count = n
+        for i = n + 1, 4 do self.cards[i]:Reset() end
+        self:Arrange()
+    end
+    -- Another player's cards grow when they are turned face up, so a
+    -- showdown or an all-in run-out can be read from across the table.
+    function s:SetBig(on)
+        on = (on and not mine) and true or false
+        if self.big == on then return end
+        self.big = on
+        self:Arrange()
     end
     return s
 end
@@ -2818,7 +2881,7 @@ function UI.UpdateRaiseLabel()
     local amt = tonumber(UI.raiseBox:GetText()) or o.minTo
     amt = math.max(o.minTo, math.min(o.maxTo, amt))
     if UI.betSlider then UI.betSlider:Follow(amt) end
-    if amt >= o.maxTo then
+    if amt >= o.maxTo and not o.potLimit then
         UI.raiseBtn:SetLabel("ALL-IN " .. Amt(amt))
     else
         UI.raiseBtn:SetLabel((o.isBet and "BET " or "RAISE TO ") .. Amt(amt))
@@ -2898,19 +2961,21 @@ local function Animate(v, handInfo, slotOf)
         for _, seat in ipairs(UI.seats) do for _, c in ipairs(seat.cards) do c:Reset() end end
         Sound("shuffle")
         local k = 0
-        for round = 1, 2 do
+        local rounds = v.game == "omaha" and 4 or 2
+        local gapT = T.dealGap * 2 / rounds          -- four cards each go out twice as fast
+        for round = 1, rounds do
             for _, p in ipairs(v.players) do
                 local slot = slotOf[p.name]
                 if slot then
                     local seat = UI.seats[slot]
                     Fly(felt, "card", DECK_XY[1], DECK_XY[2],
                         SLOTS[slot][1] + seat.cardX + (round - 1) * 8, SLOTS[slot][2] + seat.cardY,
-                        { dur = T.dealFly, arc = 30, delay = T.shuffle + k * T.dealGap, launch = "card_deal" })
+                        { dur = T.dealFly, arc = 30, delay = T.shuffle + k * gapT, launch = "card_deal" })
                     k = k + 1
                 end
             end
         end
-        local dealt = T.shuffle + (k - 1) * T.dealGap + T.dealFly + 0.15
+        local dealt = T.shuffle + (k - 1) * gapT + T.dealFly + 0.15
         UI.dealingUntil = now + dealt
         C_Timer.After(dealt + 0.02, UI.Refresh)
         anim.busyUntil = now + dealt
@@ -3065,9 +3130,8 @@ local function PayWinners(v, handInfo, slotOf)
     local holes = handInfo.revealedHoles and handInfo.revealedHoles[w1.name]
     local showdown = handInfo.showdown and holes and handInfo.fullBoard
     if showdown and UI.ShowShowcase then
-        local cards = Cards.Split(holes .. handInfo.fullBoard)
-        local _, _, best = Cards.Best(cards)
-        UI.ShowShowcase(Cards.Split(holes), best or {}, w1.hand or Cards.HandName(cards), title, wait,
+        local _, cat, best = Cards.BestOf(holes, handInfo.fullBoard)
+        UI.ShowShowcase(Cards.Split(holes), best or {}, w1.hand or Cards.HAND_NAMES[cat], title, wait,
             Cards.Split(handInfo.fullBoard), side)
     elseif UI.ShowBanner then
         UI.ShowBanner(title, side or w1.hand, wait)
@@ -3082,7 +3146,7 @@ end
 function UI.RefreshTable()
     local sess = UI.session
     local v, h = sess.view, sess.hand
-    UI.frame.title:SetText(sess.host and (sess.host .. "'s table") or "Hold'em")
+    UI.frame.title:SetText(sess.host and (sess.host .. ((sess.view and sess.view.game == "omaha") and "'s Omaha table" or "'s table")) or "Hold'em")
     if sess.spectating and sess.host then UI.frame.title:SetText("Watching " .. sess.host) end
     if not v then
         -- away from a table: back to your own style
@@ -3246,6 +3310,7 @@ function UI.RefreshTable()
     if handInfo and handInfo.winners then
         for _, w in ipairs(handInfo.winners) do winners[w.name] = w end
     end
+    local nCards = v.game == "omaha" and 4 or 2
     local shown = {}
     local chose = {}        -- turned over by choice after the hand
     if done and handInfo and handInfo.revealedHoles then
@@ -3312,26 +3377,28 @@ function UI.RefreshTable()
         seat:SetAlpha((p and p.folded and not chose[s.name]) and 0.6 or 1)
 
         -- Cards
+        seat:SetCount(nCards)
         seat:SetBig(done and shown[s.name] ~= nil and s.name ~= sess.me)
-        local c1, c2 = seat.cards[1], seat.cards[2]
+        local sc = seat.cards
+        local gap = nCards == 4 and 0.5 or 1        -- four cards turn a little quicker each
         if not p or dealing or (p.folded and not chose[s.name]) then
-            c1:Reset(); c2:Reset()
+            for i = 1, 4 do sc[i]:Reset() end
         elseif chose[s.name] and s.name ~= sess.me then
             local cs = Cards.Split(shown[s.name])
-            if c1.shown == nil then c1:SetFace("back") c2:SetFace("back") end
-            c1:FlipTo(cs[1], 0, 0.15); c2:FlipTo(cs[2], 0, 0.4)
+            if sc[1].shown == nil then for i = 1, nCards do sc[i]:SetFace("back") end end
+            for i = 1, nCards do sc[i]:FlipTo(cs[i], 0, 0.15 + (i - 1) * 0.25 * gap) end
         elseif s.name == sess.me and handInfo and handInfo.hole then
             local cs = Cards.Split(handInfo.hole)
-            c1:FlipTo(cs[1], 0, T.myFlip); c2:FlipTo(cs[2], 0, T.myFlip + 0.3)
+            for i = 1, nCards do sc[i]:FlipTo(cs[i], 0, T.myFlip + (i - 1) * 0.3 * gap) end
         elseif shown[s.name] then
             local cs = Cards.Split(shown[s.name])
             local wait = math.max(T.showWait, (anim.revealDone or 0) - GetTime() + 0.3)
             if anim.runNo == v.handNo and anim.holesAt then      -- all-in run-out: hands first
                 wait = math.max(0, anim.holesAt - GetTime())
             end
-            c1:FlipTo(cs[1], 0, wait); c2:FlipTo(cs[2], 0, wait + 0.25)
+            for i = 1, nCards do sc[i]:FlipTo(cs[i], 0, wait + (i - 1) * 0.25 * gap) end
         else
-            c1:FlipTo("back"); c2:FlipTo("back")
+            for i = 1, nCards do sc[i]:FlipTo("back") end
         end
 
         -- Bet in front of the seat
@@ -3350,16 +3417,17 @@ function UI.RefreshTable()
     -- Your hand name
     local status = ""
     if handInfo and handInfo.hole and inHand and not dealing then
-        local mine = Cards.Split(handInfo.hole)
+        local out = {}
         if done and not known then
             -- only the table cards that have already been turned over
             for _, c in ipairs(UI.board) do
-                if type(c.shown) == "string" and c.shown ~= "back" then mine[#mine + 1] = c.shown end
+                if type(c.shown) == "string" and c.shown ~= "back" then out[#out + 1] = c.shown end
             end
         else
-            for _, c in ipairs(Cards.Split(boardStr)) do mine[#mine + 1] = c end
+            out = Cards.Split(boardStr)
         end
-        if #mine >= 5 then status = "You have: " .. Cards.HandName(mine) end
+        local _, cat = Cards.BestOf(handInfo.hole, out)
+        if cat then status = "You have: " .. Cards.HAND_NAMES[cat] end
     end
     UI.handName:SetText(status)
     UI.UpdatePills()
@@ -3374,6 +3442,7 @@ function UI.RefreshTable()
         UI.callBtn:SetLabel(o.check and "CHECK" or ("CALL " .. Amt(o.call)))
         for _, w in ipairs(UI.raiseWidgets) do w:SetShown(o.canRaise) end
         if o.maxTo <= o.minTo then UI.betSlider:Hide() end
+        UI.allinBtn:SetLabel(o.potLimit and "Max" or "All-in")
         local key = v.handNo .. ":" .. v.street .. ":" .. v.currentBet
         if UI.lastPrompt ~= key then
             UI.lastPrompt = key

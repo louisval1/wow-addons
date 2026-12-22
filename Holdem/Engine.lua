@@ -27,6 +27,10 @@ function Engine.New(opts)
     e.tourney = math.max(0, tonumber(opts.tourney) or 0)
     if e.tourney > 0 then e.rebuys = 0 end
     e.baseSb, e.baseBb, e.level = e.sb, e.bb, 1
+    -- The game: Hold'em (two cards each, no limit) unless "omaha" (four
+    -- cards each, exactly two of them count, and no bet bigger than the pot).
+    e.game = opts.game == "omaha" and "omaha" or nil
+    e.holeCards = e.game == "omaha" and 4 or 2
     e.seats = {}        -- { name=, chips=, rebuys=used }
     e.button = 0        -- index into seats
     e.handNo = 0
@@ -255,7 +259,7 @@ function Engine:Deal()
     if not h or h.street ~= -1 then return end
     h.seedList = self:SeedList()
     local deck = Cards.ShuffledDeck(h.secret, h.seedList)
-    local holes, board = Cards.Deal(deck, #h.order)
+    local holes, board = Cards.Deal(deck, #h.order, self.holeCards)
     for k, p in ipairs(h.order) do p.hole = holes[k] end
     h.fullBoard = board
     h.street = Engine.PREFLOP
@@ -298,15 +302,23 @@ function Engine:CanAct(p)
 end
 
 -- What the player to act may do: { check=bool, call=amount, minTo=, maxTo= }
+-- Pot limit (Omaha): the most anyone may raise to is a call plus what the
+-- pot would then hold. No limit otherwise.
+function Engine:PotLimit(toCall)
+    if self.game ~= "omaha" then return math.huge end
+    return self.hand.currentBet + self:Pot() + math.max(toCall, 0)
+end
+
 function Engine:Options()
     local h = self.hand
     if not h or h.street < 0 or h.street >= Engine.DONE then return end
     local p = h.order[h.toAct]
-    local o = { name = p.name }
+    local o = { name = p.name, bet = p.bet }
     local toCall = h.currentBet - p.bet
     o.check = toCall <= 0
     o.call = math.min(math.max(toCall, 0), p.seat.chips)
-    o.maxTo = p.bet + p.seat.chips
+    o.maxTo = math.min(p.bet + p.seat.chips, self:PotLimit(toCall))
+    o.potLimit = o.maxTo < p.bet + p.seat.chips
     o.minTo = math.min(h.currentBet + h.minRaise, o.maxTo)
     -- noRaise: an all-in smaller than a full raise came after this player
     -- acted, so they may call or fold but not raise again.
@@ -336,8 +348,9 @@ function Engine:Act(name, kind, amount)
         end
     elseif kind == "raise" then
         amount = math.floor(tonumber(amount) or 0)
-        local maxTo = p.bet + p.seat.chips
-        if amount > maxTo then amount = maxTo end
+        local maxTo = p.bet + p.seat.chips         -- all-in: may fall short of a full raise
+        local cap = math.min(maxTo, self:PotLimit(toCall))
+        if amount > cap then amount = cap end
         if amount <= h.currentBet then return false, "A raise must be more than the current bet." end
         if p.noRaise then return false, "You can only call or fold: the all-in was less than a full raise." end
         local raiseBy = amount - h.currentBet
@@ -517,9 +530,7 @@ function Engine:Finish()
         h.board = h.fullBoard
         local boardCards = Cards.Split(h.board)
         for _, p in ipairs(alive) do
-            local cards = Cards.Split(p.hole)
-            for _, c in ipairs(boardCards) do cards[#cards + 1] = c end
-            local score, cat = Cards.Best(cards)
+            local score, cat = Cards.BestOf(p.hole, boardCards)
             p.score, p.handName = score, Cards.HAND_NAMES[cat]
         end
         -- Build main and side pots from each player's total contribution.

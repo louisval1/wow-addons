@@ -70,7 +70,7 @@ function Life.Hand(db, info, when)
             if info.cat == 8 then unlock(db, "quads", when, out) end
             local h = info.hole or ""
             local r1, r2 = h:sub(1, 1), h:sub(3, 3)
-            if (r1 == "7" and r2 == "2") or (r1 == "2" and r2 == "7") then unlock(db, "hammer", when, out) end
+            if #h == 4 and ((r1 == "7" and r2 == "2") or (r1 == "2" and r2 == "7")) then unlock(db, "hammer", when, out) end
             if info.allin and info.start and info.bb and info.start > 0 and info.start < info.bb then
                 unlock(db, "chipchair", when, out)
             end
