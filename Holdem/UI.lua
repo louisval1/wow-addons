@@ -2191,9 +2191,9 @@ local function EmoteSprite(key)
     return sp, sp.gen
 end
 
--- id 1-16: a reaction beside the player's own seat. id 17-24 with a
--- target: thrown across the table, landing beside the target's seat.
--- Neither is ever drawn over a portrait or a name plate.
+-- id 1-16: a reaction beside the player's own seat, never over a portrait
+-- or a name plate. id 17-24 with a target: thrown across the table, and
+-- that one does hit the target's portrait (the name plate stays clear).
 function UI.ShowEmote(name, id, target)
     if not UI.felt or not UI.slotOf or not UI.frame:IsShown() or UI.db.emotes == false then return end
     local slot = UI.slotOf[name]
@@ -2235,7 +2235,7 @@ end
 function UI.ShowThrow(from, to, id)
     local sp, gen = EmoteSprite("throw" .. from)
     local x1, y1 = UI.SeatXY(from, 0, 24)
-    local x2, y2 = UI.EmoteXY(to)
+    local x2, y2 = UI.SeatXY(to, 0, 24)       -- it hits the target's portrait
     local dist = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
     local arc = 40 + dist * 0.12
     local spin = (x2 >= x1 and -1 or 1) * math.pi * 2 * (dist > 300 and 2 or 1)
@@ -2261,10 +2261,10 @@ function UI.ShowThrow(from, to, id)
             Rotate(sp.tex, 0)
             SetEmote(sp.tex, id + 8)                -- what it looks like once it has landed
             Sound(THROW_SOUND[id - #UI.EMOTES] or "splat")
-            Tween(0.14, function(p) place(x2, y2, 34 + 42 * p) end, function()
-                Tween(0.35, function(p) place(x2 + math.sin(p * math.pi * 5) * 3 * (1 - p), y2, 76 - 12 * p) end, function()
+            Tween(0.14, function(p) place(x2, y2, 34 + 46 * p) end, function()
+                Tween(0.35, function(p) place(x2 + math.sin(p * math.pi * 5) * 4 * (1 - p), y2, 80 - 12 * p) end, function()
                     Tween(0.5, function(p)
-                        place(x2, y2 - 8 * p, 64)
+                        place(x2, y2 - 8 * p, 68)
                         if sp.gen == gen then sp:SetAlpha(1 - p) end
                     end, function() if sp.gen == gen then sp:Hide() end end, 1.1, nil, "in")
                 end, 0, nil, "linear")
