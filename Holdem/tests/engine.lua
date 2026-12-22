@@ -58,12 +58,18 @@ P.A.hole="AsAh"; P.B.hole="KsKh"; P.C.hole="2c7d"; h.fullBoard="AdKd9c4s3h"
 assert(e:Act("A","raise",100)) -- all in
 assert(P.A.allin)
 assert(e:Act("B","raise",300)) -- all in
+do local live = e:Pots() assert(#live == 2 and live[1] == 210 and live[2] == 200, "live pots " .. table.concat(live, ",")) end
 assert(e:Act("C","call"))
 assert(h.street==4, "ran out")
 -- A wins main 300, B wins side 400, C gets nothing back (called 300 exactly)
 assert(e.seats[1].chips==300, e.seats[1].chips)
 assert(e.seats[2].chips==400, e.seats[2].chips)
 assert(e.seats[3].chips==700, e.seats[3].chips)
+do -- the pots are reported one by one, with who took each
+  local pots = h.results.pots
+  assert(#pots == 2 and pots[1].amount == 300 and pots[1].winners[1] == "A", "main pot to A")
+  assert(pots[2].amount == 400 and pots[2].winners[1] == "B" and #pots[2].winners == 1, "side pot to B")
+end
 
 -- 4. Uncalled bet returns
 local e = E.New{sb=5,bb=10,stack=1000}

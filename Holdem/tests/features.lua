@@ -3,7 +3,7 @@
 bit = require("bit")
 local ns = {}
 CreateFrame = function() return setmetatable({}, {__index = function() return function() end end}) end
-for _, f in ipairs{"Sha256","Cards","Engine","Net","Session"} do loadfile("./"..f..".lua")("Holdem", ns) end
+for _, f in ipairs{"Sha256","Cards","Engine","Life","Net","Session"} do loadfile("./"..f..".lua")("Holdem", ns) end
 local Session, Engine = ns.Session, ns.Engine
 math.randomseed(7)
 
@@ -670,5 +670,23 @@ do
   assert(h.host and not h.closing, "host left alone keeps the table open")
   print("last player standing ok")
   reset()
+end
+do
+  -- chat highlights: what counts as a big moment
+  local T = _G.T
+  local host = T.mk("Host"); host:OpenTable{sb=10, bb=20, stack=1000}; T.pump()
+  local function hl(hole, board, won, uncontested)
+    return host:Highlight({ fullBoard = board, results = { uncontested = uncontested },
+      order = { { name = "A", hole = hole, won = won }, { name = "B", hole = "2c3d", won = 0 } } })
+  end
+  local r = hl("AsKs", "QsJsTs2d3h", 200); assert(r and r.text:find("ROYAL FLUSH") and r.name == "A")
+  r = hl("9s8s", "QsJsTs2d3h", 200); assert(r and r.text == "hit a straight flush")
+  r = hl("9s9h", "9d9cTs2d3h", 200); assert(r and r.text == "hit four of a kind")
+  assert(hl("AsKd", "QsJsTs2d3h", 200) == nil, "an ordinary straight is no highlight")
+  r = hl("AsKd", "QsJsTs2d3h", 2000); assert(r and r.text:find("huge pot of 2000"))
+  r = hl("AsKd", "", 2400, true); assert(r and r.text:find("huge pot"), "a huge pot won by a fold counts")
+  assert(hl("9s9h", "9d9cTs2d3h", 200, true) == nil, "cards that were never shown are not announced")
+  print("highlights ok")
+  T.reset()
 end
 print("features ok")

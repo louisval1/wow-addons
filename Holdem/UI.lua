@@ -31,6 +31,25 @@ local function Comma(n)
 end
 UI.Comma = Comma
 
+-- A chip amount on the table: plain chips, or in big blinds when the
+-- player asked for that ("12.5 BB").
+local function Amt(n)
+    local bb = UI.bbNow
+    if UI.db and UI.db.showBB and bb and bb > 0 then
+        local x = (tonumber(n) or 0) / bb
+        if x == math.floor(x) then return Comma(x) .. " BB" end
+        return ("%.1f BB"):format(x)
+    end
+    return Comma(n)
+end
+UI.Amt = Amt
+
+-- The card atlas in use: the classic deck, or the four-colour one.
+local function CardsTex()
+    return MEDIA .. ((UI.db and UI.db.fourColor) and "cards4.blp" or "cards.blp")
+end
+UI.CardsTex = CardsTex
+
 local function SetBackdrop(f, bg, edge, edgeSize)
     if not f.SetBackdrop then return end
     f:SetBackdrop({
@@ -209,7 +228,7 @@ local function CreateCard(parent, w, h)
             self.tex:SetTexture(BackTexture())
             self.tex:SetTexCoord(0, 234 / 256, 0, 330 / 512)
         else
-            self.tex:SetTexture(MEDIA .. "cards.blp")
+            self.tex:SetTexture(CardsTex())
             self.tex:SetTexCoord(CardCoords(card))
         end
     end
@@ -788,6 +807,38 @@ function UI.CreateChrome(f)
     end)
     gear:SetScript("OnLeave", function() GameTooltip:Hide() end)
     UI.gearBtn = gear
+
+    -- Trophy opens the player record.
+    local rec = CreateFrame("Button", nil, f)
+    rec:SetSize(30, 30)
+    rec:SetPoint("LEFT", gear, "RIGHT", 8, 0)
+    local rring = rec:CreateTexture(nil, "BACKGROUND", nil, -1)
+    rring:SetTexture(MEDIA .. "circlemask.blp")
+    rring:SetPoint("TOPLEFT", -2, 2)
+    rring:SetPoint("BOTTOMRIGHT", 2, -2)
+    rring:SetVertexColor(0.85, 0.65, 0.25, 1)
+    local rbg = rec:CreateTexture(nil, "BACKGROUND")
+    rbg:SetTexture(MEDIA .. "circlemask.blp")
+    rbg:SetAllPoints()
+    rbg:SetVertexColor(0.12, 0.08, 0.05, 0.95)
+    local ri = rec:CreateTexture(nil, "ARTWORK")
+    ri:SetTexture(MEDIA .. "champion.blp")
+    ri:SetSize(26, 26)
+    ri:SetPoint("CENTER")
+    local rhl = rec:CreateTexture(nil, "HIGHLIGHT")
+    rhl:SetTexture(MEDIA .. "circlemask.blp")
+    rhl:SetAllPoints()
+    rhl:SetBlendMode("ADD")
+    rhl:SetVertexColor(1, 0.85, 0.4, 0.25)
+    rec:SetScript("OnClick", function() UI.ToggleProfile() end)
+    rec:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+        GameTooltip:SetText("Player record")
+        GameTooltip:AddLine("Your lifetime stats and achievements, and the guild top 10.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    rec:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    UI.recordBtn = rec
     UI.CreateKeys(f)
 end
 
@@ -804,6 +855,244 @@ UI.RANKINGS = {
     { "Pair", "KhKcJs7d3c", "Two cards of one rank" },
     { "High card", "AdJc8h5s2d", "None of the above" },
 }
+
+---------------------------------------------------------------------------
+-- Player record: lifetime stats, achievements, and the guild top 10
+---------------------------------------------------------------------------
+
+local function SetBadge(tex, i)
+    local col, row = (i - 1) % 4, math.floor((i - 1) / 4)
+    tex:SetTexture(PANEL .. "achievements.blp")
+    tex:SetTexCoord(col * 0.25, (col + 1) * 0.25, row * 0.5, (row + 1) * 0.5)
+end
+
+local function SetMedal(tex, i)
+    tex:SetTexture(PANEL .. "medals.blp")
+    tex:SetTexCoord((i - 1) * 0.25, i * 0.25, 0, 1)
+end
+
+UI.BOARD_ROWS = 10
+
+function UI.RefreshProfile()
+    local c = UI.profile
+    if not c or not c:IsShown() then return end
+    local Life, sess, life = ns.Life, UI.session, UI.db.life
+    local mine = c.page ~= "guild"
+    c.tabMine:SetSelected(mine)
+    c.tabGuild:SetSelected(not mine)
+    c.mine:SetShown(mine)
+    c.guild:SetShown(not mine)
+    if mine then
+        local pct = life.hands > 0 and math.floor(life.won / life.hands * 100 + 0.5) or 0
+        local values = {
+            Comma(life.hands),
+            Comma(life.won) .. (life.hands > 0 and ("  (" .. pct .. "%)") or ""),
+            Comma(life.showdownsWon) .. " of " .. Comma(life.showdowns),
+            Comma(life.biggest),
+            life.bestCat > 0 and Cards.HAND_NAMES[life.bestCat] or "-",
+            Comma(life.tourneyWins) .. " of " .. Comma(life.tourneys),
+            Comma(life.knockouts),
+        }
+        for i, row in ipairs(c.stats) do row.value:SetText(values[i]) end
+        c.achTitle:SetText(("Achievements  %d / %d"):format(Life.AchCount(life), #Life.ACH))
+        for i, b in ipairs(c.badges) do
+            local got = life.ach[Life.ACH[i].id]
+            b.tex:SetDesaturated(not got)
+            b.tex:SetAlpha(got and 1 or 0.35)
+        end
+    else
+        local sort = Life.SORTS[c.sort or 1]
+        c.sortBtn:SetText(sort.label)
+        local list = sess:Board(sort.key, UI.BOARD_ROWS)
+        c.empty:SetShown(#list == 0)
+        for i, r in ipairs(c.rows) do
+            local e = list[i]
+            if e then
+                r.medal:SetShown(i <= 3)
+                r.rank:SetText(i > 3 and i or "")
+                r.name:SetText(e.name)
+                local me = sess:IsMe(e.name)
+                r.name:SetTextColor(1, me and 0.84 or 0.95, me and 0.3 or 0.85)
+                r.wins:SetText(Comma(e.tourneyWins))
+                r.won:SetText(Comma(e.won))
+                r.big:SetText(Comma(e.biggest))
+                r:Show()
+            else
+                r:Hide()
+            end
+        end
+    end
+end
+
+function UI.ToggleProfile(show)
+    local c = UI.profile
+    if not c then
+        local f, Life = UI.frame, ns.Life
+        c = CreateFrame("Frame", nil, f, BACKDROP)
+        c:SetSize(440, 486)
+        c:SetPoint("CENTER", f, "CENTER", 0, 10)
+        c:SetFrameLevel(f:GetFrameLevel() + 120)
+        c:EnableMouse(true)
+        SetBackdrop(c, { 0.04, 0.04, 0.07, 0.97 }, "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", 16)
+        local title = LobbyText(c, 19, 1, 0.82, 0.35, HEADING_FONT)
+        title:SetPoint("TOP", 0, -14)
+        title:SetText("Player record")
+        local close = CreateFrame("Button", nil, c, "UIPanelCloseButton")
+        close:SetPoint("TOPRIGHT", 0, 0)
+        c.tabMine = PlaqueButton(c, "My record", 170, 30, 13, nil, function() c.page = "mine" UI.RefreshProfile() end)
+        c.tabMine:SetPoint("TOPRIGHT", c, "TOP", -6, -44)
+        c.tabGuild = PlaqueButton(c, "Guild top 10", 170, 30, 13, nil, function()
+            c.page = "guild"
+            UI.session:AskBoard()
+            UI.RefreshProfile()
+        end)
+        c.tabGuild:SetPoint("TOPLEFT", c, "TOP", 6, -44)
+
+        -- my record
+        local m = CreateFrame("Frame", nil, c)
+        m:SetPoint("TOPLEFT", 0, -84)
+        m:SetPoint("BOTTOMRIGHT", 0, 0)
+        c.mine = m
+        c.stats = {}
+        local labels = { "Hands played", "Hands won", "Showdowns won", "Biggest pot won", "Best hand",
+            "Tournaments won", "Tournament knock-outs" }
+        for i, label in ipairs(labels) do
+            local row = {}
+            local l = LobbyText(m, 13, 0.92, 0.9, 0.82)
+            l:SetPoint("TOPLEFT", 40, -(i - 1) * 24)
+            l:SetText(label)
+            row.value = LobbyText(m, 13, 1, 0.84, 0.3)
+            row.value:SetPoint("TOPRIGHT", -40, -(i - 1) * 24)
+            c.stats[i] = row
+        end
+        c.achTitle = LobbyText(m, 15, 1, 0.82, 0.35, HEADING_FONT)
+        c.achTitle:SetPoint("TOP", 0, -184)
+        c.badges = {}
+        for i, a in ipairs(Life.ACH) do
+            local b = CreateFrame("Button", nil, m)
+            b:SetSize(76, 76)
+            b:SetPoint("TOPLEFT", 50 + ((i - 1) % 4) * 88, -212 - math.floor((i - 1) / 4) * 86)
+            b.tex = b:CreateTexture(nil, "ARTWORK")
+            b.tex:SetAllPoints()
+            SetBadge(b.tex, i)
+            b:SetScript("OnEnter", function(self)
+                local got = UI.db.life.ach[a.id]
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:AddLine(a.name)
+                GameTooltip:AddLine(a.text, 1, 1, 1, true)
+                GameTooltip:AddLine(got and "Unlocked" or "Not unlocked yet", got and 0.4 or 0.6, got and 1 or 0.6, got and 0.4 or 0.6)
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            c.badges[i] = b
+        end
+
+        -- guild top 10
+        local g = CreateFrame("Frame", nil, c)
+        g:SetPoint("TOPLEFT", 0, -84)
+        g:SetPoint("BOTTOMRIGHT", 0, 0)
+        c.guild = g
+        local sl = LobbyText(g, 12, 0.92, 0.9, 0.82)
+        sl:SetPoint("TOPLEFT", 30, -8)
+        sl:SetText("Ranked by")
+        c.sortBtn = PlaqueButton(g, "", 170, 26, 12, nil, function()
+            c.sort = ((c.sort or 1) % #Life.SORTS) + 1
+            UI.RefreshProfile()
+        end)
+        c.sortBtn:SetPoint("TOPLEFT", 100, -1)
+        local function head(text, x)
+            local h = LobbyText(g, 10, 0.75, 0.72, 0.62)
+            h:SetPoint("TOPRIGHT", g, "TOPLEFT", x, -38)
+            h:SetText(text)
+        end
+        head("Tourn. won", 276) head("Hands won", 344) head("Biggest pot", 414)
+        c.rows = {}
+        for i = 1, UI.BOARD_ROWS do
+            local r = CreateFrame("Frame", nil, g)
+            r:SetSize(400, 30)
+            r:SetPoint("TOPLEFT", 20, -54 - (i - 1) * 30)
+            if i % 2 == 1 then
+                local stripe = r:CreateTexture(nil, "BACKGROUND")
+                stripe:SetAllPoints()
+                stripe:SetColorTexture(1, 1, 1, 0.04)
+            end
+            r.medal = r:CreateTexture(nil, "ARTWORK")
+            r.medal:SetSize(28, 28)
+            r.medal:SetPoint("LEFT", 2, 0)
+            SetMedal(r.medal, math.min(i, 3))
+            r.rank = LobbyText(r, 13, 0.8, 0.78, 0.7)
+            r.rank:SetPoint("CENTER", r, "LEFT", 16, 0)
+            r.name = LobbyText(r, 13, 1, 0.95, 0.85)
+            r.name:SetPoint("LEFT", 40, 0)
+            r.name:SetWidth(150)
+            r.name:SetJustifyH("LEFT")
+            if r.name.SetWordWrap then r.name:SetWordWrap(false) end
+            r.wins = LobbyText(r, 13, 1, 0.84, 0.3)
+            r.wins:SetPoint("RIGHT", r, "LEFT", 256, 0)
+            r.won = LobbyText(r, 13, 1, 0.84, 0.3)
+            r.won:SetPoint("RIGHT", r, "LEFT", 324, 0)
+            r.big = LobbyText(r, 13, 1, 0.84, 0.3)
+            r.big:SetPoint("RIGHT", r, "LEFT", 394, 0)
+            c.rows[i] = r
+        end
+        c.empty = LobbyText(g, 12, 0.75, 0.72, 0.62)
+        c.empty:SetPoint("TOP", 0, -120)
+        c.empty:SetWidth(340)
+        c.empty:SetText("Nothing here yet. Records appear once you or your guild mates have played a hand.")
+        local note = LobbyText(g, 10, 0.75, 0.72, 0.62)
+        note:SetPoint("BOTTOM", 0, 18)
+        note:SetWidth(380)
+        note:SetText("Each player's own addon reports these, for fun. Guild mates show up after they have been online with the addon at the same time as you.")
+        UI.profile = c
+        c:Hide()
+    end
+    if show == nil then show = not c:IsShown() end
+    c:SetShown(show)
+    if show then
+        if UI.cheat then UI.cheat:Hide() end
+        if UI.settings then UI.settings:Hide() end
+        UI.RefreshProfile()
+    end
+end
+
+-- An achievement was just unlocked: its badge slides in at the top of the
+-- window for a few seconds.
+function UI.ShowAchievement(id)
+    local a = ns.Life.BY_ID[id]
+    if not a or not UI.frame then return end
+    local t = UI.achToast
+    if not t then
+        t = CreateFrame("Frame", nil, UI.frame, BACKDROP)
+        t:SetSize(300, 72)
+        t:SetPoint("TOP", UI.frame, "TOP", 0, -52)
+        t:SetFrameLevel(UI.frame:GetFrameLevel() + 130)
+        SetBackdrop(t, { 0.04, 0.04, 0.07, 0.97 }, "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", 12)
+        t.badge = t:CreateTexture(nil, "ARTWORK")
+        t.badge:SetSize(56, 56)
+        t.badge:SetPoint("LEFT", 10, 0)
+        t.head = LobbyText(t, 11, 0.75, 0.72, 0.62)
+        t.head:SetPoint("TOPLEFT", 76, -14)
+        t.head:SetText("Achievement unlocked")
+        t.name = LobbyText(t, 17, 1, 0.84, 0.3, HEADING_FONT)
+        t.name:SetPoint("TOPLEFT", 76, -30)
+        t.gen = 0
+        UI.achToast = t
+    end
+    t.gen = t.gen + 1
+    local gen = t.gen
+    SetBadge(t.badge, a.index)
+    t.name:SetText(a.name)
+    t:SetAlpha(0)
+    t:Show()
+    Sound("pot_win")
+    UI.Tween(0.4, function(p) if t.gen == gen then t:SetAlpha(p) end end, nil, 0, nil, "out")
+    C_Timer.After(5, function()
+        if t.gen ~= gen then return end
+        UI.Tween(0.6, function(p) if t.gen == gen then t:SetAlpha(1 - p) end end,
+            function() if t.gen == gen then t:Hide() end end)
+    end)
+    UI.RefreshProfile()
+end
 
 function UI.ToggleCheatSheet(show)
     local c = UI.cheat
@@ -842,7 +1131,7 @@ function UI.ToggleCheatSheet(show)
                 local tex = row:CreateTexture(nil, "ARTWORK")
                 tex:SetSize(24, 34)
                 tex:SetPoint("RIGHT", row, "RIGHT", -(5 - k) * 26, 0)
-                tex:SetTexture(MEDIA .. "cards.blp")
+                tex:SetTexture(CardsTex())
                 tex:SetTexCoord(CardCoords(card))
             end
             if i > 1 then
@@ -858,6 +1147,7 @@ function UI.ToggleCheatSheet(show)
     if show == nil then show = not c:IsShown() end
     c:SetShown(show)
     if show and UI.settings then UI.settings:Hide() end
+    if show and UI.profile then UI.profile:Hide() end
 end
 
 function UI.SetSound(on)
@@ -1166,7 +1456,7 @@ function UI.RefreshHistory()
             for c = 1, 2 do
                 local tex = r.cards[c]
                 if cards[c] then
-                    tex:SetTexture(MEDIA .. "cards.blp")
+                    tex:SetTexture(CardsTex())
                     tex:SetTexCoord(CardCoords(cards[c]))
                     tex:Show()
                 else
@@ -1358,7 +1648,7 @@ end
 -- hole: the winner's two cards. best: the five that make the hand.
 -- board: the five cards on the table. All seven are shown, with the five
 -- that count lit and the other two dimmed.
-function UI.ShowShowcase(hole, best, handName, title, delay, board)
+function UI.ShowShowcase(hole, best, handName, title, delay, board, side)
     local f = UI.showcase
     if not f then return end
     f.gen = f.gen + 1
@@ -1378,7 +1668,8 @@ function UI.ShowShowcase(hole, best, handName, title, delay, board)
             c:Reset() c:SetFace(row[i])
             c:SetAlpha((row == best or inBest[row[i]]) and 1 or 0.4)
         end
-        f.note:SetShown(row ~= best)
+        f.note:SetText(side or "The five lit cards make the hand")
+        f.note:SetShown(row ~= best or side ~= nil)
         -- dim the board cards that aren't part of the winning hand
         for _, c in ipairs(UI.board or {}) do
             if c.shown and c.shown ~= "back" then c:SetAlpha(inBest[c.shown] and 1 or 0.4) end
@@ -1394,6 +1685,19 @@ function UI.ShowShowcase(hole, best, handName, title, delay, board)
         -- It stays up until the next hand is dealt, so everyone has time to
         -- see what won (the host waits longer after a showdown).
     end)
+end
+
+-- The deck style changed: every card that is face up is drawn again.
+function UI.RedrawCards()
+    local function redo(c) if c and type(c.shown) == "string" and c.shown ~= "back" then c:SetFace(c.shown) end end
+    for _, c in ipairs(UI.board or {}) do redo(c) end
+    for _, seat in ipairs(UI.seats or {}) do for _, c in ipairs(seat.cards or {}) do redo(c) end end
+    local f = UI.showcase
+    if f then
+        for _, c in ipairs(f.hole) do redo(c) end
+        for _, c in ipairs(f.five) do redo(c) end
+    end
+    if UI.RefreshHistory then UI.RefreshHistory() end
 end
 
 function UI.HideShowcase()
@@ -1416,6 +1720,9 @@ function UI.RefreshSettings()
     c.notify:SetChecked(db.notify)
     c.keys:SetChecked(db.keys)
     c.muck:SetChecked(db.muck)
+    c.fourColor:SetChecked(db.fourColor)
+    c.highlights:SetChecked(db.highlights)
+    c.showBB:SetChecked(db.showBB)
     c.scale:Follow(math.floor((db.scale or 1) * 100 + 0.5))
     c.scaleValue:SetText(math.floor((db.scale or 1) * 100 + 0.5) .. "%")
     local pace = (sess.isHost and sess.pace) or db.pace or "normal"
@@ -1430,8 +1737,8 @@ function UI.ToggleSettings(show)
     if not c then
         local f, db = UI.frame, UI.db
         c = CreateFrame("Frame", nil, f, BACKDROP)
-        c:SetSize(360, 438)
-        c:SetPoint("CENTER", f, "CENTER", 0, 30)
+        c:SetSize(360, 576)
+        c:SetPoint("CENTER", f, "CENTER", 0, 0)
         c:SetFrameLevel(f:GetFrameLevel() + 120)
         c:EnableMouse(true)
         SetBackdrop(c, { 0.04, 0.04, 0.07, 0.97 }, "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", 16)
@@ -1468,6 +1775,16 @@ function UI.ToggleSettings(show)
                 db.muck = on
                 UI.session:SetMuck(on)
             end)
+        c.highlights = box("Post big hands to chat when I host", "A royal flush, four of a kind or a huge pot at your table is told in guild or group chat.",
+            function(_, on) db.highlights = on end)
+        c.fourColor = box("Four-colour deck (blue diamonds, green clubs)", nil, function(_, on)
+            db.fourColor = on
+            UI.RedrawCards()
+        end)
+        c.showBB = box("Show chip amounts in big blinds", nil, function(_, on)
+            db.showBB = on
+            UI.Refresh()
+        end)
         c.keys = box("Keyboard shortcuts on my turn", "F folds, C checks or calls, R raises the amount shown. Only while this window is open and it is your turn.",
             function(_, on)
                 db.keys = on
@@ -1519,6 +1836,7 @@ function UI.ToggleSettings(show)
     if show == nil then show = not c:IsShown() end
     c:SetShown(show)
     if show and UI.cheat then UI.cheat:Hide() end
+    if show and UI.profile then UI.profile:Hide() end
     UI.RefreshSettings()
 end
 
@@ -1598,15 +1916,16 @@ function UI.CreateEmotes(t)
     UI.emoteBtn = btn
 
     local pop = CreateFrame("Frame", nil, t, BACKDROP)
-    pop:SetSize(4 * 44 + 16, 2 * 44 + 16)
-    pop:SetPoint("BOTTOMRIGHT", btn, "TOPRIGHT", 60, 6)
+    -- one low row above the button, so it never reaches a seat
+    pop:SetSize(8 * 36 + 12, 44)
+    pop:SetPoint("BOTTOMRIGHT", btn, "TOPRIGHT", 60, 4)
     pop:SetFrameLevel(t:GetFrameLevel() + 60)
     pop:EnableMouse(true)
     SetBackdrop(pop, { 0.04, 0.04, 0.07, 0.96 }, "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", 12)
     for i, label in ipairs(UI.EMOTES) do
         local e = CreateFrame("Button", nil, pop)
-        e:SetSize(40, 40)
-        e:SetPoint("TOPLEFT", 10 + ((i - 1) % 4) * 44, -10 - math.floor((i - 1) / 4) * 44)
+        e:SetSize(32, 32)
+        e:SetPoint("LEFT", 8 + (i - 1) * 36, 0)
         local tex = e:CreateTexture(nil, "ARTWORK")
         tex:SetAllPoints()
         SetEmote(tex, i)
@@ -2162,6 +2481,11 @@ function UI.CreateTable(f)
     UI.potChips:SetTexture(MEDIA .. "chip_pile.blp")
     UI.potChips:SetSize(46, 46)
     UI.potChips:SetPoint("CENTER", felt, "CENTER", POT_XY[1], POT_XY[2])
+    -- a second, smaller pile on the other side of the text for side pots
+    UI.sideChips = felt:CreateTexture(nil, "ARTWORK")
+    UI.sideChips:SetTexture(MEDIA .. "chip_pile.blp")
+    UI.sideChips:SetSize(36, 36)
+    UI.sideChips:Hide()
     -- Table text sits on small dark plaques so it reads on every felt colour.
     UI.pot = Text(felt, 15, "OUTLINE", 1, 0.93, 0.75)
     UI.pot:SetPoint("CENTER", felt, "CENTER", 0, POT_XY[2])
@@ -2435,9 +2759,9 @@ function UI.UpdateRaiseLabel()
     amt = math.max(o.minTo, math.min(o.maxTo, amt))
     if UI.betSlider then UI.betSlider:Follow(amt) end
     if amt >= o.maxTo then
-        UI.raiseBtn:SetLabel("ALL-IN " .. Comma(amt))
+        UI.raiseBtn:SetLabel("ALL-IN " .. Amt(amt))
     else
-        UI.raiseBtn:SetLabel((o.isBet and "BET " or "RAISE TO ") .. Comma(amt))
+        UI.raiseBtn:SetLabel((o.isBet and "BET " or "RAISE TO ") .. Amt(amt))
     end
 end
 
@@ -2645,30 +2969,40 @@ local function PayWinners(v, handInfo, slotOf)
     -- At a showdown (the hand was called, so the cards were paid to be seen)
     -- the winner's cards go up big in the middle with the hand they made.
     -- A pot won because everyone folded shows only the banner.
+    -- Who is named: the winner of the main pot. A pot is "split" only when
+    -- one pot is shared; a main and a side pot going to different players
+    -- are two wins, named separately.
+    local pots = handInfo.pots or {}
+    local main = pots[1]
     local w1 = handInfo.winners[1]
+    if main then
+        for _, w in ipairs(handInfo.winners) do if w.name == main.winners[1] then w1 = w break end end
+    end
+    local title, side = w1.name .. " wins " .. Amt(w1.amount), nil
+    if main and #main.winners > 1 then
+        title = "Split pot: " .. table.concat(main.winners, " & ")
+    elseif not main and #handInfo.winners > 1 then
+        local names = {}
+        for _, x in ipairs(handInfo.winners) do names[#names + 1] = x.name end
+        title = "Split pot: " .. table.concat(names, " & ")       -- a host on an older version
+    end
+    if #pots > 1 then
+        if #main.winners == 1 then title = w1.name .. " wins " .. Amt(main.amount) end
+        local parts = { "Main pot" }
+        for i = 2, #pots do
+            parts[#parts + 1] = "Side pot " .. Amt(pots[i].amount) .. " to " .. table.concat(pots[i].winners, " & ")
+        end
+        side = table.concat(parts, "  ·  ")
+    end
     local holes = handInfo.revealedHoles and handInfo.revealedHoles[w1.name]
     local showdown = handInfo.showdown and holes and handInfo.fullBoard
     if showdown and UI.ShowShowcase then
         local cards = Cards.Split(holes .. handInfo.fullBoard)
         local _, _, best = Cards.Best(cards)
-        local title = #handInfo.winners > 1 and "Split pot" or (w1.name .. " wins " .. Comma(w1.amount))
-        if #handInfo.winners > 1 then
-            local names = {}
-            for _, x in ipairs(handInfo.winners) do names[#names + 1] = x.name end
-            title = "Split pot: " .. table.concat(names, " & ")
-        end
         UI.ShowShowcase(Cards.Split(holes), best or {}, w1.hand or Cards.HandName(cards), title, wait,
-            Cards.Split(handInfo.fullBoard))
+            Cards.Split(handInfo.fullBoard), side)
     elseif UI.ShowBanner then
-        local w = handInfo.winners[1]
-        local title = #handInfo.winners > 1 and "Split pot" or (w.name .. " wins " .. Comma(w.amount))
-        local sub = w.hand
-        if #handInfo.winners > 1 then
-            local names = {}
-            for _, x in ipairs(handInfo.winners) do names[#names + 1] = x.name end
-            sub = table.concat(names, " & ") .. (w.hand and ("  ·  " .. w.hand) or "")
-        end
-        UI.ShowBanner(title, sub, wait)
+        UI.ShowBanner(title, side or w1.hand, wait)
     end
 end
 
@@ -2692,6 +3026,7 @@ function UI.RefreshTable()
         for _, c in ipairs(UI.board) do c:Reset() end
         UI.pot:SetText("Joining...")
         UI.potChips:Hide()
+        UI.sideChips:Hide()
         UI.street:SetText("")
         UI.verify:SetText("")
         UI.handName:SetText("")
@@ -2703,6 +3038,7 @@ function UI.RefreshTable()
     end
 
     if v.theme and v.theme ~= UI.themeId then UI.ApplyTheme(v.theme, true) end
+    UI.bbNow = v.bb
 
     local inHand = v.street and v.street >= 0
     local done = inHand and v.street >= Engine.DONE
@@ -2754,8 +3090,23 @@ function UI.RefreshTable()
     -- Pot and labels
     if inHand then
         UI.street:SetText("Hand #" .. v.handNo .. "  ·  " .. Engine.STREET_NAMES[v.street])
-        UI.pot:SetText("Total pot: " .. Comma(v.pot))
+        local pots = (not done) and v.pots or {}
+        if #pots > 1 then
+            -- someone is all-in for less: the main pot and what the others play for beside it
+            local side = {}
+            for i = 2, #pots do side[#side + 1] = Amt(pots[i]) end
+            UI.pot:SetText("Main pot: " .. Amt(pots[1]) .. "  ·  Side pot" .. (#side > 1 and "s" or "") .. ": " .. table.concat(side, " + "))
+        else
+            UI.pot:SetText("Total pot: " .. Amt(v.pot))
+        end
+        local w = (UI.pot.GetStringWidth and UI.pot:GetStringWidth()) or 0
+        if type(w) ~= "number" then w = 0 end
+        UI.potChips:ClearAllPoints()
+        UI.potChips:SetPoint("CENTER", UI.felt, "CENTER", math.min(POT_XY[1], -(w / 2 + 40)), POT_XY[2])
         UI.potChips:Show()
+        UI.sideChips:ClearAllPoints()
+        UI.sideChips:SetPoint("CENTER", UI.felt, "CENTER", w / 2 + 36, POT_XY[2])
+        UI.sideChips:SetShown(#pots > 1)
     else
         UI.street:SetText("")
         local text = n < 2 and "Waiting for players to join..." or "Waiting for the host to deal..."
@@ -2764,6 +3115,7 @@ function UI.RefreshTable()
         end
         UI.pot:SetText(text)
         UI.potChips:Hide()
+        UI.sideChips:Hide()
     end
     if handInfo and handInfo.verified ~= nil then
         UI.verify:SetText(handInfo.verified and "Deck verified" or "|cffff4040Deck check failed!|r")
@@ -2803,7 +3155,7 @@ function UI.RefreshTable()
         if done and not known and winners[s.name] then
             chips = math.max(0, chips - (winners[s.name].amount or 0))   -- the pot isn't theirs on screen yet
         end
-        seat.chips:SetText(Comma(chips))
+        seat.chips:SetText(Amt(chips))
         UI.SetPortrait(seat.portrait, s.name)
         local p = inHand and players[s.name]
         local toAct = v.toAct == s.name and not done
@@ -2813,7 +3165,7 @@ function UI.RefreshTable()
             seat:SetTag(v.tourney and "CHAMPION" or "WINNER", 0.92, 0.72, 0.15, true)
             seat.ring:SetVertexColor(1, 0.85, 0.3)
         elseif winners[s.name] and known then
-            seat:SetTag("WINNER +" .. Comma(winners[s.name].amount), 0.92, 0.72, 0.15, true)
+            seat:SetTag("WINNER +" .. Amt(winners[s.name].amount), 0.92, 0.72, 0.15, true)
             seat.ring:SetVertexColor(0.5, 1, 0.5)
         else
             seat.ring:SetVertexColor(toAct and 1 or 0.8, toAct and 0.82 or 0.8, toAct and 0 or 0.8)
@@ -2866,7 +3218,7 @@ function UI.RefreshTable()
         -- Bet in front of the seat
         if p and not done and p.bet > 0 and GetTime() >= (UI.betHold[slot] or 0) then
             local b = UI.bets[slot]
-            b.text:SetText(Comma(p.bet))
+            b.text:SetText(Amt(p.bet))
             b:Show()
         end
         if v.button == s.name and inHand then
@@ -2900,7 +3252,7 @@ function UI.RefreshTable()
     local o = sess:MyOptions()
     for _, w in ipairs(UI.actionWidgets) do w:SetShown(o ~= nil) end
     if o then
-        UI.callBtn:SetLabel(o.check and "CHECK" or ("CALL " .. Comma(o.call)))
+        UI.callBtn:SetLabel(o.check and "CHECK" or ("CALL " .. Amt(o.call)))
         for _, w in ipairs(UI.raiseWidgets) do w:SetShown(o.canRaise) end
         if o.maxTo <= o.minTo then UI.betSlider:Hide() end
         local key = v.handNo .. ":" .. v.street .. ":" .. v.currentBet

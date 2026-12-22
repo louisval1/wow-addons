@@ -91,3 +91,17 @@ print("wrote emotes", atlas.size)
 champ = Image.open(os.path.join(SRC, "champion.png")).convert("RGBA").resize((256, 256), Image.LANCZOS)
 champ.save(os.path.join(OUT, "..", "champion.tga"))
 print("wrote champion", champ.size)
+
+# Achievement badges (Codex achievements.png, 4 x 2 cells) and leaderboard
+# medals (medals.png, 3 cells: gold, silver, bronze; packed 4 wide here so
+# the texture is a power of two).
+ach = Image.open(os.path.join(SRC, "achievements.png")).convert("RGBA").resize((512, 256), Image.LANCZOS)
+ach.save(os.path.join(OUT, "achievements.tga"))
+med = Image.open(os.path.join(SRC, "medals.png")).convert("RGBA")
+cw = med.width // 3
+sheet = Image.new("RGBA", (512, 128), (0, 0, 0, 0))
+for i in range(3):
+    cell = med.crop((i * cw, 0, (i + 1) * cw, med.height)).resize((128, 128), Image.LANCZOS)
+    sheet.alpha_composite(cell, (i * 128, 0))
+sheet.save(os.path.join(OUT, "medals.tga"))
+print("wrote achievements", ach.size, "medals", sheet.size)

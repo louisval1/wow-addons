@@ -7,7 +7,7 @@ local Net, Session, UI = ns.Net, ns.Session, ns.UI
 local DEFAULTS = {
     stack = 1000, sb = 10, bb = 20, maxSeats = 6, turnTime = 45, rebuys = -1,
     scope = "group", scale = 1, sound = true, notify = true, pace = "normal", keys = false,
-    tourney = 0, muck = false,
+    tourney = 0, muck = false, fourColor = false, showBB = false, highlights = false,
 }
 
 local function Print(msg)
@@ -34,6 +34,9 @@ local function OnLoad()
         if HoldemDB[k] == nil then HoldemDB[k] = v end
     end
 
+    HoldemDB.life = ns.Life.Init(HoldemDB.life)
+    HoldemDB.guildBoard = HoldemDB.guildBoard or {}
+    ns.Life.Prune(HoldemDB.guildBoard, time())
     local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
     local version = meta and meta(ADDON_NAME, "Version") or nil
     ns.version = version
@@ -45,6 +48,9 @@ local function OnLoad()
         save = function(t) HoldemDB.hostSave = t end,
         now = GetTime,
         after = function(sec, fn) C_Timer.After(sec, fn) end,
+        life = HoldemDB.life,
+        board = HoldemDB.guildBoard,
+        highlights = function() return HoldemDB.highlights end,
         holdWinLog = true,      -- the table window says when "X wins" may be written
         random = RandomHex,
         onChange = function(s, what, data)
@@ -63,6 +69,9 @@ local function OnLoad()
             if what == "history" then UI.OnHistory() end
             if what == "notice" and data then Print(data) end
             if what == "emote" and data then UI.ShowEmote(data.name, data.id) end
+            if what == "achievement" and data then UI.ShowAchievement(data) end
+            if what == "board" then UI.RefreshProfile() end
+            if what == "hand" then s:ShareLife() end
             UI.Refresh()
         end,
     })
@@ -176,6 +185,17 @@ SlashCmdList.HOLDEM = function(msg)
     elseif cmd == "settings" or cmd == "options" or cmd == "config" then
         UI.frame:Show()
         UI.ToggleSettings(true)
+    elseif cmd == "record" or cmd == "stats" or cmd == "profile" then
+        UI.frame:Show()
+        UI.ToggleProfile(true)
+    elseif cmd == "deck" then
+        HoldemDB.fourColor = not HoldemDB.fourColor
+        UI.RedrawCards()
+        Print(HoldemDB.fourColor and "Four-colour deck: blue diamonds and green clubs." or "Classic two-colour deck.")
+    elseif cmd == "bb" then
+        HoldemDB.showBB = not HoldemDB.showBB
+        UI.Refresh()
+        Print("Chip amounts shown " .. (HoldemDB.showBB and "in big blinds." or "in chips."))
     elseif cmd == "keys" then
         HoldemDB.keys = not HoldemDB.keys
         UI.Refresh()

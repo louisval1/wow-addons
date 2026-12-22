@@ -454,6 +454,29 @@ function Engine:Pot()
     return t
 end
 
+-- Main and side pots as they stand during a hand: a new pot starts above
+-- each all-in player's stake. Returns a list of amounts, main pot first.
+function Engine:Pots()
+    local h = self.hand
+    local caps = {}
+    for _, p in ipairs(h.order) do
+        if p.allin and not p.folded then caps[#caps + 1] = p.total end
+    end
+    table.sort(caps)
+    local out, floor = {}, 0
+    local function slice(cap)
+        local amount = 0
+        for _, p in ipairs(h.order) do
+            amount = amount + math.max(0, math.min(p.total, cap) - floor)
+        end
+        if amount > 0 then out[#out + 1] = amount end
+        floor = cap
+    end
+    for _, cap in ipairs(caps) do if cap > floor then slice(cap) end end
+    slice(math.huge)
+    return out
+end
+
 function Engine:Finish()
     local h = self.hand
     h.street = Engine.DONE
@@ -483,6 +506,7 @@ function Engine:Finish()
     end
 
     if #alive == 1 then
+        results.pots = { { amount = self:Pot(), winners = { alive[1].name } } }
         pay(alive[1], self:Pot())
         results.uncontested = true
     else
@@ -495,6 +519,7 @@ function Engine:Finish()
             p.score, p.handName = score, Cards.HAND_NAMES[cat]
         end
         -- Build main and side pots from each player's total contribution.
+        results.pots = {}
         local remaining = {}
         for i, p in ipairs(h.order) do remaining[i] = p.total end
         while true do
@@ -518,8 +543,17 @@ function Engine:Finish()
             for _, p in ipairs(eligible) do if p.score == best then winners[#winners + 1] = p end end
             local share = math.floor(pot / #winners)
             local odd = pot - share * #winners
+            local names = {}
             for i, p in ipairs(winners) do
                 pay(p, share + ((i <= odd) and 1 or 0))   -- odd chips go left of the button first
+                names[i] = p.name
+            end
+            -- Pots that go to the same winners are shown as one.
+            local last = results.pots[#results.pots]
+            if last and table.concat(last.winners, "+") == table.concat(names, "+") then
+                last.amount = last.amount + pot
+            else
+                results.pots[#results.pots + 1] = { amount = pot, winners = names }
             end
         end
         -- Chips nobody still in the hand could win go back to whoever put them in.
@@ -577,6 +611,7 @@ function Engine:PublicState()
     end
     if h and h.street >= 0 then
         st.street, st.board, st.pot = h.street, h.board, self:Pot()
+        if h.street < Engine.DONE then st.pots = self:Pots() end
         st.currentBet, st.minRaise = h.currentBet, h.minRaise
         st.toAct = h.street < Engine.DONE and h.order[h.toAct].name or nil
         st.players = {}

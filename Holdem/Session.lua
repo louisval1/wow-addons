@@ -123,6 +123,7 @@ function Session:ResetTable()
     self.versionTold = nil
     self.spectating = nil    -- watching a table without a seat
     self.champSaid = nil
+    self.tableKOs, self.tourneyCounted = nil, nil
     self.closing = nil       -- { champ=, at= } once the game is won and the table is about to close
     self.timeouts = {}       -- host: turns each player has missed in a row
     self.versionSeen = {}    -- host: players already told about a version gap
@@ -192,6 +193,7 @@ end
 function Session:OnMessage(body, sender, isWhisper)
     if not isWhisper and self:IsMe(sender) then return end   -- our own broadcast echo
     local kind = body:sub(1, 1)
+    if kind == "F" then return self:OnBoardMessage(body, sender) end     -- guild leaderboard
     if kind == "Q" or kind == "J" or kind == "L" or kind == "B" or kind == "K" or kind == "A" or kind == "Y" or kind == "S" or kind == "E"
         or kind == "V" or kind == "G" or kind == "N" then
         if self.isHost then self:OnHostMessage(body, sender) end
@@ -257,7 +259,8 @@ function Session:EncodeState(event)
         st.board, st.pot, st.currentBet, st.minRaise, st.toAct, timeLeft,
         table.concat(seats, ";"), table.concat(players, ";"), event,
         self.engine.maxSeats, self.paused and "p" or "", self.theme or "", self.scope, self.engine.rebuys,
-        self:TourneyField(), self:ClosingField())
+        self:TourneyField(), self:ClosingField(),
+        (st.pots and #st.pots > 1) and table.concat(st.pots, ",") or "")
 end
 
 -- "seconds left:winner" while a finished game counts down to closing.
@@ -286,6 +289,52 @@ function Session:LastStanding()
         end
     end
     return left and left.name
+end
+
+-- Host, optional: a big moment at the table is told in guild (or group)
+-- chat, once the hand has been seen. At most one line a minute.
+Session.HIGHLIGHT_EVERY = 60
+Session.HUGE_POT_BB = 100
+function Session:Highlight(h)
+    local best
+    for _, p in ipairs(h.order) do
+        if (p.won or 0) > 0 then
+            local rank, text = 0, nil
+            if not h.results.uncontested and p.hole then
+                local score, cat, five = Cards.Best(Cards.Split(p.hole .. h.fullBoard))
+                local royal = false
+                if cat == 9 then
+                    local hasA, hasK = false, false
+                    for _, c in ipairs(five) do
+                        if c:sub(1, 1) == "A" then hasA = true elseif c:sub(1, 1) == "K" then hasK = true end
+                    end
+                    royal = hasA and hasK
+                end
+                if royal then rank, text = 4, "hit a ROYAL FLUSH"
+                elseif cat == 9 then rank, text = 3, "hit a straight flush"
+                elseif cat == 8 then rank, text = 2, "hit four of a kind" end
+            end
+            if rank == 0 and p.won >= Session.HUGE_POT_BB * self.engine.bb then
+                rank, text = 1, "won a huge pot of " .. p.won .. " chips"
+            end
+            if text and (not best or rank > best.rank) then best = { rank = rank, name = p.name, text = text } end
+        end
+    end
+    return best
+end
+
+function Session:PostHighlights(h, showdown, hold)
+    if not (self.env.highlights and self.env.highlights()) or not self.env.net.Chat then return end
+    local hl = self:Highlight(h)
+    if not hl then return end
+    local now = self.env.now()
+    if self.lastHighlight and now - self.lastHighlight < Session.HIGHLIGHT_EVERY then return end
+    self.lastHighlight = now
+    local e = self.engine
+    local line = "[Hold'em] " .. hl.name .. " " .. hl.text .. " at " .. self.me .. "'s table!"
+    self.env.after(hold or 0, function()
+        if self.isHost and self.engine == e then self.env.net.Chat(line, self.scope) end
+    end)
 end
 
 -- Host: once a close has begun, is it still true that nobody but the
@@ -538,8 +587,13 @@ function Session:AfterChange(event)
         for _, w in ipairs(h.results.winners) do
             winners[#winners + 1] = w.name .. ":" .. w.amount .. ":" .. (w.hand or "")
         end
+        -- which pot went to whom: "amount:name+name;amount:name"
+        local pots = {}
+        for _, pt in ipairs(h.results.pots or {}) do
+            pots[#pots + 1] = pt.amount .. ":" .. table.concat(pt.winners, "+")
+        end
         self:HostBroadcast(join("R", h.no, h.secret, table.concat(winners, ";"),
-            table.concat(h.results.shown, ","), wait, showdown and "s" or ""))
+            table.concat(h.results.shown, ","), wait, showdown and "s" or "", table.concat(pots, ";")))
         -- Tournament: say who went out, and who won it all.
         local outs = {}
         for _, o in ipairs(h.results.out or {}) do
@@ -553,6 +607,7 @@ function Session:AfterChange(event)
         -- result away while the cards are still turning.
         local text = table.concat(outs, " ")
         local hold = showdown and math.max(0, math.min(wait - 1, 9 + runout)) or 3
+        self:PostHighlights(h, showdown, hold)
         local last = self:LastStanding()
         if last then
             self:StartClosing(last, hold, text)
@@ -968,7 +1023,9 @@ local function decodeState(f)
         theme = f[19] ~= "" and f[19] or nil,
         scope = f[20] == "guild" and "guild" or "group",
         rebuys = tonumber(f[21]) or -1,
+        pots = {},
     }
+    for amount in (f[24] or ""):gmatch("%d+") do v.pots[#v.pots + 1] = tonumber(amount) end
     local tm, tl, ts = (f[22] or ""):match("^(%d+):(%d+):(%d+)$")
     if tm then v.tourney = { minutes = tonumber(tm), level = tonumber(tl), left = tonumber(ts) } end
     for entry in (f[14] or ""):gmatch("[^;]+") do
@@ -1067,8 +1124,10 @@ function Session:OnPlayerMessage(body, sender)
         -- the game is won and the table is counting down to closing
         local secs, champ = (f[23] or ""):match("^(%d+):(.+)$")
         if secs then v.closing = { champ = champ, at = v.receivedAt + tonumber(secs) } end
+        local closingNow = v.closing ~= nil
         if not self.isHost then self.scope = v.scope end
         self.view = v
+        if closingNow then self:RecordTourney() end
         if v.event and v.event ~= "" then self:Log(v.event) end
         if self.hand and self.hand.no == v.handNo and v.street and v.street >= 0 then
             self.hand.lastBoard = v.board
@@ -1087,6 +1146,10 @@ function Session:OnPlayerMessage(body, sender)
         h.seedList = (f[4] or "") ~= "" and split(f[4], ",") or {}
         h.inHand = false
         for _, n in ipairs(h.order) do if n == self.me then h.inHand = true end end
+        -- my chips going into the hand, for the lifetime record
+        for _, seat in ipairs(self.view and self.view.seats or {}) do
+            if seat.name == self.me then h.myStart = seat.chips end
+        end
         if h.inHand and not h.resync and not self.isHost then   -- the host adds no seed
             h.seedUsed = false
             for _, entry in ipairs(h.seedList) do
@@ -1114,6 +1177,11 @@ function Session:OnPlayerMessage(body, sender)
         end
         h.shown = (f[5] or "") ~= "" and split(f[5], ",") or {}
         h.showdown = f[7] == "s" or #h.shown > 1
+        h.pots = {}
+        for entry in (f[8] or ""):gmatch("[^;]+") do
+            local amount, names = entry:match("^(%d+):(.+)$")
+            if amount then h.pots[#h.pots + 1] = { amount = tonumber(amount), winners = split(names, "+") } end
+        end
         self:Verify(h)
         -- The chat line that names the winner waits until the table has
         -- shown the cards (the window says when; this timer is the backstop).
@@ -1131,6 +1199,7 @@ function Session:OnPlayerMessage(body, sender)
         if h.verified == false then self:Log("|cffff4040Deck check FAILED: " .. h.verifyText .. "|r") end
         self:RecordHistory(h)
         self:RecordStats(h)
+        self:RecordLife(h)
         h.done = true
         h.doneAt = self.env.now()
         h.nextIn = tonumber(f[6]) or (h.showdown and Session.SHOWDOWN_WAIT or Session.NEXT_HAND)
@@ -1179,6 +1248,134 @@ function Session:RecordHistory(h)
     table.insert(self.history, 1, entry)
     while #self.history > Session.HISTORY_MAX do table.remove(self.history) end
     self:Changed("history")
+end
+
+---------------------------------------------------------------------------
+-- Lifetime record, achievements and the guild leaderboard (see Life.lua)
+---------------------------------------------------------------------------
+
+Session.BOARD_SHARE_EVERY = 300     -- my record goes to the guild at most this often
+Session.BOARD_ASK_EVERY = 30
+
+local function unlocked(self, ids)
+    for _, id in ipairs(ids) do
+        local a = ns.Life.BY_ID[id]
+        self:Log("|cffffd100Achievement unlocked: " .. a.name .. "|r  " .. a.text)
+        self:Changed("achievement", id)
+    end
+    if #ids > 0 then self.boardDirty = true end
+end
+
+-- My side of a finished hand goes into my lifetime record.
+function Session:RecordLife(h)
+    local life, Life = self.env.life, ns.Life
+    if not life or not Life or self.spectating or self.practice then return end
+    local v = self.view or {}
+    local info = { dealt = h.inHand and h.hole ~= nil, won = 0, hole = h.hole, start = h.myStart, bb = v.bb }
+    if not info.dealt then return end
+    for _, w in ipairs(h.winners or {}) do if w.name == self.me then info.won = w.amount or 0 end end
+    local shownMe = false
+    for _, n in ipairs(h.shown or {}) do if n == self.me then shownMe = true end end
+    local folded = false
+    for _, p in ipairs(v.players or {}) do
+        if p.name == self.me then folded, info.allin = p.folded, p.allin end
+    end
+    info.showdown = h.showdown and not folded
+    if info.showdown and h.fullBoard and #h.fullBoard >= 10 then
+        local _, cat, five = Cards.Best(Cards.Split(h.hole .. h.fullBoard))
+        info.cat = cat
+        if cat == 9 then
+            local hasA, hasK = false, false
+            for _, c in ipairs(five) do
+                if c:sub(1, 1) == "A" then hasA = true elseif c:sub(1, 1) == "K" then hasK = true end
+            end
+            info.royal = hasA and hasK
+        end
+    end
+    -- Tournament knock-outs: players in this hand left with nothing, when
+    -- the main pot was mine.
+    if v.tourney and info.won > 0 then
+        local mine = not h.pots or not h.pots[1]
+        for _, n in ipairs((h.pots and h.pots[1] and h.pots[1].winners) or {}) do if n == self.me then mine = true end end
+        if mine then
+            local inHand = {}
+            for _, n in ipairs(h.order or {}) do inHand[n] = true end
+            local kos = 0
+            for _, seat in ipairs(v.seats or {}) do
+                if seat.name ~= self.me and inHand[seat.name] and seat.chips == 0 then kos = kos + 1 end
+            end
+            self.tableKOs = (self.tableKOs or 0) + kos
+            info.knockouts, info.koTotal = kos, self.tableKOs
+        end
+    end
+    unlocked(self, Life.Hand(life, info, self.env.clock and self.env.clock() or nil))
+    self.boardDirty = true
+end
+
+-- A tournament I sat in has been won (called once per table).
+function Session:RecordTourney()
+    local life, Life, v = self.env.life, ns.Life, self.view
+    if not life or not Life or not v or not v.tourney or not v.closing or self.tourneyCounted or self.practice then return end
+    for _, seat in ipairs(v.seats) do
+        if seat.name == self.me and (seat.place or seat.name == v.closing.champ) then
+            self.tourneyCounted = true
+            local place = seat.name == v.closing.champ and 1 or seat.place
+            unlocked(self, Life.Tourney(life, place, self.env.clock and self.env.clock() or nil))
+            self.boardDirty = true
+            self:ShareLife()
+        end
+    end
+end
+
+-- Tell the guild my record (throttled), so their leaderboards have it.
+function Session:ShareLife(force)
+    local life, Life = self.env.life, ns.Life
+    if not life or not Life or life.hands == 0 then return false end
+    local now = self.env.now()
+    local every = force and Session.BOARD_ASK_EVERY or Session.BOARD_SHARE_EVERY
+    if self.boardSent and now - self.boardSent < every then return false end
+    if not force and not self.boardDirty and self.boardSent then return false end
+    if not self.env.net.Broadcast("F^" .. Life.Encode(life), "guild") then return false end
+    self.boardSent, self.boardDirty = now, false
+    return true
+end
+
+-- Ask guild members who are online to send their records.
+function Session:AskBoard()
+    local now = self.env.now()
+    if self.boardAsked and now - self.boardAsked < Session.BOARD_ASK_EVERY then return false end
+    self.boardAsked = now
+    self:ShareLife(true)
+    return self.env.net.Broadcast("F?", "guild")
+end
+
+function Session:OnBoardMessage(body, sender)
+    local board, Life = self.env.board, ns.Life
+    if not board or not Life then return end
+    if body == "F?" then
+        self:ShareLife(true)
+        return
+    end
+    local f = split(body, "^")
+    table.remove(f, 1)
+    local entry = Life.Decode(f)
+    if not entry then return end
+    Life.Store(board, sender, entry, self.env.clock and self.env.clock() or 0)
+    self:Changed("board")
+end
+
+-- The guild top list with my own record in it.
+function Session:Board(sortKey, n)
+    local Life, board, life = ns.Life, self.env.board or {}, self.env.life
+    local all = {}
+    for name, e in pairs(board) do all[name] = e end
+    if life and life.hands > 0 then
+        local me = self.env.net.Me()
+        for name in pairs(all) do if self:IsMe(name) then all[name] = nil end end
+        all[me] = { hands = life.hands, won = life.won, biggest = life.biggest, tourneyWins = life.tourneyWins,
+            tourneys = life.tourneys, bestCat = life.bestCat, ach = Life.AchCount(life) }
+    end
+    return Life.Top(all, sortKey or "tourneyWins", n or 10, self.env.clock and self.env.clock() or nil)
 end
 
 -- Session stats, kept by every player from what the table was shown:

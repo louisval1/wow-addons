@@ -2,7 +2,7 @@ bit = require("bit")
 local ns = {}
 -- Net.lua needs a frame at load time; only its name helpers are used here.
 CreateFrame = function() return setmetatable({}, {__index = function() return function() end end}) end
-for _, f in ipairs{"Sha256","Cards","Engine","Net","Session"} do loadfile("./"..f..".lua")("Holdem", ns) end
+for _, f in ipairs{"Sha256","Cards","Engine","Life","Net","Session"} do loadfile("./"..f..".lua")("Holdem", ns) end
 local SameName = ns.Net.SameName
 -- WoW Forever: UnitName gives the first name, but other players see "First Last".
 local FULL = { Alice = "Alice Ash", Bob = "Bob Birch", Cat = "Cat Cedar", Dan = "Dan Dogwood" }

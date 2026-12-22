@@ -1,5 +1,16 @@
 # Hold'em changelog
 
+## Unreleased (dev builds since 1.6.8)
+
+- Side pots are shown properly. When a player is all-in for less, the table shows "Main pot" and "Side pot" amounts with a second chip pile. After the hand, a main pot and a side pot that go to different players are named separately instead of being called a split pot.
+- New: four-colour deck (blue diamonds, green clubs), in Settings or with `/holdem deck`.
+- New: chip amounts can be shown in big blinds, in Settings or with `/holdem bb`.
+- The emote picker is now one low row above its button, so it no longer covers a seat.
+- New, optional: when you host, a royal flush, straight flush, four of a kind or a pot of 100 big blinds or more can be announced in guild or group chat. Off by default, in Settings. At most one line a minute.
+- New: player record (trophy button, or `/holdem record`). Lifetime hands played and won, showdowns, biggest pot, best hand, tournaments and knock-outs, kept between sessions.
+- New: 8 achievements with painted badges, shown in the player record, with a pop-up when one unlocks.
+- New: guild top 10 in the player record, ranked by tournaments won, hands won or biggest pot. Each player's addon shares its own record with the guild.
+
 ## 1.6.8 (production, 2026-12-21)
 
 - The winner reveal at a showdown now shows all seven cards: the winner's two cards and the five table cards, with the five that make the hand lit and the other two dimmed.

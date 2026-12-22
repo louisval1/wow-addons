@@ -1,6 +1,6 @@
 dofile("tests/wowmock.lua")
 local ns = {}
-for _, f in ipairs{"Sha256","Cards","Engine","Net","Session","UI","Holdem"} do
+for _, f in ipairs{"Sha256","Cards","Engine","Life","Net","Session","UI","Holdem"} do
   loadfile("./"..f..".lua")("Holdem", ns)
 end
 -- fire ADDON_LOADED on all frames with OnEvent
