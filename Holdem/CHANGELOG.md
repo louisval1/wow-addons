@@ -17,6 +17,9 @@
 - Practice tables play faster: computer players think for a shorter time and the pause between hands is the short one.
 - The winner panel sits a little lower so it no longer covers the top seat's WINNER tag.
 - Fixed: when a hand was checked through very quickly, the third flop card could turn over after the turn and river. Table cards now always turn in order.
+- New emotes. Sixteen repainted reactions instead of eight (new: cool, thinking, hurry up, bluff?, cheers, good game, lucky, on fire), and they now pop up on the felt beside your seat with a bounce and a wobble instead of covering your portrait and name.
+- New: throw things at other players. Pick a tomato, snowball, rose, mug of ale, fish, cream pie, sack of gold or firework from the emote picker and click a player (or click a player's portrait first). It flies across the table spinning and lands beside their seat with its own effect and sound, and the log says who threw what at whom. Computer players in practice mode react and throw back.
+- The emote picker is one row with an arrow for more pages, placed so it covers no seat. New setting: "Show emotes and things thrown".
 
 ## 1.6.8 (production, 2026-12-21)
 

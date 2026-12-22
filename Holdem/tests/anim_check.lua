@@ -274,4 +274,25 @@ do
   assert(not alice.spectating and U.sitBox:IsShown() and not U.seatBtn:IsShown(), "took a seat from the watch view")
   print("watch ok")
 end
+do
+  -- emotes and throws draw beside the seats, never on a portrait
+  local U = ns.UI
+  local names = {}
+  for name in pairs(U.slotOf) do names[#names + 1] = name end
+  table.sort(names)
+  assert(#names >= 2, "two seats to throw between")
+  U.ShowEmote(names[1], 14)
+  U.ShowThrow(U.slotOf[names[1]], U.slotOf[names[2]], 18)
+  for _ = 1, 12 do advance(0.1) end
+  for slot = 1, 6 do
+    local ex, ey = U.EmoteXY(slot)
+    local px, py = U.SeatXY(slot, 0, 24)
+    assert(math.abs(ex - px) >= 37 + 32 - 4 or math.abs(ey - py) >= 37 + 32 - 4, "emote spot " .. slot .. " is clear of the portrait")
+    local nx, ny = U.SeatXY(slot, 0, -20)
+    assert(math.abs(ex - nx) >= 67 + 16 or math.abs(ey - ny) >= 17 + 32, "emote spot " .. slot .. " is clear of the name plate")
+  end
+  for _ = 1, 40 do advance(0.1) end
+  U.EmotePage(2); U.EmotePage(3); U.StartThrow(17); U.UpdateThrowTargets(); U.StopThrow()
+  print("emote ui ok")
+end
 print("ANIM CHECK OK")

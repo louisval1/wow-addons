@@ -7,7 +7,7 @@ local Net, Session, UI = ns.Net, ns.Session, ns.UI
 local DEFAULTS = {
     stack = 1000, sb = 10, bb = 20, maxSeats = 6, turnTime = 45, rebuys = -1,
     scope = "group", scale = 1, sound = true, notify = true, pace = "normal", keys = false,
-    tourney = 0, muck = false, fourColor = false, showBB = false, highlights = false,
+    tourney = 0, muck = false, fourColor = false, showBB = false, highlights = false, emotes = true,
 }
 
 local function Print(msg)
@@ -68,7 +68,7 @@ local function OnLoad()
             end
             if what == "history" then UI.OnHistory() end
             if what == "notice" and data then Print(data) end
-            if what == "emote" and data then UI.ShowEmote(data.name, data.id) end
+            if what == "emote" and data then UI.ShowEmote(data.name, data.id, data.target) end
             if what == "achievement" and data then UI.ShowAchievement(data) end
             if what == "board" then UI.RefreshProfile() end
             if what == "hand" then s:ShareLife() end

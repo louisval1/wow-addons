@@ -87,6 +87,28 @@ for r in range(2):
 atlas.save(os.path.join(OUT, "emotes.tga"))
 print("wrote emotes", atlas.size)
 
+# Emotes for 1.6.9 (Codex emotes2.png): 8 x 4 cells. Rows 1-2 are sixteen
+# reactions, row 3 eight things to throw, row 4 how each of them lands.
+if os.path.exists(os.path.join(SRC, "emotes2.png")):
+    em = Image.open(os.path.join(SRC, "emotes2.png"))
+    clear = em.mode == "RGBA" and em.getchannel("A").getextrema()[0] < 16
+    cell, cols, rows = 128, 8, 4
+    atlas = Image.new("RGBA", (cols * cell, rows * cell), (0, 0, 0, 0))
+    for r in range(rows):
+        for c in range(cols):
+            piece = em.crop((c * em.width // cols, r * em.height // rows, (c + 1) * em.width // cols, (r + 1) * em.height // rows))
+            piece = piece.convert("RGBA") if clear else cut(piece)
+            box = piece.getchannel("A").point(lambda a: 255 if a > 24 else 0).getbbox()
+            if not box:
+                continue
+            piece = piece.crop(box)
+            side = max(piece.size)
+            sq = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+            sq.paste(piece, ((side - piece.width) // 2, (side - piece.height) // 2))
+            atlas.paste(sq.resize((cell - 6, cell - 6), Image.LANCZOS), (c * cell + 3, r * cell + 3))
+    atlas.save(os.path.join(OUT, "emotes2.tga"))
+    print("wrote emotes2", atlas.size)
+
 # Champion emblem (Codex champion.png): shown when a game is won.
 champ = Image.open(os.path.join(SRC, "champion.png")).convert("RGBA").resize((256, 256), Image.LANCZOS)
 champ.save(os.path.join(OUT, "..", "champion.tga"))

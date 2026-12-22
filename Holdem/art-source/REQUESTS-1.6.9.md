@@ -9,3 +9,13 @@ Made for the 1.6.9 features. All files are in this folder.
 | cards_4color.png | 2048x1024, same layout as Media/cards.blp | Four-colour deck: diamonds blue, clubs green. Spades and hearts, the parchment, frames and face-card portraits are the same as cards.blp, pixel for pixel. Made by tools/fourcolor.py from Media/cards.blp. |
 
 Portraits for practice-mode players: reuse the J, Q and K card art in this folder (J_h.png and the others), cropped to a circle around the face.
+
+## Emotes (1.6.9-dev6)
+
+| File | What it is |
+|---|---|
+| emotes2.png | 2048x1024, 8x4 cells of 256. Rows 1-2: reactions 1-16 (picture inside x/y 16-240). Row 3: throwables 17-24 in flight (inside 10-246). Row 4: their landings 25-32, same column (inside 8-248). Built by tools/emotes2.py from the three Codex sheets below. |
+| emotes2_reactions.png, emotes2_throw_a.png, emotes2_throw_b.png | The Codex sources (4x4, 4x2 and 5x2 cells of 512). |
+
+Reactions: 1 thumbs up, 2 laughing, 3 shocked, 4 crying, 5 angry, 6 clapping, 7 heart, 8 skull, 9 cool (sunglasses), 10 thinking, 11 sleepy (Zzz, hourglass: hurry up), 12 suspicious (side-eye: bluff?), 13 cheers (tankards), 14 GG (handshake), 15 lucky clover, 16 on fire.
+Throwables: 17 tomato, 18 snowball, 19 rose, 20 mug of ale, 21 fish, 22 cream pie, 23 sack of gold, 24 firework rocket. Landings in the same order: splat, snow burst, petals and hearts, ale splash, dizzy fish, cream splat with cherry, coins and sparkles, firework burst. The in-flight art is upright: rotate or spin it in code.

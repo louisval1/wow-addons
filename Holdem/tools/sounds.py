@@ -252,6 +252,61 @@ def emote():
     return m.buf
 
 
+def throw():
+    """Something thrown across the table: a short rising whoosh."""
+    m = Mix(0.4)
+    m.put(swish(0.3, lo=(300, 1400), hi=(1400, 5200)), 0.0, 0.8, -0.2)
+    return m.buf
+
+
+def splat():
+    """A tomato or a pie arriving: a wet slap with a soft body."""
+    m = Mix(0.5)
+    t = secs(0.16)
+    wet = norm(band(rng.standard_normal(len(t)), 500, 4200)) * np.exp(-t / 0.03)
+    wet *= 1 + 0.6 * np.sin(2 * np.pi * 34 * t)
+    m.put(felt_thud(1.5), 0.0, 0.9)
+    m.put(norm(wet), 0.004, 0.75)
+    for at in (0.07, 0.11, 0.16):                       # a few drips
+        d = secs(0.03)
+        f = rng.uniform(700, 1300)
+        m.put(np.sin(2 * np.pi * (f + 900 * d / d[-1]) * d) * np.exp(-d / 0.008), at, 0.18, rng.uniform(-0.5, 0.5))
+    return m.buf
+
+
+def poof():
+    """A snowball or a handful of petals: a soft airy burst."""
+    m = Mix(0.45)
+    t = secs(0.26)
+    air = norm(band(rng.standard_normal(len(t)), 900, 7000)) * np.clip(t / 0.006, 0, 1) * np.exp(-t / 0.06)
+    m.put(felt_thud(0.9), 0.0, 0.45)
+    m.put(air, 0.0, 0.8)
+    return m.buf
+
+
+def clink():
+    """Mugs or coins: two bright rings, close together."""
+    m = Mix(0.9)
+    m.put(bell(1850, 0.5, 1.3), 0.0, 0.7, -0.25)
+    m.put(bell(2320, 0.45, 1.4), 0.035, 0.6, 0.25)
+    m.put(clack(1.3, 1.2), 0.0, 0.35)
+    return m.buf
+
+
+def boom():
+    """A small firework: a thump, then a crackle that scatters."""
+    m = Mix(1.1)
+    t = secs(0.35)
+    thump = np.sin(2 * np.pi * (150 - 90 * t / t[-1]) * t) * np.exp(-t / 0.07)
+    burst = norm(band(rng.standard_normal(len(t)), 300, 6000)) * np.exp(-t / 0.05)
+    m.put(norm(thump + 0.6 * burst), 0.0, 0.9)
+    for at in sorted(rng.uniform(0.12, 0.75, 22)):
+        c = secs(0.012)
+        m.put(norm(band(rng.standard_normal(len(c)), 2500, 11000)) * np.exp(-c / 0.003), at,
+              rng.uniform(0.1, 0.35) * (1 - at), rng.uniform(-0.8, 0.8))
+    return m.buf
+
+
 # ---------------------------------------------------------------- output
 
 def write(name, stereo, peak_db=-3.0, wet=0.14):
@@ -290,3 +345,8 @@ if __name__ == "__main__":
     write("notify", notify(), -12, wet=0.2)
     write("tick", tick(), -14, wet=0.05)
     write("emote", emote(), -13, wet=0.1)
+    write("throw", throw(), -14, wet=0.08)
+    write("splat", splat(), -9, wet=0.1)
+    write("poof", poof(), -11, wet=0.12)
+    write("clink", clink(), -12, wet=0.18)
+    write("boom", boom(), -9, wet=0.22)

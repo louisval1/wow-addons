@@ -678,10 +678,12 @@ local function ArtSlider(parent, w, onChange)
     return s
 end
 
+-- emotes2.blp: 8 x 4 cells. 1-16 reactions, 17-24 things to throw, and
+-- 25-32 what each of those looks like when it lands.
 local function SetEmote(tex, i)
-    local col, row = (i - 1) % 4, math.floor((i - 1) / 4)
-    tex:SetTexture(PANEL .. "emotes.blp")
-    tex:SetTexCoord(col * 0.25, (col + 1) * 0.25, row * 0.5, (row + 1) * 0.5)
+    local col, row = (i - 1) % 8, math.floor((i - 1) / 8)
+    tex:SetTexture(PANEL .. "emotes2.blp")
+    tex:SetTexCoord(col / 8, (col + 1) / 8, row / 4, (row + 1) / 4)
 end
 
 local function Divider(parent, x1, x2, y)
@@ -1775,6 +1777,7 @@ function UI.RefreshSettings()
     c.fourColor:SetChecked(db.fourColor)
     c.highlights:SetChecked(db.highlights)
     c.showBB:SetChecked(db.showBB)
+    c.emotes:SetChecked(db.emotes ~= false)
     c.scale:Follow(math.floor((db.scale or 1) * 100 + 0.5))
     c.scaleValue:SetText(math.floor((db.scale or 1) * 100 + 0.5) .. "%")
     local pace = (sess.isHost and sess.pace) or db.pace or "normal"
@@ -1789,7 +1792,7 @@ function UI.ToggleSettings(show)
     if not c then
         local f, db = UI.frame, UI.db
         c = CreateFrame("Frame", nil, f, BACKDROP)
-        c:SetSize(360, 576)
+        c:SetSize(360, 612)
         c:SetPoint("CENTER", f, "CENTER", 0, 0)
         c:SetFrameLevel(f:GetFrameLevel() + 120)
         c:EnableMouse(true)
@@ -1829,6 +1832,11 @@ function UI.ToggleSettings(show)
             end)
         c.highlights = box("Post big hands to chat when I host", "A royal flush, four of a kind or a huge pot at your table is told in guild or group chat.",
             function(_, on) db.highlights = on end)
+        c.emotes = box("Show emotes and things thrown", nil, function(_, on)
+            db.emotes = on
+            if not on then UI.StopThrow() end
+            UI.Refresh()
+        end)
         c.fourColor = box("Four-colour deck (blue diamonds, green clubs)", nil, function(_, on)
             db.fourColor = on
             UI.RedrawCards()
@@ -1951,7 +1959,22 @@ end
 -- Emotes: a small picture that pops up over your seat for everyone.
 ---------------------------------------------------------------------------
 
-UI.EMOTES = { "Thumbs up", "Laughing", "Shocked", "Crying", "Angry", "Clapping", "Heart", "Skull" }
+UI.EMOTES = { "Thumbs up", "Laughing", "Shocked", "Crying", "Angry", "Clapping", "Heart", "Skull",
+    "Cool", "Thinking", "Hurry up!", "Bluff?", "Cheers", "Good game", "Lucky", "On fire" }
+UI.THROWS = { "Tomato", "Snowball", "Rose", "Mug of ale", "Fish", "Cream pie", "Sack of gold", "Firework" }
+local THROW_SOUND = { "splat", "poof", "poof", "clink", "splat", "splat", "clink", "boom" }
+local EMOTE_PAGES = { "Reactions", "More reactions", "Throw at a player" }
+
+-- Where a seat's emotes are drawn: on the felt next to the seat, clear of
+-- the portrait, the name plate, the tag and the cards. Offsets from the seat.
+local EMOTE_AT = { { -84, 19 }, { 0, 92 }, { 0, 92 }, { -84, 21 }, { 0, 92 }, { 0, 92 } }
+function UI.EmoteXY(slot)
+    return UI.SeatXY(slot, EMOTE_AT[slot][1], EMOTE_AT[slot][2])
+end
+
+local function Rotate(tex, angle)
+    if tex.SetRotation then tex:SetRotation(angle) end
+end
 
 function UI.CreateEmotes(t)
     local btn = CreateFrame("Button", nil, t)
@@ -1968,77 +1991,285 @@ function UI.CreateEmotes(t)
     UI.emoteBtn = btn
 
     local pop = CreateFrame("Frame", nil, t, BACKDROP)
-    -- one low row above the button, so it never reaches a seat
-    pop:SetSize(8 * 36 + 12, 44)
-    pop:SetPoint("BOTTOMRIGHT", btn, "TOPRIGHT", 60, 4)
+    -- one low row above the button, right of your own cards and below the
+    -- seat above, so it covers no player; the arrow turns to the next page
+    pop:SetSize(8 * 27 + 8 + 22, 40)
+    pop:SetPoint("BOTTOMRIGHT", btn, "TOPRIGHT", 128, 4)
     pop:SetFrameLevel(t:GetFrameLevel() + 60)
     pop:EnableMouse(true)
     SetBackdrop(pop, { 0.04, 0.04, 0.07, 0.96 }, "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", 12)
-    for i, label in ipairs(UI.EMOTES) do
+    pop.page = 1
+    pop.cells = {}
+    for i = 1, 8 do
         local e = CreateFrame("Button", nil, pop)
-        e:SetSize(32, 32)
-        e:SetPoint("LEFT", 8 + (i - 1) * 36, 0)
-        local tex = e:CreateTexture(nil, "ARTWORK")
-        tex:SetAllPoints()
-        SetEmote(tex, i)
-        local ehl = e:CreateTexture(nil, "HIGHLIGHT")
-        ehl:SetAllPoints()
-        SetEmote(ehl, i)
-        ehl:SetBlendMode("ADD")
-        ehl:SetAlpha(0.4)
-        e:SetScript("OnClick", function()
-            UI.session:Emote(i)
-            pop:Hide()
+        e:SetSize(26, 26)
+        e:SetPoint("LEFT", 6 + (i - 1) * 27, 0)
+        e.tex = e:CreateTexture(nil, "ARTWORK")
+        e.tex:SetAllPoints()
+        e.hl = e:CreateTexture(nil, "HIGHLIGHT")
+        e.hl:SetAllPoints()
+        e.hl:SetBlendMode("ADD")
+        e.hl:SetAlpha(0.4)
+        e:SetScript("OnClick", function(self)
+            local id = self.id
+            if id <= #UI.EMOTES then
+                UI.session:Emote(id)
+                pop:Hide()
+            elseif UI.throwAt then
+                UI.session:Emote(id, UI.throwAt)        -- the player was picked first
+                UI.StopThrow()
+            else
+                UI.StartThrow(id)                       -- now pick who gets it
+            end
         end)
         e:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:AddLine(label)
+            GameTooltip:AddLine(UI.EMOTES[self.id] or UI.THROWS[self.id - #UI.EMOTES])
+            if self.id > #UI.EMOTES then
+                GameTooltip:AddLine(UI.throwAt and ("Throw it at " .. UI.throwAt .. ".") or "Click it, then click a player.", 0.8, 0.8, 0.8, true)
+            end
             GameTooltip:Show()
         end)
         e:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        pop.cells[i] = e
     end
+    local nextBtn = CreateFrame("Button", nil, pop)
+    nextBtn:SetSize(20, 30)
+    nextBtn:SetPoint("RIGHT", -4, 0)
+    nextBtn.text = LobbyText(nextBtn, 20, 1, 0.82, 0.35, HEADING_FONT)
+    nextBtn.text:SetPoint("CENTER", 0, 1)
+    nextBtn.text:SetText(">")
+    nextBtn:SetScript("OnClick", function() UI.EmotePage(pop.page % #EMOTE_PAGES + 1) end)
+    nextBtn:SetScript("OnEnter", function(self)
+        self.text:SetTextColor(1, 1, 1)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(EMOTE_PAGES[pop.page] .. " (" .. pop.page .. " of " .. #EMOTE_PAGES .. ")")
+        GameTooltip:AddLine("Next: " .. EMOTE_PAGES[pop.page % #EMOTE_PAGES + 1], 0.8, 0.8, 0.8)
+        GameTooltip:Show()
+    end)
+    nextBtn:SetScript("OnLeave", function(self) self.text:SetTextColor(1, 0.82, 0.35) GameTooltip:Hide() end)
     pop:Hide()
+    pop:SetScript("OnHide", function() if not UI.throwId then UI.throwAt = nil end end)
     UI.emotePop = pop
-    btn:SetScript("OnClick", function() pop:SetShown(not pop:IsShown()) end)
+    UI.EmotePage(1)
+    btn:SetScript("OnClick", function()
+        if UI.throwId then UI.StopThrow() return end
+        UI.throwAt = nil
+        if not pop:IsShown() then UI.EmotePage(pop.page == 3 and 1 or pop.page) end
+        pop:SetShown(not pop:IsShown())
+    end)
     btn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Emotes")
-        GameTooltip:AddLine("Pops up over your seat for everyone at the table.", 0.8, 0.8, 0.8, true)
+        GameTooltip:AddLine("React, or throw something at another player. You can also click a player's portrait.", 0.8, 0.8, 0.8, true)
         GameTooltip:Show()
     end)
     btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    UI.emoteSprites = {}
+
+    -- "Click a player": shown while something is in your hand
+    local hint = CreateFrame("Frame", nil, t, BACKDROP)
+    hint:SetSize(230, 30)
+    hint:SetPoint("BOTTOMRIGHT", btn, "TOPRIGHT", 128, 4)
+    hint:SetFrameLevel(t:GetFrameLevel() + 60)
+    SetBackdrop(hint, { 0.04, 0.04, 0.07, 0.96 }, "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", 12)
+    hint.icon = hint:CreateTexture(nil, "ARTWORK")
+    hint.icon:SetSize(24, 24)
+    hint.icon:SetPoint("LEFT", 8, 0)
+    hint.text = LobbyText(hint, 12, 1, 0.93, 0.8)
+    hint.text:SetPoint("LEFT", 38, 0)
+    hint:Hide()
+    UI.throwHint = hint
+
+    UI.emoteSprites, UI.throwTargets, UI.emoteGen = {}, {}, 0
 end
 
-function UI.ShowEmote(name, id)
-    if not UI.felt or not UI.slotOf or not UI.frame:IsShown() then return end
-    local slot = UI.slotOf[name]
-    if not slot or not UI.EMOTES[id] then return end
-    local sp = UI.emoteSprites[slot]
+function UI.EmotePage(page)
+    local pop = UI.emotePop
+    pop.page = page
+    for i, e in ipairs(pop.cells) do
+        e.id = (page - 1) * 8 + i
+        SetEmote(e.tex, e.id)
+        SetEmote(e.hl, e.id)
+    end
+end
+
+-- Something has been picked to throw: the other players' portraits light
+-- up until one is clicked (or the emote button is pressed again).
+function UI.StartThrow(id)
+    UI.throwId, UI.throwAt = id, nil
+    UI.emotePop:Hide()
+    SetEmote(UI.throwHint.icon, id)
+    UI.throwHint.text:SetText("Click a player to throw it at")
+    UI.throwHint:Show()
+    UI.emoteGen = UI.emoteGen + 1
+    local gen = UI.emoteGen
+    C_Timer.After(12, function() if UI.emoteGen == gen and UI.throwId == id then UI.StopThrow() end end)
+    UI.UpdateThrowTargets()
+end
+
+function UI.StopThrow()
+    UI.throwId, UI.throwAt = nil, nil
+    if UI.throwHint then UI.throwHint:Hide() end
+    if UI.emotePop then UI.emotePop:Hide() end
+    UI.UpdateThrowTargets()
+end
+
+-- A click-through-proof button over each other player's portrait. Clicking
+-- it throws what you hold, or opens the picker to choose what to throw.
+function UI.UpdateThrowTargets()
+    if not UI.felt or not UI.throwTargets then return end
+    local sess = UI.session
+    local v = sess and sess.view
+    local seated = false
+    if v then for _, s in ipairs(v.seats) do if s.name == sess.me then seated = true end end end
+    local used = {}
+    if seated and UI.slotOf and UI.db.emotes ~= false then
+        for name, slot in pairs(UI.slotOf) do
+            if name ~= sess.me then
+                local b = UI.throwTargets[slot]
+                if not b then
+                    b = CreateFrame("Button", nil, UI.felt)
+                    b:SetSize(70, 70)
+                    b:SetFrameLevel(UI.felt:GetFrameLevel() + 30)
+                    b.ring = b:CreateTexture(nil, "OVERLAY")
+                    b.ring:SetTexture(MEDIA .. "glow.blp")
+                    b.ring:SetPoint("CENTER")
+                    b.ring:SetSize(112, 112)
+                    b.ring:SetBlendMode("ADD")
+                    b.ring:SetVertexColor(1, 0.85, 0.3)
+                    local bh = b:CreateTexture(nil, "HIGHLIGHT")
+                    bh:SetTexture(MEDIA .. "glow.blp")
+                    bh:SetPoint("CENTER")
+                    bh:SetSize(120, 120)
+                    bh:SetBlendMode("ADD")
+                    bh:SetVertexColor(1, 0.95, 0.6)
+                    b:SetScript("OnClick", function(self)
+                        if UI.throwId then
+                            UI.session:Emote(UI.throwId, self.who)
+                            UI.StopThrow()
+                        else
+                            UI.throwAt = self.who
+                            UI.EmotePage(3)
+                            UI.emotePop:Show()
+                        end
+                    end)
+                    b:SetScript("OnEnter", function(self)
+                        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                        GameTooltip:AddLine(UI.throwId and ("Throw it at " .. self.who) or ("Throw something at " .. self.who))
+                        GameTooltip:Show()
+                    end)
+                    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+                    UI.throwTargets[slot] = b
+                end
+                local x, y = UI.SeatXY(slot, 0, 24)
+                b:ClearAllPoints()
+                b:SetPoint("CENTER", UI.felt, "CENTER", x, y)
+                b.who = name
+                b.ring:SetShown(UI.throwId ~= nil)
+                b:Show()
+                used[slot] = true
+            end
+        end
+    end
+    for slot, b in pairs(UI.throwTargets) do if not used[slot] then b:Hide() end end
+    if not seated and UI.throwId then UI.throwId = nil UI.throwHint:Hide() end
+end
+
+local function EmoteSprite(key)
+    local sp = UI.emoteSprites[key]
     if not sp then
         sp = CreateFrame("Frame", nil, UI.felt)
         sp:SetFrameLevel(UI.felt:GetFrameLevel() + 40)
         sp.tex = sp:CreateTexture(nil, "OVERLAY")
         sp.tex:SetAllPoints()
-        UI.emoteSprites[slot] = sp
+        sp.gen = 0
+        UI.emoteSprites[key] = sp
     end
-    local x, y = UI.SeatXY(slot)
-    sp:ClearAllPoints()
-    sp:SetPoint("CENTER", UI.felt, "CENTER", x, y + 42)
-    SetEmote(sp.tex, id)
-    sp.gen = (sp.gen or 0) + 1
-    local gen = sp.gen
+    sp.gen = sp.gen + 1
+    Rotate(sp.tex, 0)
     sp:SetAlpha(1)
-    sp:SetSize(24, 24)
+    return sp, sp.gen
+end
+
+-- id 1-16: a reaction beside the player's own seat. id 17-24 with a
+-- target: thrown across the table, landing beside the target's seat.
+-- Neither is ever drawn over a portrait or a name plate.
+function UI.ShowEmote(name, id, target)
+    if not UI.felt or not UI.slotOf or not UI.frame:IsShown() or UI.db.emotes == false then return end
+    local slot = UI.slotOf[name]
+    if not slot then return end
+    if id > #UI.EMOTES then
+        local to = target and UI.slotOf[target]
+        if to and UI.THROWS[id - #UI.EMOTES] then UI.ShowThrow(slot, to, id) end
+        return
+    end
+    if not UI.EMOTES[id] then return end
+    local sp, gen = EmoteSprite(slot)
+    local x, y = UI.EmoteXY(slot)
+    local function place(size, dy, alpha)
+        if sp.gen ~= gen then return end
+        sp:SetSize(size, size)
+        sp:ClearAllPoints()
+        sp:SetPoint("CENTER", UI.felt, "CENTER", x, y + (dy or 0))
+        if alpha then sp:SetAlpha(alpha) end
+    end
+    SetEmote(sp.tex, id)
+    place(18, 0, 1)
     sp:Show()
     Sound("emote")
-    -- pop in a little past full size, settle, hold, then fade
-    Tween(0.22, function(p) if sp.gen == gen then local s = 24 + 44 * p sp:SetSize(s, s) end end, function()
-        Tween(0.12, function(p) if sp.gen == gen then local s = 68 - 8 * p sp:SetSize(s, s) end end, function()
-            Tween(0.5, function(p) if sp.gen == gen then sp:SetAlpha(1 - p) end end, function()
-                if sp.gen == gen then sp:Hide() end
-            end, 2.4)
-        end)
+    -- springs out past full size, settles with a wobble, drifts up, fades
+    Tween(0.2, function(p) place(18 + 46 * p) end, function()
+        Tween(0.5, function(p)
+            place(64 - 8 * p)
+            if sp.gen == gen then Rotate(sp.tex, math.sin(p * math.pi * 3) * 0.22 * (1 - p)) end
+        end, function()
+            Tween(1.7, function(p) place(56, 4 * math.sin(p * math.pi * 2)) end, function()
+                Tween(0.45, function(p) place(56 - 10 * p, 10 * p, 1 - p) end, function()
+                    if sp.gen == gen then sp:Hide() end
+                end)
+            end, 0, nil, "linear")
+        end, 0, nil, "linear")
+    end, 0, nil, "out")
+end
+
+function UI.ShowThrow(from, to, id)
+    local sp, gen = EmoteSprite("throw" .. from)
+    local x1, y1 = UI.SeatXY(from, 0, 24)
+    local x2, y2 = UI.EmoteXY(to)
+    local dist = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+    local arc = 40 + dist * 0.12
+    local spin = (x2 >= x1 and -1 or 1) * math.pi * 2 * (dist > 300 and 2 or 1)
+    local function place(x, y, size)
+        if sp.gen ~= gen then return end
+        sp:SetSize(size, size)
+        sp:ClearAllPoints()
+        sp:SetPoint("CENTER", UI.felt, "CENTER", x, y)
+    end
+    SetEmote(sp.tex, id)
+    place(x1, y1, 30)
+    sp:Show()
+    Sound("throw")
+    local dur = 0.45 + dist / 900
+    -- drawn back for a moment, then through the air, turning as it goes
+    Tween(0.16, function(p) place(x1 - (x2 - x1) / dist * 10 * p, y1 + 6 * p, 30 + 12 * p) end, function()
+        local sx, sy = x1 - (x2 - x1) / dist * 10, y1 + 6
+        Tween(dur, function(p)
+            place(sx + (x2 - sx) * p, sy + (y2 - sy) * p + arc * math.sin(math.pi * p), 42 + 8 * math.sin(math.pi * p))
+            if sp.gen == gen then Rotate(sp.tex, spin * p) end
+        end, function()
+            if sp.gen ~= gen then return end
+            Rotate(sp.tex, 0)
+            SetEmote(sp.tex, id + 8)                -- what it looks like once it has landed
+            Sound(THROW_SOUND[id - #UI.EMOTES] or "splat")
+            Tween(0.14, function(p) place(x2, y2, 34 + 42 * p) end, function()
+                Tween(0.35, function(p) place(x2 + math.sin(p * math.pi * 5) * 3 * (1 - p), y2, 76 - 12 * p) end, function()
+                    Tween(0.5, function(p)
+                        place(x2, y2 - 8 * p, 64)
+                        if sp.gen == gen then sp:SetAlpha(1 - p) end
+                    end, function() if sp.gen == gen then sp:Hide() end end, 1.1, nil, "in")
+                end, 0, nil, "linear")
+            end, 0, nil, "out")
+        end, 0, nil, "inOut")
     end, 0, nil, "out")
 end
 
@@ -3462,6 +3693,7 @@ function UI.RefreshTable()
     UI.UpdateKeys(o ~= nil)
     UI.emoteBtn:SetShown(mySeatNow(sess, v))
     if not UI.emoteBtn:IsShown() then UI.emotePop:Hide() end
+    UI.UpdateThrowTargets()
     -- Auto action boxes: only while you're still in a running hand and
     -- it isn't your turn.
     local meP

@@ -16,8 +16,9 @@
 --   J^version / L / B      player -> host      join / leave / rebuy
 --   B^t                    player -> host      top up a short stack
 --   S^1 / S^0              player -> host      sit out from next hand / back
---   E^n                    player -> host      emote n (1 to 8)
---   O^name^n               host   -> group     name shows emote n
+--   E^n^target             player -> host      emote n: 1-16 a reaction over my seat,
+--                                              17-24 something thrown at target
+--   O^name^n^target        host   -> group     name shows emote n (thrown at target)
 --   V^hand                 player -> host      show my cards (after the hand)
 --   P^hand^name            host   -> group     name chose to show their cards
 --   G^1 / G^0              player -> host      muck my losing hands / show them
@@ -55,7 +56,10 @@ Session.CLOSE_AFTER = 30     -- a finished game's table closes this long after t
 Session.PACES = { fast = { 4, 9 }, normal = { 7, 14 }, slow = { 10, 20 } }
 Session.PACE_ORDER = { "fast", "normal", "slow" }
 Session.AFK_TIMEOUTS = 2     -- turns missed in a row before you're sat out
-Session.EMOTES = 8           -- how many emotes there are
+Session.EMOTES = 16          -- reactions shown by your own seat
+Session.THROWS = 8           -- things thrown at another player (ids 17 to 24)
+Session.THROW_NAMES = { "a tomato", "a snowball", "a rose", "a mug of ale", "a fish", "a cream pie",
+    "a sack of gold", "a firework" }
 Session.EMOTE_EVERY = 2      -- seconds between one player's emotes
 Session.INVITE_EVERY = 30    -- seconds between invite lines in chat
 
@@ -619,6 +623,16 @@ end
 function Session:BotUpkeep()
     if not self.bots then return end
     local e = self.engine
+    local rnd = self.env.rnd or math.random
+    local h = e.hand
+    for _, p in ipairs(h and h.order or {}) do
+        if self.bots[p.name] and rnd() < 0.3 then
+            local id
+            if (p.won or 0) >= 10 * e.bb then id = ({ 2, 9, 16, 1 })[1 + math.floor(rnd() * 4) % 4]
+            elseif p.seat and p.seat.chips == 0 then id = ({ 4, 5, 8 })[1 + math.floor(rnd() * 3) % 3] end
+            if id then self:HostBroadcast(join("O", p.name, id, "")) end
+        end
+    end
     for _, seat in ipairs(e.seats) do
         if self.bots[seat.name] and seat.chips == 0 and e.tourney == 0 then
             if e:Rebuy(seat.name) then self:BroadcastState(seat.name .. " buys back in.") end
@@ -1188,10 +1202,18 @@ function Session:OnHostMessage(body, sender)
         local n = tonumber(f[2])
         local now = self.env.now()
         self.emoteAt = self.emoteAt or {}
-        if n and n >= 1 and n <= Session.EMOTES and n == math.floor(n) and e:FindSeat(sender)
+        if n and n >= 1 and n <= Session.EMOTES + Session.THROWS and n == math.floor(n) and e:FindSeat(sender)
             and now - (self.emoteAt[sender] or -100) >= Session.EMOTE_EVERY then
+            local target
+            if n > Session.EMOTES then
+                -- thrown at someone: they must be seated here, and not the thrower
+                local _, seat = e:FindSeat(f[3] or "")
+                if not seat or self:Same(seat.name, sender) then return end
+                target = seat.name
+            end
             self.emoteAt[sender] = now
-            self:HostBroadcast(join("O", sender, n))
+            self:HostBroadcast(join("O", sender, n, target or ""))
+            if target then self:BotHit(target, sender) end
         end
     elseif kind == "A" then
         local no = tonumber(f[2])
@@ -1375,8 +1397,25 @@ function Session:Rebuy()
     self:SendToHost("B")
 end
 
-function Session:Emote(n)
-    if self.host then self:SendToHost(join("E", n)) end
+function Session:Emote(n, target)
+    if self.host then self:SendToHost(join("E", n, target or "")) end
+end
+
+-- Host, practice: a computer player who has something thrown at them
+-- answers in kind, or just makes a face.
+function Session:BotHit(target, from)
+    if not self.bots or not self.bots[target] then return end
+    local rnd = self.env.rnd or math.random
+    local e = self.engine
+    self.env.after(1.2 + rnd() * 1.4, function()
+        if not self.isHost or self.engine ~= e or not e:FindSeat(target) or not e:FindSeat(from) then return end
+        if rnd() < 0.5 then
+            self:HostBroadcast(join("O", target, Session.EMOTES + 1 + math.floor(rnd() * Session.THROWS) % Session.THROWS, from))
+        else
+            local faces = { 2, 3, 5, 12 }
+            self:HostBroadcast(join("O", target, faces[1 + math.floor(rnd() * #faces) % #faces], ""))
+        end
+    end)
 end
 
 function Session:TopUp()
@@ -1642,7 +1681,13 @@ function Session:OnPlayerMessage(body, sender)
         end
     elseif kind == "O" then
         local n = tonumber(f[3])
-        if f[2] and n then self:Changed("emote", { name = f[2], id = n }) end
+        if f[2] and n then
+            local target = f[4] ~= "" and f[4] or nil
+            if n > Session.EMOTES and target and Session.THROW_NAMES[n - Session.EMOTES] then
+                self:Log(f[2] .. " throws " .. Session.THROW_NAMES[n - Session.EMOTES] .. " at " .. target .. ".")
+            end
+            self:Changed("emote", { name = f[2], id = n, target = target })
+        end
     elseif kind == "M" then
         self:Log("|cffff8040" .. (f[2] or "") .. "|r")
     elseif kind == "X" then

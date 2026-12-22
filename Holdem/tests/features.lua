@@ -931,4 +931,47 @@ do
   print("omaha ok")
   reset()
 end
+do
+  -- emotes: reactions, and things thrown at another player
+  local T = _G.T
+  local mk, pump, run, reset, logHas = T.mk, T.pump, T.run, T.reset, T.logHas
+  reset()
+  local h, b, c = mk("Host"), mk("Bob"), mk("Cat")
+  local z = mk("Zed")
+  h:OpenTable{ sb = 10, bb = 20, stack = 500, turnTime = 30 }; pump()
+  b:Join("Host"); c:Join("Host"); pump(); run(1)
+  local got = {}
+  for _, s in pairs({ h = h, b = b, c = c }) do
+    local old = s.env.onChange
+    s.env.onChange = function(se, what, data) if what == "emote" then got[#got + 1] = { s.me, data.name, data.id, data.target } end if old then old(se, what, data) end end
+  end
+  b:Emote(14); pump()
+  assert(#got == 3 and got[1][3] == 14 and got[1][4] == nil, "a new reaction reaches everyone")
+  got = {}; run(3)
+  b:Emote(18, "Cat"); pump()
+  assert(#got == 3 and got[1][2] == "Bob" and got[1][3] == 18 and got[1][4] == "Cat", "a snowball at Cat")
+  assert(logHas(c, "Bob throws a snowball at Cat."))
+  got = {}; run(3)
+  b:Emote(18); pump(); assert(#got == 0, "a throw needs someone to throw at")
+  b:Emote(18, "Bob"); pump(); assert(#got == 0, "not at yourself")
+  b:Emote(18, "Zed"); pump(); assert(#got == 0, "not at someone who is not seated")
+  b:Emote(25, "Cat"); pump(); assert(#got == 0, "no such thing")
+  b:Emote(17, "Cat"); pump(); assert(#got == 3)
+  b:Emote(17, "Cat"); pump(); assert(#got == 3, "one every couple of seconds")
+  -- practice: a computer player answers a throw
+  reset()
+  local p = mk("Solo")
+  local seen = {}
+  p.env.onChange = function(_, what, data) if what == "emote" then seen[#seen + 1] = data end end
+  p:OpenTable{ sb = 10, bb = 20, stack = 500, turnTime = 30, practice = true, bots = 2 }; pump()
+  local bot = p.engine.seats[2].name
+  p:Emote(17, bot); pump()
+  assert(#seen == 1 and seen[1].target == bot)
+  run(4)
+  local answered = false
+  for i = 2, #seen do if seen[i].name == bot then answered = true end end
+  assert(answered, "the computer player reacts")
+  print("emotes ok")
+  reset()
+end
 print("features ok")
