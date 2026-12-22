@@ -89,6 +89,7 @@ end
 -- Hat pictures sit with their brim 60 px above the bottom of a 256 cell
 -- (a few that hang lower say so with brim).
 Art.HAT_BRIM = 60 / 256
+Art.HAT_SIZE = 0.52   -- hat picture size as a share of the pet cell
 function Art.HatBrim(key)
     local h = Art.HAT[key]
     return h and h.brim and h.brim / 256 or Art.HAT_BRIM

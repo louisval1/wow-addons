@@ -1,5 +1,8 @@
 # TamaWOW changelog
 
+## 1.0.0-dev5 (2026-12-21)
+- Hats are smaller and sit snugly on the head, with the same size in every pose (they used to change size between frames and looked too big when standing still).
+
 ## 1.0.0-dev4 (2026-12-21)
 - The name now wraps around the header's arch (letters lean with the curve) instead of only sagging.
 - Codex-painted status window in the shell (the scrollwork around it is back); the line under the hearts takes turns between the mood and age, weight and discipline.

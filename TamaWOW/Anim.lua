@@ -197,12 +197,14 @@ function Actor:Draw(textures)
         if flip then hx = 1 - hx end
         local tag = self.hatKey .. (flip and "<" or ">")
         if self.hatDrawn ~= tag then Art.Hat(self.hat, self.hatKey, flip); self.hatDrawn = tag end
-        local size = hw * w * 1.15 / 0.7
+        -- one size for every pose (sizing by the measured head made the hat
+        -- pulse between frames and sit too big on idle heads)
+        local size = w * Art.HAT_SIZE
         local hatX = bx - w / 2 + hx * w
         local headY = by + h - hy * h
         self.hat:ClearAllPoints()
         self.hat:SetSize(size, size)
-        self.hat:SetPoint("BOTTOM", self.screen, "BOTTOMLEFT", hatX, headY - size * Art.HatBrim(self.hatKey) - h * 0.03)
+        self.hat:SetPoint("BOTTOM", self.screen, "BOTTOMLEFT", hatX, headY - size * Art.HatBrim(self.hatKey) - h * 0.02)
         self.hat:Show()
         self.hat:SetAlpha(math.max(self.b:GetAlpha(), self.prev and self.a:GetAlpha() or 0))
     else
