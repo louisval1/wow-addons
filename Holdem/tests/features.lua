@@ -729,4 +729,99 @@ do
   print("practice ok (" .. me.engine.handNo .. " hands)")
   T.reset()
 end
+do
+  -- host migration: the table outlives its host
+  local T = _G.T
+  local mk, pump, tick, run, reset, logHas = T.mk, T.pump, T.tick, T.run, T.reset, T.logHas
+  local Engine = T.ns.Engine
+  local function table3(opts)
+    reset()
+    local h, b, c = mk("Host"), mk("Bob"), mk("Cat")
+    opts = opts or {}
+    opts.sb, opts.bb, opts.stack, opts.turnTime = 10, 20, 500, 30
+    h:OpenTable(opts); pump()
+    b:Join("Host"); c:Join("Host"); pump()
+    if opts.tourney then run(2) assert(h:StartHand(true)) end
+    run(8)
+    assert(h.engine.hand and h.engine.hand.street >= 0 and h.engine.hand.street < Engine.DONE, "a hand is running")
+    return h, b, c
+  end
+  -- gone: nothing reaches this player any more, and nothing comes from them
+  local function kill(name)
+    local s = T.sessions()[name]
+    s.env.net.Broadcast = function() return true end
+    s.env.net.Whisper = function() end
+    T.sessions()[name] = nil
+  end
+  local function chips(s, name) for _, seat in ipairs(s.view.seats) do if seat.name == name then return seat.chips end end end
+  local function playOn(secs)
+    for _ = 1, secs * 4 do
+      for _, s in pairs(T.sessions()) do local o = s:MyOptions() if o then s:Act(o.check and "check" or "call") pump() end end
+      tick(0.25)
+    end
+  end
+
+  -- 1. the host leaves on purpose in the middle of a hand
+  local h, b, c = table3()
+  h:Leave(); pump()
+  assert(h.host == nil and logHas(h, "Another player is hosting it now"))
+  assert(b.migrating and c.migrating and b.host == "Host", "players wait for a new host, the table is not closed")
+  run(2)
+  assert(b.isHost and b.host == "Bob" and c.host == "Bob" and not c.isHost and not c.migrating, "Bob, next in seat order, hosts")
+  assert(#b.engine.seats == 2 and #c.view.seats == 2, "the old host's seat is gone")
+  assert(chips(c, "Bob") == 500 and chips(c, "Cat") == 500, "the cut-off hand's bets went back: " .. chips(c, "Bob") .. " " .. chips(c, "Cat"))
+  assert(logHas(c, "Bob is hosting the table now") and logHas(c, "called off and its bets returned"))
+  local hn = b.engine.handNo
+  playOn(40)
+  assert(b.engine.handNo > hn, "play carries on under the new host")
+  for _, s in pairs({ b, c }) do assert(not logHas(s, "Deck check FAILED"), "decks still verify") end
+  assert(c.hand and c.hand.commit, "the new host seals its own decks")
+
+  -- 2. the host drops out without a word: noticed when the game stalls
+  h, b, c = table3()
+  kill("Host")
+  local t0 = T.now()
+  for _ = 1, 4 * 120 do tick(0.25) if c.host == "Bob" then break end end
+  assert(b.isHost and c.host == "Bob", "taken over after the host went silent")
+  assert(T.now() - t0 < 100, "within a turn's time plus a short wait: " .. (T.now() - t0))
+  assert(chips(c, "Bob") + chips(c, "Cat") == 1000)
+  playOn(30); assert(b.engine.handNo >= 2)
+
+  -- 3. the roster says the host is gone, and so is the first in line
+  h, b, c = table3()
+  kill("Host"); kill("Bob")
+  c:HostLost("roster")
+  run(4); assert(not c.isHost, "Cat waits her turn in line")
+  run(8); assert(c.isHost and c.host == "Cat" and #c.engine.seats == 2, "then takes the table herself")
+
+  -- 4. nobody can simply claim a table whose host is still there
+  h, b, c = table3()
+  c.env.net.Broadcast("I^Host"); pump()
+  assert(b.host == "Host" and h.isHost and not b.migrating, "a forged take-over is ignored")
+  -- nor someone who is not seated at it
+  local z = mk("Zed"); kill("Host")
+  b:HostLost("roster")
+  z.env.net.Broadcast("I^Host"); pump()
+  assert(b.host == "Host", "an outsider cannot take the table")
+  run(4); assert(b.isHost)
+
+  -- 5. a tournament keeps its level, places and clock
+  h, b, c = table3({ tourney = 3 })
+  h.engine:SetLevel(3); h.levelStart = T.now() - 100; h:BroadcastState(""); pump()
+  assert(c.view.tourney.level == 3)
+  local sbWas = h.engine.sb
+  h:Leave(); pump(); run(2)
+  assert(b.isHost and b.engine.tourney == 3 and b.engine.level == 3 and b.engine.baseBb == 20, "level and base blinds kept")
+  assert(c.view.tourney and c.view.tourney.level == 3 and c.view.sb == sbWas)
+  local left = c.view.tourney.left
+  assert(left >= 70 and left <= 82, "the level clock carries on: " .. left)
+  playOn(20); assert(b.engine.handNo >= 2, "a started tournament deals on by itself")
+
+  -- 6. a host alone just closes the table
+  reset()
+  h = mk("Host"); h:OpenTable{sb=10, bb=20, stack=500}; pump()
+  h:Leave(); pump(); assert(h.host == nil and logHas(h, "You closed the table"))
+  print("host migration ok")
+  reset()
+end
 print("features ok")

@@ -623,6 +623,7 @@ function Engine:PublicState()
             st.players[#st.players + 1] = {
                 name = p.name, bet = p.bet, folded = p.folded, allin = p.allin, last = p.last,
                 noRaise = p.noRaise,
+                total = p.total,
             }
         end
     end

@@ -119,11 +119,9 @@ local function RosterChanged()
     if not session then return end
     if session.isHost then
         session:CheckRoster()
-    elseif session.host and not session:Reachable(session.host) then
-        local guild = session.scope == "guild"
-        session:ResetTable()
-        session:Log(guild and "The host went offline, so the table closed." or "The host left your group, so the table closed.")
-        HoldemDB.lastHost = nil
+    elseif session.host and not session.migrating and not session:HostOnline(session.host) then
+        -- the table carries on with the next player as host
+        session:HostLost("roster")
         UI.Refresh()
     end
 end
@@ -132,20 +130,21 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("GROUP_ROSTER_UPDATE")
 events:RegisterEvent("GUILD_ROSTER_UPDATE")
+events:RegisterEvent("UNIT_CONNECTION")
 events:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
         OnLoad()
     elseif event == "GUILD_ROSTER_UPDATE" then
         Net.RefreshGuild()
         RosterChanged()
-    elseif event == "GROUP_ROSTER_UPDATE" then
+    elseif event == "GROUP_ROSTER_UPDATE" or event == "UNIT_CONNECTION" then
         RosterChanged()
     end
 end)
 
 local HELP = {
     "|cffffd100/holdem|r opens the window (also |cffffd100/poker|r).",
-    "|cffffd100/holdem leave|r leaves your table, or closes it if you're the host.",
+    "|cffffd100/holdem leave|r leaves your table. If you host it, the next player takes it over.",
     "|cffffd100/holdem find|r looks for tables in your group and guild.",
     "|cffffd100/holdem table|r changes the table style for everyone at your table.",
     "|cffffd100/holdem sound|r turns the sound effects on or off.",

@@ -3400,7 +3400,13 @@ function UI.RefreshTable()
     if showAuto then UI.waitText:SetText("") end
 
     -- Host / player controls
-    UI.leaveBtn:SetText(sess.isHost and "Close table" or (sess.spectating and "Stop watching" or "Leave"))
+    local alone = true      -- a host with company leaves the table to them instead of closing it
+    for _, seat in ipairs(v.seats) do
+        if seat.name ~= sess.me and not (sess.bots and sess.bots[seat.name]) then alone = false end
+    end
+    UI.leaveBtn:SetText(sess.isHost and ((alone or v.closing) and "Close table" or "Leave table")
+        or (sess.spectating and "Stop watching" or "Leave"))
+    if sess.migrating then UI.waitText:SetText("Passing the table to a new host...") end
     UI.dealBtn:SetShown(sess.isHost)
     if sess.isHost then
         local eh = sess.engine.hand

@@ -125,6 +125,7 @@ function Session:ResetTable()
     self.champSaid = nil
     self.tableKOs, self.tourneyCounted = nil, nil
     self.practice, self.bots = nil, nil
+    self.migrating, self.pinged, self.watchdog = nil, nil, nil
     self.closing = nil       -- { champ=, at= } once the game is won and the table is about to close
     self.timeouts = {}       -- host: turns each player has missed in a row
     self.versionSeen = {}    -- host: players already told about a version gap
@@ -224,6 +225,7 @@ function Session:OpenTable(opts)
         -- Practice: a private table against computer players. Nothing is
         -- sent to anyone and nothing counts towards the lifetime record.
         self.practice, self.bots, self.scope = true, {}, "group"
+        self.pace = "fast"      -- nobody to wait for
         local n = math.max(1, math.min(self.engine.maxSeats - 1, tonumber(opts.bots) or 3))
         for i = 1, n do
             local bot = Session.BOTS[i]
@@ -270,7 +272,8 @@ function Session:EncodeState(event)
     local players = {}
     for _, p in ipairs(st.players or {}) do
         players[#players + 1] = table.concat({ p.name, p.bet,
-            (p.folded and "f" or "") .. (p.allin and "a" or "") .. (p.noRaise and "n" or ""), p.last or "" }, ":")
+            (p.folded and "f" or "") .. (p.allin and "a" or "") .. (p.noRaise and "n" or ""), p.last or "",
+            p.total or 0 }, ":")       -- total: chips in the pot this hand, for a new host to hand back
     end
     local timeLeft = ""
     if st.toAct and self.deadline then
@@ -281,7 +284,10 @@ function Session:EncodeState(event)
         table.concat(seats, ";"), table.concat(players, ";"), event,
         self.engine.maxSeats, self.paused and "p" or "", self.theme or "", self.scope, self.engine.rebuys,
         self:TourneyField(), self:ClosingField(),
-        (st.pots and #st.pots > 1) and table.concat(st.pots, ",") or "")
+        (st.pots and #st.pots > 1) and table.concat(st.pots, ",") or "",
+        -- what a new host needs to carry the table on: turn time, pace, base blinds
+        table.concat({ self.turnTime or 45, self.pace or "normal", self.engine.baseSb or self.engine.sb,
+            self.engine.baseBb or self.engine.bb }, ":"))
 end
 
 -- "seconds left:winner" while a finished game counts down to closing.
@@ -313,6 +319,138 @@ function Session:LastStanding()
 end
 
 ---------------------------------------------------------------------------
+-- Host migration: the table outlives its host
+--
+-- Every player has the public state, so when the host leaves or drops out
+-- the next seated player rebuilds the table from it and carries on. A hand
+-- that was being played is called off and its bets handed back: its deck
+-- was sealed by the old host and nobody else can (or should) know it.
+---------------------------------------------------------------------------
+
+Session.WATCHDOG_EVERY = 5      -- seconds between checks that the host is still there
+Session.HOST_SILENT = 20        -- a turn's deadline passed this long ago with no word
+Session.HOST_PING_WAIT = 8      -- how long the host has to answer when asked
+Session.TAKEOVER_STEP = 6       -- each later candidate waits this much longer
+Session.MIGRATE_GIVE_UP = 60
+
+function Session:HostOnline(name)
+    local net = self.env.net
+    if net.HostOnline then return net.HostOnline(name, self.scope) end
+    return self:Reachable(name)
+end
+
+-- Player: keep an eye on the host. If the game has plainly stalled, ask
+-- for the state; no answer means the host is gone.
+function Session:ArmWatchdog()
+    if self.watchdog or self.isHost then return end
+    local token = {}
+    self.watchdog = token
+    local function check()
+        if self.watchdog ~= token or self.isHost or not self.host then
+            if self.watchdog == token then self.watchdog = nil end
+            return
+        end
+        self.env.after(Session.WATCHDOG_EVERY, check)
+        local v, now = self.view, self.env.now()
+        if not v or self.migrating or v.paused or v.closing then return end
+        if self.pinged then
+            if now - self.pinged >= Session.HOST_PING_WAIT then self:HostLost("silent") end
+            return
+        end
+        local stalled = false
+        local inHand = v.street and v.street >= 0 and v.street < Engine.DONE
+        if inHand and v.toAct and v.timeLeft then
+            stalled = now > v.receivedAt + v.timeLeft + Session.HOST_SILENT
+        elseif inHand then
+            stalled = now > v.receivedAt + 60
+        end
+        if stalled then
+            self.pinged = now
+            self:SendToHost("N")
+        end
+    end
+    self.env.after(Session.WATCHDOG_EVERY, check)
+end
+
+-- Player: the host is gone. The seated players take over in seat order,
+-- each waiting a little longer than the one before.
+function Session:HostLost(reason)
+    if self.isHost or not self.host or self.migrating then return end
+    local v, old = self.view, self.host
+    if not v then
+        self:ResetTable()
+        self:Log("The host is gone, so the table closed.")
+        self:Changed("table")
+        return
+    end
+    self.migrating = { old = old, at = self.env.now() }
+    local rank, k = nil, 0
+    for _, seat in ipairs(v.seats) do
+        if not self:Same(seat.name, old) then
+            k = k + 1
+            if seat.name == self.me then rank = k end
+        end
+    end
+    self:Log(reason == "handover" and (old .. " left. Passing the table to the next player...")
+        or ("Lost the host (" .. old .. "). Passing the table to the next player..."))
+    self:Changed("table")
+    local mig = self.migrating
+    if rank and not self.spectating then
+        local delay = (reason == "handover" and 1 or 3) + (rank - 1) * Session.TAKEOVER_STEP
+        self.env.after(delay, function()
+            if self.migrating == mig and self.host == old then self:TakeOver() end
+        end)
+    end
+    self.env.after(Session.MIGRATE_GIVE_UP, function()
+        if self.migrating ~= mig then return end
+        self:ResetTable()
+        self:Log("Nobody could take the table over, so it closed.")
+        self:Changed("table")
+    end)
+end
+
+-- Player: become the host of the table I am sitting at, from what the
+-- old host last told everyone.
+function Session:TakeOver()
+    local v, mig = self.view, self.migrating
+    if not v or not mig or self.isHost then return false end
+    local old = mig.old
+    local cut = v.street ~= nil and v.street >= 0 and v.street < Engine.DONE
+    local back = {}
+    if cut then for _, p in ipairs(v.players or {}) do back[p.name] = p.total or 0 end end
+    local seats, button = {}, 0
+    for _, seat in ipairs(v.seats) do
+        if not self:Same(seat.name, old) then
+            seats[#seats + 1] = { name = seat.name, chips = seat.chips + (back[seat.name] or 0), rebuys = seat.rebuys,
+                away = seat.away, place = seat.place }
+            if seat.name == v.button then button = #seats end
+        end
+    end
+    local cfg = v.cfg or {}
+    local save = {
+        opts = { sb = cfg.sb or v.sb, bb = cfg.bb or v.bb, stack = v.stack, maxSeats = v.maxSeats, rebuys = v.rebuys,
+            tourney = v.tourney and v.tourney.minutes or 0, turnTime = cfg.turnTime or 45, theme = v.theme,
+            scope = self.scope, pace = cfg.pace or "normal", game = v.game },
+        seats = seats, button = button, handNo = v.handNo, level = v.tourney and v.tourney.level or 1,
+    }
+    if v.tourney and v.handNo > 0 then
+        local left = math.max(0, v.tourney.left - (self.env.now() - v.receivedAt))
+        save.levelElapsed = math.max(0, v.tourney.minutes * 60 - left)
+    end
+    local history, stats, scope = self.history, self.stats, self.scope
+    self:ResetTable()
+    self.scope = scope
+    if not self:RestoreTable(save, { old = old, cut = cut }) then
+        self:Log("Could not take the table over, so it closed.")
+        self:Changed("table")
+        return false
+    end
+    self.history, self.stats = history or {}, stats or {}
+    self:Changed("table")
+    return true
+end
+
+---------------------------------------------------------------------------
 -- Practice mode: computer players
 ---------------------------------------------------------------------------
 
@@ -324,7 +462,7 @@ Session.BOTS = {
     { name = "Zanjira", loose = 0.6, bold = 0.5, art = "Jd" },
     { name = "Brakka", loose = 0.4, bold = 0.7, art = "Kd" },
 }
-Session.BOT_THINK = { 1.4, 3.2 }       -- seconds a computer player takes
+Session.BOT_THINK = { 0.9, 2.2 }       -- seconds a computer player takes
 
 -- How good the bot's hand looks, 0..1. A rule of thumb, not a solver.
 function Session.BotStrength(hole, board)
@@ -561,7 +699,7 @@ end
 
 -- Host, after a /reload: seat everyone again with the chips they had when
 -- the last finished hand ended, and carry on.
-function Session:RestoreTable(save)
+function Session:RestoreTable(save, takeover)
     if self.host or type(save) ~= "table" or type(save.opts) ~= "table" or type(save.seats) ~= "table" then return false end
     local mine
     for _, s in ipairs(save.seats) do if self:IsMe(s.name) then mine = s.name end end
@@ -588,7 +726,13 @@ function Session:RestoreTable(save)
     self.paused = save.paused and true or false
     self.levelStart = save.levelElapsed and (self.env.now() - save.levelElapsed) or nil
     self:AdvertiseTable()
-    self:BroadcastState(mine .. " is back, the table carries on. A hand cut off by the reload was called off and its bets returned.")
+    if takeover then
+        -- I am taking the table over from a host who left or dropped out.
+        self:HostBroadcast(join("I", takeover.old))
+        self:BroadcastState(mine .. " is hosting the table now." .. (takeover.cut and " The hand in progress was called off and its bets returned." or ""))
+    else
+        self:BroadcastState(mine .. " is back, the table carries on. A hand cut off by the reload was called off and its bets returned.")
+    end
     -- The game was already won before the reload: finish closing the table.
     local last = self:LastStanding()
     if last then self:StartClosing(last, 0, "") end
@@ -1116,8 +1260,24 @@ function Session:Join(host)
     return true
 end
 
+-- Host: leave, and let the next player carry the table on. Closes it
+-- instead when nobody else is seated.
+function Session:HandOver()
+    if not self.isHost then return end
+    local others = 0
+    for _, seat in ipairs(self.engine.seats) do
+        if not self:IsMe(seat.name) and not (self.bots and self.bots[seat.name]) then others = others + 1 end
+    end
+    if others == 0 or self.practice or (self.closing and self.closing.at) then return self:CloseTable() end
+    self.env.net.Broadcast("X^h", self.scope)
+    if self.env.save then self.env.save(nil) end
+    self:ResetTable()
+    self:Log("You left the table. Another player is hosting it now.")
+    self:Changed("table")
+end
+
 function Session:Leave()
-    if self.isHost then return self:CloseTable() end
+    if self.isHost then return self:HandOver() end
     if self.host or self.pendingHost then self:SendToHost("L") end
     self:ResetTable()
     self:Log("You left the table.")
@@ -1189,6 +1349,8 @@ local function decodeState(f)
         pots = {},
     }
     for amount in (f[24] or ""):gmatch("%d+") do v.pots[#v.pots + 1] = tonumber(amount) end
+    local tt, pace, bsb, bbb = (f[25] or ""):match("^(%d+):(%a+):(%d+):(%d+)$")
+    if tt then v.cfg = { turnTime = tonumber(tt), pace = pace, sb = tonumber(bsb), bb = tonumber(bbb) } end
     local tm, tl, ts = (f[22] or ""):match("^(%d+):(%d+):(%d+)$")
     if tm then v.tourney = { minutes = tonumber(tm), level = tonumber(tl), left = tonumber(ts) } end
     for entry in (f[14] or ""):gmatch("[^;]+") do
@@ -1204,6 +1366,7 @@ local function decodeState(f)
             folded = (p[3] or ""):find("f") ~= nil, allin = (p[3] or ""):find("a") ~= nil,
             noRaise = (p[3] or ""):find("n") ~= nil,
             last = p[4] ~= "" and p[4] or nil,
+            total = tonumber(p[5]) or 0,
         }
     end
     return v
@@ -1229,6 +1392,24 @@ function Session:OnPlayerMessage(body, sender)
             self:Changed("newtable", self.tables[sender])
         end
         self:Changed("tables")
+        return
+    end
+
+    -- "I am hosting <old host>'s table now." Believed only from someone
+    -- seated at my table, and only when my host really is gone.
+    if kind == "I" then
+        local v = self.view
+        if not v or self.isHost or not self.host or not self:Same(f[2], self.host) then return end
+        local seated = false
+        for _, seat in ipairs(v.seats) do if self:Same(seat.name, sender) and not self:Same(seat.name, self.host) then seated = true end end
+        if not seated then return end
+        if not self.migrating and self:HostOnline(self.host) then return end
+        self.migrating = nil
+        self.host = sender
+        self.hand = nil
+        self.pinged = nil
+        self:Log(sender .. " is hosting the table now.")
+        self:Changed("table")
         return
     end
 
@@ -1284,6 +1465,8 @@ function Session:OnPlayerMessage(body, sender)
             self:Log("You joined " .. sender .. "'s table.")
         end
         v.receivedAt = self.env.now()
+        self.pinged = nil
+        self:ArmWatchdog()
         -- the game is won and the table is counting down to closing
         local secs, champ = (f[23] or ""):match("^(%d+):(.+)$")
         if secs then v.closing = { champ = champ, at = v.receivedAt + tonumber(secs) } end
@@ -1387,6 +1570,11 @@ function Session:OnPlayerMessage(body, sender)
     elseif kind == "M" then
         self:Log("|cffff8040" .. (f[2] or "") .. "|r")
     elseif kind == "X" then
+        if f[2] == "h" and self.view and #self.view.seats > 1 then
+            -- the host left but the table lives on with a new host
+            self:HostLost("handover")
+            return
+        end
         self:ResetTable()
         self:Log(sender .. " closed the table.")
         self:Changed("table")

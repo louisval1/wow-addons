@@ -94,6 +94,25 @@ end
 
 -- Can we still reach this player at a table of the given scope?
 -- For guild tables an unknown name counts as reachable: the roster can lag.
+-- Is a table's host still there to run it? Stricter than Reachable: a host
+-- who is still in the group but has disconnected counts as gone.
+function Net.HostOnline(name, scope)
+    if not Net.Reachable(name, scope) then return false end
+    if scope == "guild" or not UnitIsConnected then return true end
+    local units = {}
+    if IsInRaid and IsInRaid() then
+        for i = 1, 40 do units[#units + 1] = "raid" .. i end
+    else
+        for i = 1, 4 do units[#units + 1] = "party" .. i end
+    end
+    for _, unit in ipairs(units) do
+        if (UnitExists == nil or UnitExists(unit)) and Net.SameName(name, UnitName(unit)) then
+            return UnitIsConnected(unit) and true or false
+        end
+    end
+    return true
+end
+
 function Net.Reachable(name, scope)
     if scope == "guild" then
         if Net.IsMe(name) then return true end
