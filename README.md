@@ -5,3 +5,4 @@ Addons for World of Warcraft: Forever, one folder per addon. To install one, cop
 | Addon | Version | What it does |
 |---|---|---|
 | [Nodeon](Nodeon/) | 1.3.0 | Plays an audio alert when a Rich Thorium Vein (or any node you choose) is hovered on the minimap or comes within about 20 yards. Slash command: `/nodeon`. |
+- [Pocket Murloc](PocketMurloc/): a murloc virtual pet you raise from an egg.
