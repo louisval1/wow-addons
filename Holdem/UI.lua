@@ -1967,10 +1967,41 @@ local EMOTE_PAGES = { "Reactions", "More reactions", "Throw at a player" }
 
 -- Where a seat's emotes are drawn: on the felt next to the seat, clear of
 -- the portrait, the name plate, the tag and the cards. Offsets from the seat.
-local EMOTE_AT = { { -84, 19 }, { 0, 92 }, { 0, 92 }, { -84, 21 }, { 0, 92 }, { 0, 92 } }
+-- Beside the portrait for the bottom and top seats, above it for the upper
+-- side seats, and under their own tag for the lower side seats (above would
+-- put it under the next player's tag, where it reads as theirs).
+local EMOTE_AT = { { -102, 26 }, { 0, -88 }, { 0, 92 }, { -102, 26 }, { 0, 92 }, { 0, -88 } }
 function UI.EmoteXY(slot)
     return UI.SeatXY(slot, EMOTE_AT[slot][1], EMOTE_AT[slot][2])
 end
+
+-- Each reaction moves in its own way while it is up. t is seconds since
+-- it settled; returns dx, dy, scale, rotation (radians).
+local sin, abs, pi = math.sin, math.abs, math.pi
+local function beat(t, rate)       -- a quick double thump, like a heart
+    local ph = (t * rate) % 1
+    return (ph < 0.15 and sin(ph / 0.15 * pi) or 0) + (ph > 0.25 and ph < 0.4 and 0.6 * sin((ph - 0.25) / 0.15 * pi) or 0)
+end
+local EMOTE_MOVES = {
+    function(t) return 0, 6 * abs(sin(t * 7)), 1, 0.1 * sin(t * 7) end,                    -- thumbs up: pumps
+    function(t) return 0, 3 * abs(sin(t * 16)), 1, 0.13 * sin(t * 16) end,                 -- laughing: shakes
+    function(t) return 1.5 * sin(t * 40), 0, 1 + 0.18 * math.max(0, 1 - t * 2.5), 0 end,   -- shocked: jumps, trembles
+    function(t) return 0, -3 * abs(sin(t * 3)), 1, 0.08 * sin(t * 3) end,                  -- crying: sags and sways
+    function(t) return 3 * sin(t * 38), 0, 1.04 + 0.04 * sin(t * 9), 0 end,                -- angry: rattles
+    function(t) return 0, 0, 1 + 0.12 * abs(sin(t * 12)), 0.06 * sin(t * 12) end,          -- clapping
+    function(t) return 0, 0, 1 + 0.16 * beat(t, 1.4), 0 end,                               -- heart: beats
+    function(t) return 0, 4 * abs(sin(t * 9)), 1, 0.16 * sin(t * 4.5) end,                 -- skull: chatters
+    function(t) return 0, 0, 1, 0.16 * sin(t * 2.5) end,                                   -- cool: slow nod
+    function(t) return 2 * sin(t * 2), 2 * sin(t * 4), 1, 0.12 + 0.08 * sin(t * 2) end,    -- thinking: tilts
+    function(t) return 0, -2 * abs(sin(t * 1.6)), 1, 0.2 * sin(t * 1.6) end,               -- hurry up: nods off
+    function(t) return 6 * sin(t * 3), 0, 1, 0.05 * sin(t * 3) end,                        -- bluff?: slides side to side
+    function(t) return 0, 3 * abs(sin(t * 6)), 1 + 0.06 * abs(sin(t * 6)), 0.18 * sin(t * 6) end,  -- cheers: swings
+    function(t) return 0, 4 * sin(t * 14), 1, 0 end,                                       -- good game: shakes hands
+    function(t) return 0, 2 * sin(t * 4), 1, t < 0.6 and (t / 0.6) * 2 * pi or 0 end,      -- lucky: spins once
+    function(t) return sin(t * 31), 1.5 * sin(t * 23), 1 + 0.07 * sin(t * 27) * sin(t * 11), 0.04 * sin(t * 19) end,  -- on fire: flickers
+}
+UI.EMOTE_MOVES = EMOTE_MOVES
+UI.EMOTE_HOLD = 2.4        -- seconds a reaction stays up, moving
 
 local function Rotate(tex, angle)
     if tex.SetRotation then tex:SetRotation(angle) end
@@ -2206,29 +2237,33 @@ function UI.ShowEmote(name, id, target)
     if not UI.EMOTES[id] then return end
     local sp, gen = EmoteSprite(slot)
     local x, y = UI.EmoteXY(slot)
-    local function place(size, dy, alpha)
+    local function place(size, dy, alpha, dx)
         if sp.gen ~= gen then return end
         sp:SetSize(size, size)
         sp:ClearAllPoints()
-        sp:SetPoint("CENTER", UI.felt, "CENTER", x, y + (dy or 0))
+        sp:SetPoint("CENTER", UI.felt, "CENTER", x + (dx or 0), y + (dy or 0))
         if alpha then sp:SetAlpha(alpha) end
     end
     SetEmote(sp.tex, id)
     place(18, 0, 1)
     sp:Show()
     Sound("emote")
-    -- springs out past full size, settles with a wobble, drifts up, fades
+    local move = EMOTE_MOVES[id]
+    -- springs out past full size, settles, plays its own little motion, fades
     Tween(0.2, function(p) place(18 + 46 * p) end, function()
-        Tween(0.5, function(p)
-            place(64 - 8 * p)
-            if sp.gen == gen then Rotate(sp.tex, math.sin(p * math.pi * 3) * 0.22 * (1 - p)) end
-        end, function()
-            Tween(1.7, function(p) place(56, 4 * math.sin(p * math.pi * 2)) end, function()
+        Tween(0.25, function(p) place(64 - 8 * p) end, function()
+            Tween(UI.EMOTE_HOLD, function(p)
+                if sp.gen ~= gen then return end
+                local dx, dy, scale, rot = move(p * UI.EMOTE_HOLD)
+                place(56 * (scale or 1), dy, nil, dx)
+                Rotate(sp.tex, rot or 0)
+            end, function()
+                if sp.gen == gen then Rotate(sp.tex, 0) end
                 Tween(0.45, function(p) place(56 - 10 * p, 10 * p, 1 - p) end, function()
                     if sp.gen == gen then sp:Hide() end
                 end)
             end, 0, nil, "linear")
-        end, 0, nil, "linear")
+        end, 0, nil, "out")
     end, 0, nil, "out")
 end
 

@@ -289,9 +289,18 @@ do
     local px, py = U.SeatXY(slot, 0, 24)
     assert(math.abs(ex - px) >= 37 + 32 - 4 or math.abs(ey - py) >= 37 + 32 - 4, "emote spot " .. slot .. " is clear of the portrait")
     local nx, ny = U.SeatXY(slot, 0, -20)
-    assert(math.abs(ex - nx) >= 67 + 16 or math.abs(ey - ny) >= 17 + 32, "emote spot " .. slot .. " is clear of the name plate")
+    assert(math.abs(ex - nx) >= 67 + 32 or math.abs(ey - ny) >= 17 + 32, "emote spot " .. slot .. " is clear of the name plate at its biggest")
+    local tx, ty = U.SeatXY(slot, 0, -46)
+    assert(math.abs(ex - tx) >= 64 + 32 or math.abs(ey - ty) >= 9 + 32, "emote spot " .. slot .. " is clear of the tag")
   end
   for _ = 1, 40 do advance(0.1) end
+  for id = 1, 16 do       -- every reaction has a motion that stays near its spot
+    for k = 0, 24 do
+      local dx, dy, scale = U.EMOTE_MOVES[id](k * 0.1)
+      assert(math.abs(dx or 0) <= 6 and math.abs(dy or 0) <= 6 and (scale or 1) <= 1.2 and (scale or 1) >= 0.9, "emote " .. id .. " keeps to its spot")
+    end
+    U.ShowEmote(names[1], id); for _ = 1, 36 do advance(0.1) end
+  end
   U.EmotePage(2); U.EmotePage(3); U.StartThrow(17); U.UpdateThrowTargets(); U.StopThrow()
   print("emote ui ok")
 end
