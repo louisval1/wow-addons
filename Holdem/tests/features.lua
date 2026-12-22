@@ -817,6 +817,33 @@ do
   assert(left >= 70 and left <= 82, "the level clock carries on: " .. left)
   playOn(20); assert(b.engine.handNo >= 2, "a started tournament deals on by itself")
 
+  -- 7. two players take the table at the same moment: seat order settles it
+  reset()
+  h, b, c = mk("Host"), mk("Bob"), mk("Cat")
+  local d = mk("Dan")
+  h:OpenTable{ sb = 10, bb = 20, stack = 500, turnTime = 30 }; pump()
+  b:Join("Host"); c:Join("Host"); d:Join("Host"); pump(); run(8)
+  kill("Host")
+  for _, s in pairs({ b, c, d }) do s:HostLost("roster") end
+  assert(c:TakeOver()); assert(b:TakeOver())       -- neither has heard the other yet
+  assert(b.isHost and c.isHost)
+  pump(); run(3)
+  assert(b.isHost and not c.isHost and c.host == "Bob" and d.host == "Bob", "one table again, under the player seated first")
+  assert(#b.engine.seats == 3 and c.view and #c.view.seats == 3, "Cat is back in her seat at Bob's table")
+  assert(chips(c, "Bob") + chips(c, "Cat") + chips(c, "Dan") == 1500, "chips intact")
+  local hn2 = b.engine.handNo
+  playOn(30); assert(b.engine.handNo > hn2, "and play goes on")
+  -- a player further down who jumps the queue is overruled the same way
+  reset()
+  h, b, c = mk("Host"), mk("Bob"), mk("Cat")
+  h:OpenTable{ sb = 10, bb = 20, stack = 500, turnTime = 30 }; pump()
+  b:Join("Host"); c:Join("Host"); pump(); run(8)
+  h:Leave(); pump()
+  assert(c:TakeOver()); pump()
+  assert(b.host == "Cat", "Bob follows for the moment")
+  run(3)
+  assert(b.host == "Cat" and c.isHost, "and if he never claims it, it stays hers")
+
   -- 6. a host alone just closes the table
   reset()
   h = mk("Host"); h:OpenTable{sb=10, bb=20, stack=500}; pump()
@@ -864,7 +891,7 @@ do
   -- a whole table over the wire
   reset()
   local h, b, c = mk("Host"), mk("Bob"), mk("Cat")
-  h:OpenTable{ sb = 10, bb = 20, stack = 1000, turnTime = 30, game = "omaha" }; pump()
+  h:OpenTable{ sb = 10, bb = 20, stack = 5000, turnTime = 30, game = "omaha" }; pump()
   assert(b.tables.Host and b.tables.Host.game == "omaha", "the lobby says it is Omaha")
   b:Join("Host"); c:Join("Host"); pump(); run(8)
   assert(b.view.game == "omaha" and #b.hand.hole == 8 and #c.hand.hole == 8, "four cards each")
@@ -888,7 +915,7 @@ do
   end
   local total = 0 for _, seat in ipairs(h.engine.seats) do total = total + seat.chips end
   if h.engine.hand and h.engine.hand.street < Engine.DONE then total = total + h.engine:Pot() end
-  assert(total % 1000 == 0, "no chips made or lost: " .. total)
+  assert(total == 15000, "no chips made or lost: " .. total)
   -- the game survives a change of host
   h:Leave(); pump(); run(3)
   assert(b.isHost and b.engine.game == "omaha" and c.view.game == "omaha", "still Omaha under a new host")

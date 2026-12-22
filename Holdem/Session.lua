@@ -125,7 +125,7 @@ function Session:ResetTable()
     self.champSaid = nil
     self.tableKOs, self.tourneyCounted = nil, nil
     self.practice, self.bots = nil, nil
-    self.migrating, self.pinged, self.watchdog = nil, nil, nil
+    self.migrating, self.pinged, self.watchdog, self.handover = nil, nil, nil, nil
     self.closing = nil       -- { champ=, at= } once the game is won and the table is about to close
     self.timeouts = {}       -- host: turns each player has missed in a row
     self.versionSeen = {}    -- host: players already told about a version gap
@@ -375,6 +375,16 @@ end
 
 -- Player: the host is gone. The seated players take over in seat order,
 -- each waiting a little longer than the one before.
+-- Who may take a lost host's table, in seat order. Kept for a while after
+-- the hand-over so that two take-overs at once can be settled.
+function Session:HandoverOrder(old)
+    local order = {}
+    for _, seat in ipairs(self.view and self.view.seats or {}) do
+        if not self:Same(seat.name, old) then order[#order + 1] = seat.name end
+    end
+    return { old = old, order = order }
+end
+
 function Session:HostLost(reason)
     if self.isHost or not self.host or self.migrating then return end
     local v, old = self.view, self.host
@@ -439,8 +449,9 @@ function Session:TakeOver()
         save.levelElapsed = math.max(0, v.tourney.minutes * 60 - left)
     end
     local history, stats, scope = self.history, self.stats, self.scope
+    local ho = self:HandoverOrder(old)
     self:ResetTable()
-    self.scope = scope
+    self.scope, self.handover = scope, ho
     if not self:RestoreTable(save, { old = old, cut = cut }) then
         self:Log("Could not take the table over, so it closed.")
         self:Changed("table")
@@ -1440,12 +1451,35 @@ function Session:OnPlayerMessage(body, sender)
     -- "I am hosting <old host>'s table now." Believed only from someone
     -- seated at my table, and only when my host really is gone.
     if kind == "I" then
+        -- Someone says they host <old host>'s table now. Seat order decides:
+        -- if two players took it over at once, the one seated first keeps it
+        -- and the other, with anyone who followed them, comes across.
+        local ho = self.handover
+        if ho and self:Same(f[2], ho.old) and self.host and not self:Same(sender, self.host) then
+            local function rank(name)
+                for k, n in ipairs(ho.order) do if self:Same(n, name) then return k end end
+            end
+            local theirs, mine = rank(sender), rank(self.host)
+            if not theirs or (mine and mine <= theirs) then return end
+            if self.isHost then
+                local scope = self.scope
+                self:ResetTable()           -- no close message: the table lives on with them
+                self.handover, self.scope = ho, scope
+            end
+            self.migrating, self.pinged, self.hand = nil, nil, nil
+            self.host = sender
+            self:Log(sender .. " is hosting the table now.")
+            self:SendToHost("N")
+            self:Changed("table")
+            return
+        end
         local v = self.view
         if not v or self.isHost or not self.host or not self:Same(f[2], self.host) then return end
         local seated = false
         for _, seat in ipairs(v.seats) do if self:Same(seat.name, sender) and not self:Same(seat.name, self.host) then seated = true end end
         if not seated then return end
         if not self.migrating and self:HostOnline(self.host) then return end
+        self.handover = self:HandoverOrder(self.host)
         self.migrating = nil
         self.host = sender
         self.hand = nil
