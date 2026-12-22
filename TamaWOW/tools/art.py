@@ -126,26 +126,27 @@ def pets():
             skin = skin_layer(sheet, 44 if key == "bog" else 62)
             # tinted overlays look the same at half size and halve the download
             save(skin.resize((512, 256), Image.LANCZOS), "pet_" + key + suffix + "_skin")
-            save(marks_layer(skin).resize((512, 256), Image.LANCZOS), "pet_" + key + suffix + "_marks")
+            # Codex markings (patterns.png): stars + stripes, and swirls + veins
+            save(marks_layer(skin, (1, 4)).resize((512, 256), Image.LANCZOS), "pet_" + key + suffix + "_marks")
+            save(marks_layer(skin, (2, 3)).resize((512, 256), Image.LANCZOS), "pet_" + key + suffix + "_marks2")
 
 
-def marks_layer(skin):
-    """Speckles and fine stripes on the skin only, for the special colours
-    (Midnight stars, Pearl sheen, Abyssal glow): tinted in game."""
+PATTERN_TILE = 170   # px of one pattern tile on the 1024 x 512 pet sheet
+
+
+def marks_layer(skin, cells):
+    """Codex's tileable patterns (patterns.png, 2 x 2 of 512, white with the
+    pattern in alpha) laid over the skin only; tinted in game."""
     import numpy as np
     w, h = skin.size
-    rng = np.random.default_rng(7)
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    src = load("patterns")
     pat = np.zeros((h, w), np.float32)
-    # speckles: small soft dots
-    for _ in range(int(w * h / 900)):
-        cx, cy, r = rng.uniform(0, w), rng.uniform(0, h), rng.uniform(1.2, 3.2)
-        x0, x1, y0, y1 = int(max(0, cx - 5)), int(min(w, cx + 6)), int(max(0, cy - 5)), int(min(h, cy + 6))
-        d = np.sqrt((xx[y0:y1, x0:x1] - cx) ** 2 + (yy[y0:y1, x0:x1] - cy) ** 2)
-        pat[y0:y1, x0:x1] = np.maximum(pat[y0:y1, x0:x1], np.clip(1.4 - d / r, 0, 1))
-    # soft diagonal stripes
-    stripes = (np.sin((xx * 0.7 + yy) / 7.0) * 0.5 + 0.5) ** 6 * 0.55
-    pat = np.maximum(pat, stripes)
+    for c in cells:
+        i = c - 1
+        tile = src.crop(((i % 2) * 512, (i // 2) * 512, (i % 2) * 512 + 512, (i // 2) * 512 + 512))
+        tile = np.asarray(tile.resize((PATTERN_TILE, PATTERN_TILE), Image.LANCZOS), np.float32)[..., 3] / 255
+        reps = (h // PATTERN_TILE + 1, w // PATTERN_TILE + 1)
+        pat = np.maximum(pat, np.tile(tile, reps)[:h, :w])
     a = np.asarray(skin, np.float32)[..., 3] / 255
     out = np.zeros((h, w, 4), np.float32)
     out[..., 0] = out[..., 1] = out[..., 2] = 1
@@ -313,6 +314,15 @@ def sheets():
     save(load("eggs").resize((512, 512), Image.LANCZOS), "eggs")
     save(load("fx").resize((512, 512), Image.LANCZOS), "fx2")
     save(load("items2").resize((512, 512), Image.LANCZOS), "items2")
+    # dev11: Codex furniture, mailbox gifts, menu icons and treasure cards
+    save(load("furniture").resize((512, 512), Image.LANCZOS), "furniture")
+    save(load("icons3").resize((512, 512), Image.LANCZOS), "icons3")
+    g = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    g.paste(load("gifts"), (0, 0))
+    save(g.resize((512, 512), Image.LANCZOS), "gifts")
+    t = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    t.paste(load("treasure").resize((1024, 683), Image.LANCZOS), (0, 0))
+    save(t, "treasure")
     # dev9: the home button (one icon)
     save(clean_alpha(load("home").resize((64, 64), Image.LANCZOS)), "home")
     # dev7: treasure hunt and mailbox gifts, and the diary scrapbook

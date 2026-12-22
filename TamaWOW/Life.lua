@@ -219,15 +219,34 @@ end)
 
 ---------------------------------------------------------------- mailbox gifts
 Life.GIFTS = {
-    {key = "pearl",  name = "Golden Pearl",     shells = 12, art = {"items3", 12}},
-    {key = "spiral", name = "Spiral Shell",     shells = 5,  art = {"items3", 13}},
-    {key = "parcel", name = "Kelp Parcel",      shells = 4,  art = {"items3", 14}, candy = true},
-    {key = "bottle", name = "Message in a Bottle", shells = 6, art = {"items3", 10}},
-    {key = "key",    name = "Old Brass Key",    shells = 10, art = {"items3", 7}},
-    {key = "spyglass", name = "Tiny Spyglass",  shells = 8,  art = {"items3", 9}},
-    {key = "map",    name = "Map Scrap",        shells = 4,  art = {"items3", 1}},
-    {key = "boot",   name = "Soggy Boot",       shells = 1,  art = {"items2", 15}},
+    {key = "pinkpearl", name = "Pink Pearl",        shells = 12, art = 1},
+    {key = "starfish",  name = "Starfish",          shells = 5,  art = 2},
+    {key = "bottle",    name = "Message in a Bottle", shells = 6, art = 3},
+    {key = "coin",      name = "Old Gold Coin",     shells = 10, art = 4},
+    {key = "seaglass",  name = "Sea Glass",         shells = 4,  art = 5},
+    {key = "crab",      name = "Empty Crab Shell",  shells = 3,  art = 6},
+    {key = "bracelet",  name = "Kelp Bracelet",     shells = 4,  art = 7, candy = true},
+    {key = "ring",      name = "Little Gold Ring",  shells = 15, art = 8},
 }
+-- The gift pops up over the murloc's head for a moment.
+function Life.ShowGift(g)
+    local s = S()
+    if not s.giftTex then
+        s.giftTex = s.screen:CreateTexture(nil, "OVERLAY", nil, 2)
+    end
+    local t = s.giftTex
+    ns.Art.Gift(t, g.art)
+    local a = s.actor
+    local x, y = a.x, ns.Screens.GROUND + a.y + ns.Screens.PET_SIZE * a.scale * 0.95
+    t:ClearAllPoints()
+    t:SetPoint("BOTTOM", s.screen, "BOTTOMLEFT", x, y)
+    t:Show()
+    s.tw:Add(0.35, function(k) local z = 44 * ns.EaseOutBack(k); t:SetSize(math.max(1, z), math.max(1, z)) end, function()
+        s.tw:Add(2.2, function(k) t:SetAlpha(1 - math.max(0, k - 0.7) / 0.3) end, function() t:Hide(); t:SetAlpha(1) end)
+    end)
+    if s.fx then s.fx:Burst("2:shiny", x, y + 22, 6, {speed = 50, size = 12, life = 1, gravity = 0}) end
+end
+
 function Life.MailGift(roll)
     local db = ns.db
     local p = db.pet
@@ -245,7 +264,10 @@ function Life.MailGift(roll)
     ns.Print(nameOf(p) .. " found a gift by the mailbox: " .. g.name .. "! +" .. g.shells .. " shells"
         .. (g.candy and " and a Coral Candy" or "") .. ".")
     Life.Write(p, "Found a " .. g.name .. " by a mailbox.", "mail:" .. g.key)
-    if shown() then ns.Screens.Toast("A gift: " .. g.name .. "!", 3) end
+    if shown() then
+        ns.Screens.Toast("A gift: " .. g.name .. "!", 3)
+        Life.ShowGift(g)
+    end
     ns.Sound("good")
     return g
 end

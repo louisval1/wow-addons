@@ -68,7 +68,8 @@ local function decorRows()
     end
     for _, f in ipairs(Art.FURNITURE) do
         local own = db.furniture[f.key]
-        table.insert(rows, {
+        if f.old and not own then -- dev7 stand-ins are no longer sold
+        else table.insert(rows, {
             label = f.name, sub = own and "Yours: place it in a spot above" or (f.key == "loot" and "Treasure hunt prize, or buy it" or "Furniture"),
             right = own and "Owned" or (f.cost .. " shells"), disabled = own,
             icon = function(t) Art.Furniture(t, f.key) end,
@@ -85,7 +86,7 @@ local function decorRows()
                 Sc.Toast(f.name .. " is yours!", 2.5)
                 back()
             end,
-        })
+        }) end
     end
     for _, sk in ipairs(Art.SKINS) do
         local own = db.skins[sk.key]
@@ -93,7 +94,7 @@ local function decorRows()
         table.insert(rows, {
             label = "Device: " .. sk.name, sub = using and "In use" or own and "Click to use" or "A new shell colour",
             right = own and (using and "" or "Use") or (sk.cost .. " shells"),
-            icon = function(t) Art.Icon(t, "settings") end,
+            icon = function(t) Art.Icon(t, "skin") end,
             pick = function()
                 if not own then
                     if db.shells < sk.cost then ns.Sound("nope"); Sc.Toast("Not enough shells.") return end
@@ -137,14 +138,14 @@ function ns.Screens.DigScene(hat)
         end
     end, function()
         Art.Item3(spot, "sand")
-        Art.Item3(chest, "chest")
+        Art.Treasure(chest, 5)
         chest:ClearAllPoints()
         chest:SetPoint("BOTTOM", s.screen, "BOTTOMLEFT", x, Sc.GROUND)
         chest:SetSize(10, 10)
         chest:Show()
         s.tw:Add(0.4, function(k) local z = 10 + 54 * ns.EaseOutBack(k); chest:SetSize(z, z) end, function()
             s.tw:Add(0.01, function() end, function()
-                Art.Item3(chest, "chestOpen")
+                Art.Treasure(chest, 6)
                 s.fx:Burst("2:confetti", x, Sc.GROUND + 40, 12, {speed = 100, size = 14, life = 1.5, gravity = 90})
                 s.fx:Burst("2:shiny", x, Sc.GROUND + 40, 8, {speed = 60, size = 14, life = 1.2, gravity = 0})
                 a.facing = 1

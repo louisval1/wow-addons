@@ -1,5 +1,12 @@
 # TamaWOW changelog
 
+## 1.0.0-dev11 (2026-12-22): the rest of the Codex art
+- 16 painted furniture pieces for decorating your home: kelp rug, campfire, treasure chest, driftwood lantern, shell lamp, potted kelp, coral throne, fishbowl, sandcastle, barrel, murloc totem, coral sculpture, fish banner, driftwood bench, starfish chime and a hammock. The dev7 stand-ins stay for murlocs that already own them but are no longer sold.
+- Treasure hunt: four painted clue cards (palm tree, shipwreck, sea cave, X on the beach) and a new chest that opens full of pearls and coins.
+- Mailbox gifts are new (pink pearl, starfish, message in a bottle, gold coin, sea glass, crab shell, kelp bracelet, gold ring), and the gift pops up over your murloc's head.
+- New menu icons for weekly quests, help, device skins, chatter, bigger text and the per-character murloc.
+- Special colours wear Codex's painted markings: stars and stripes (Sunset, Seafoam, Orchid, Midnight), pearly swirls and glowing veins (Pearl, Abyss).
+
 ## 1.0.0-dev10 (2026-12-22)
 - Battlegrounds and arenas now pause hunger, happiness and mess too, like dungeons and raids.
 

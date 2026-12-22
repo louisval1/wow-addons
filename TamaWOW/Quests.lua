@@ -196,7 +196,7 @@ local function questRows()
         table.insert(rows, {
             label = q.text, sub = w.done[i] and "Done!" or (cur .. " of " .. goal),
             right = w.done[i] and "" or ("+" .. Quests.REWARD),
-            icon = function(t) Art.Icon(t, w.done[i] and "heart" or "status") end,
+            icon = function(t) Art.Icon(t, w.done[i] and "heart" or "quests") end,
             pick = function() end,
         })
     end
@@ -261,13 +261,13 @@ local function paintTreasure(ov)
     f:Show()
     for i = 1, 4 do
         local t = f.cards[i]
-        Art.Item3(t, Quests.CARDS[i])
+        Art.Treasure(t, i)
         if i < h.step or h.found then t:SetVertexColor(1, 1, 1, 1)
         elseif i == h.step then t:SetVertexColor(0.85, 0.85, 0.85, 1)
         else t:SetVertexColor(0.08, 0.1, 0.15, 0.9) end
         f.checks[i]:SetShown(i < h.step or h.found)
     end
-    Art.Item3(f.chest, h.found and "chestOpen" or (h.step > 4 and "dig" or "chest"))
+    if h.step > 4 and not h.found then Art.Item3(f.chest, "dig") else Art.Treasure(f.chest, h.found and 6 or 5) end
     f.chest:SetVertexColor(h.step > 4 and 1 or 0.35, h.step > 4 and 1 or 0.4, h.step > 4 and 1 or 0.5, 1)
     if h.found then f.hint:SetText("You found this week's treasure! A new map washes up on Monday.")
     elseif h.step > 4 then f.hint:SetText("All four clues found. The X marks the spot!")

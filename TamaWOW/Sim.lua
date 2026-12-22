@@ -151,9 +151,9 @@ Sim.VARIANTS = {
     seafoam  = {name = "Seafoam",  tint = {0.45, 1.00, 0.85}, mark = {1.00, 1.00, 1.00, 0.45}, from = {"deepsea", "sandy"}},
     orchid   = {name = "Orchid",   tint = {1.00, 0.45, 0.90}, mark = {1.00, 0.85, 1.00, 0.5}, from = {"coral", "deepsea"}},
     midnight = {name = "Midnight", tint = {0.28, 0.32, 0.75}, mark = {0.75, 0.85, 1.00, 0.9, true}, from = {"deepsea", "dusk"}},
-    pearl    = {name = "Pearl",    tint = {1.00, 0.97, 0.92}, mark = {1.00, 0.85, 0.95, 0.55, true}, from = {"sandy", "dusk"}},
+    pearl    = {name = "Pearl",    tint = {1.00, 0.97, 0.92}, mark = {1.00, 0.85, 0.95, 0.55, true, "_marks2"}, from = {"sandy", "dusk"}},
     -- very rare: pair two specials
-    abyss    = {name = "Abyss",    tint = {0.32, 0.28, 0.42}, mark = {0.30, 1.00, 0.90, 0.85, true}, rare = true},
+    abyss    = {name = "Abyss",    tint = {0.32, 0.28, 0.42}, mark = {0.30, 1.00, 0.90, 0.85, true, "_marks2"}, rare = true},
 }
 Sim.VARIANT_ORDER = {"reef", "coral", "deepsea", "sandy", "dusk", "sunset", "seafoam", "orchid", "midnight",
                      "pearl", "abyss"}

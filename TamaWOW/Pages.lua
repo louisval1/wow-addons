@@ -169,7 +169,7 @@ local TIPS = {
 Sc.BUILDERS.Help = function()
     local rows = {}
     for _, t in ipairs(TIPS) do
-        rows[#rows + 1] = {label = t[1], sub = t[2], icon = function(x) Art.Icon(x, "status") end, pick = function() end}
+        rows[#rows + 1] = {label = t[1], sub = t[2], icon = function(x) Art.Icon(x, "help") end, pick = function() end}
     end
     return rows
 end

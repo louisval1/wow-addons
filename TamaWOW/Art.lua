@@ -55,7 +55,11 @@ Art.ICON = {feed = 1, play = 2, lights = 3, medicine = 4, clean = 5, status = 6,
             heartEmpty = 14, poop = 15, sick = 16}
 Art.ICON2 = {scold = 1, friends = 2, album = 3, awards = 4, tricks = 5, wish = 6, souvenir = 7, inn = 8,
              race = 9, gift = 10, wave = 11, song = 12, net = 13, love = 14, lock = 15, boot = 16}
+-- icons3 (Codex): menu icons
+Art.ICON3 = {diary = 1, quests = 2, treasure = 3, decorate = 4, bond = 5, tastes = 6, help = 7, giftEgg = 8,
+             collection = 9, coop = 10, mailbox = 11, skin = 12, textSize = 13, character = 14, star = 15, chatter = 16}
 function Art.Icon(tex, key)
+    if Art.ICON3[key] then grid(tex, "icons3", Art.ICON3[key], 4) return end
     if Art.ICON2[key] then grid(tex, "icons2", Art.ICON2[key], 4) return end
     grid(tex, "icons", Art.ICON[key] or key, 4)
 end
@@ -169,6 +173,17 @@ Art.PLATE = {300, 120, 724, 270}
 Art.ITEM3 = {map = 1, clue1 = 2, clue2 = 3, clue3 = 4, chest = 5, chestOpen = 6, key = 7, shovel = 8,
              spyglass = 9, bottle = 10, treasureMap = 11, pearl = 12, spiral = 13, parcel = 14, sand = 15, dig = 16}
 function Art.Item3(tex, key) grid(tex, "items3", Art.ITEM3[key] or key, 4) end
+-- Treasure hunt (Codex treasure.png, 3 x 2 at the top of a square file):
+-- 1-4 the picture clue cards, 5 the chest, 6 the chest open.
+local TREASURE_H = 683 / 1024
+function Art.Treasure(tex, i)
+    tex:SetTexture(M .. "treasure")
+    i = i - 1
+    local col, row = i % 3, math.floor(i / 3)
+    tex:SetTexCoord(col / 3, (col + 1) / 3, row * TREASURE_H / 2, (row + 1) * TREASURE_H / 2)
+end
+-- Mailbox gifts (Codex gifts.png, 4 x 2 in the top half of a square file).
+function Art.Gift(tex, i) grid(tex, "gifts", i, 4) end
 -- The diary scrapbook (1024 x 768 in a 1024 x 1024 file).
 function Art.Diary(tex) tex:SetTexture(M .. "diary"); tex:SetTexCoord(0, 1, 0, 0.75) end
 
@@ -184,23 +199,42 @@ function Art.DeviceFile(key)
     return "device"
 end
 
--- Furniture for decorating the home. Until Codex paints furniture.png these
--- use pictures from the other sheets. y = how far it stands up the ground.
+-- Furniture for decorating the home (Codex furniture.png, 4 x 4; every prop
+-- stands on the same line near the cell bottom). The Open Chest is the
+-- treasure-hunt prize from treasure.png. "old" ones were dev7 stand-ins: kept
+-- for murlocs that already own them, no longer sold.
 Art.FURNITURE = {
-    {key = "chest",   name = "Treasure Chest", cost = 40, sheet = "items3", cell = 5,  size = 44},
-    {key = "loot",    name = "Open Chest",     cost = 90, sheet = "items3", cell = 6,  size = 46},
-    {key = "duck",    name = "Big Rubber Duck", cost = 30, sheet = "items", cell = 16, size = 40},
-    {key = "basket",  name = "Fishing Basket", cost = 25, sheet = "items2", cell = 16, size = 40},
-    {key = "shell",   name = "Spiral Shell",   cost = 35, sheet = "items3", cell = 13, size = 38},
-    {key = "orb",     name = "Glowing Pearl",  cost = 60, sheet = "items3", cell = 12, size = 30, glow = true},
-    {key = "bottle",  name = "Bottle Message", cost = 20, sheet = "items3", cell = 10, size = 34},
-    {key = "spade",   name = "Little Spade",   cost = 15, sheet = "items3", cell = 8,  size = 36},
-    {key = "sand",    name = "Sand Pile",      cost = 10, sheet = "items3", cell = 15, size = 44},
-    {key = "boot",    name = "Lucky Boot",     cost = 5,  sheet = "items2", cell = 15, size = 34},
+    {key = "rug",      name = "Kelp Rug",          cost = 15, cell = 1},
+    {key = "campfire", name = "Little Campfire",   cost = 30, cell = 2, glow = true},
+    {key = "chest",    name = "Treasure Chest",    cost = 40, cell = 3},
+    {key = "lantern",  name = "Driftwood Lantern", cost = 35, cell = 4, glow = true},
+    {key = "shelllamp", name = "Shell Lamp",       cost = 45, cell = 5, glow = true},
+    {key = "kelp",     name = "Potted Kelp",       cost = 20, cell = 6},
+    {key = "throne",   name = "Coral Throne",      cost = 90, cell = 7},
+    {key = "fishbowl", name = "Fishbowl",          cost = 40, cell = 8},
+    {key = "castle",   name = "Sandcastle",        cost = 25, cell = 9},
+    {key = "barrel",   name = "Barrel",            cost = 20, cell = 10},
+    {key = "totem",    name = "Murloc Totem",      cost = 70, cell = 11},
+    {key = "coral",    name = "Coral Sculpture",   cost = 50, cell = 12},
+    {key = "banner",   name = "Fish Banner",       cost = 35, cell = 13},
+    {key = "bench",    name = "Driftwood Bench",   cost = 30, cell = 14},
+    {key = "chime",    name = "Starfish Chime",    cost = 25, cell = 15},
+    {key = "hammock",  name = "Hammock",           cost = 60, cell = 16},
+    {key = "loot",     name = "Open Chest",        cost = 90, treasure = 6},
+    {key = "duck",    name = "Big Rubber Duck", old = true, sheet = "items", cell = 16, size = 40},
+    {key = "basket",  name = "Fishing Basket", old = true, sheet = "items2", cell = 16, size = 40},
+    {key = "shell",   name = "Spiral Shell",   old = true, sheet = "items3", cell = 13, size = 38},
+    {key = "orb",     name = "Glowing Pearl",  old = true, sheet = "items3", cell = 12, size = 30},
+    {key = "bottle",  name = "Bottle Message", old = true, sheet = "items3", cell = 10, size = 34},
+    {key = "spade",   name = "Little Spade",   old = true, sheet = "items3", cell = 8,  size = 36},
+    {key = "sand",    name = "Sand Pile",      old = true, sheet = "items3", cell = 15, size = 44},
+    {key = "boot",    name = "Lucky Boot",     old = true, sheet = "items2", cell = 15, size = 34},
 }
+for _, f in ipairs(Art.FURNITURE) do f.size = f.size or 70; f.cost = f.cost or 0 end
 Art.FURN = {}
 for _, f in ipairs(Art.FURNITURE) do Art.FURN[f.key] = f end
 function Art.Furniture(tex, key)
     local f = Art.FURN[key]
-    if f then grid(tex, f.sheet, f.cell, 4) end
+    if f and f.treasure then Art.Treasure(tex, f.treasure)
+    elseif f then grid(tex, f.sheet or "furniture", f.cell, 4) end
 end

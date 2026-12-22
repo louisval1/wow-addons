@@ -148,7 +148,7 @@ function Actor:SetPose(pose, instant)
 end
 
 -- Colour variant: a tint for the greyscale skin layer (nil = natural green)
--- and optional markings {r, g, b, a, add} for the special colours.
+-- and optional markings {r, g, b, a, add, layer} for the special colours.
 function Actor:SetTint(tint, mark)
     self.tint, self.mark = tint, mark
     if mark then
@@ -195,7 +195,7 @@ function Actor:Draw(textures)
             Art.PetSkin(self.bs, self.sheet, shown, flip)
             if self.prev then Art.PetSkin(self.as, self.sheet, self.prev, flip) end
         end
-        if self.mark then Art.Pet(self.bm, self.sheet, shown, flip, "_marks") end
+        if self.mark then Art.Pet(self.bm, self.sheet, shown, flip, self.mark[6] or "_marks") end
         self.shownPose, self.shownFlip = shown, flip
     end
     local s = self.size * self.scale

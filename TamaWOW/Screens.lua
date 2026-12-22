@@ -1669,7 +1669,7 @@ function Screens.OpenSettings()
              Screens.OpenSettings()
          end},
         {label = "Murloc chatter", sub = "Speech bubbles now and then", right = not s.chatter and "Off" or s.translate and "Translated" or "Mrgl only",
-         icon = function(t) Art.Icon(t, "status") end,
+         icon = function(t) Art.Icon(t, "chatter") end,
          pick = function()
              if not s.chatter then s.chatter, s.translate = true, true
              elseif s.translate then s.translate = false
@@ -1677,14 +1677,14 @@ function Screens.OpenSettings()
              Screens.OpenSettings()
          end},
         {label = "Bigger text", sub = "Larger letters in menus", right = s.bigText and "On" or "Off",
-         icon = function(t) Art.Icon(t, "settings") end,
+         icon = function(t) Art.Icon(t, "textSize") end,
          pick = function() s.bigText = not s.bigText; Screens.ApplyTextSize(); Screens.OpenSettings() end},
         {label = "Real murloc sounds", sub = "Use the game's murloc voice when it can", right = s.realVoice and "On" or "Off",
          icon = function(t) Art.Icon(t, "play") end,
          pick = function() s.realVoice = not s.realVoice; if s.realVoice and ns.World then ns.World.lastVoice = nil; ns.World.Voice("happy") end; Screens.OpenSettings() end},
         {label = "Murloc for this character", sub = ns.charOwn and "This character has its own murloc" or "Shared by all your characters",
          right = ns.charOwn and "Own" or "Shared",
-         icon = function(t) Art.Icon(t, "friends") end,
+         icon = function(t) Art.Icon(t, "character") end,
          pick = function()
              TamaWOWCharDB = TamaWOWCharDB or {}
              TamaWOWCharDB.own = not ns.charOwn
