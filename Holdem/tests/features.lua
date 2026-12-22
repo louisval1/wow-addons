@@ -689,4 +689,44 @@ do
   print("highlights ok")
   T.reset()
 end
+do
+  -- practice mode: computer players, nothing sent to anyone, nothing counted
+  local T = _G.T
+  local S, C = T.ns.Session, T.ns.Cards
+  -- hand strength rule of thumb
+  assert(S.BotStrength("AsAh", "") > S.BotStrength("KsQs", "") and S.BotStrength("KsQs", "") > S.BotStrength("7h2c", ""))
+  assert(S.BotStrength("AsKd", "Ah7c2d") > S.BotStrength("9s8d", "Ah7c2d"), "top pair beats nothing")
+  assert(S.BotStrength("9s9d", "9h7c2d") > S.BotStrength("AsKd", "Ah7c2d"), "a set beats top pair")
+  assert(S.BotStrength("3s4d", "AhAcKdKs9h") <= 0.3, "playing the board is not a hand")
+  -- decisions: folds rubbish to a big bet, never folds when it can check, raises stay legal
+  local bot = S.BOTS[2]
+  local function rnd() return 0.99 end
+  assert(S.BotDecide(bot, { check = false, call = 400, canRaise = true, minTo = 800, maxTo = 1000 }, 0.15, 500, 20, 1000, rnd) == "fold")
+  assert(S.BotDecide(bot, { check = true, call = 0, canRaise = true, minTo = 20, maxTo = 1000 }, 0.15, 60, 20, 1000, rnd) == "check")
+  local k, to = S.BotDecide(bot, { check = true, call = 0, canRaise = true, minTo = 20, maxTo = 1000 }, 0.9, 60, 20, 1000, rnd)
+  assert(k == "raise" and to >= 20 and to <= 1000)
+  assert(S.BotDecide(bot, { check = false, call = 20, canRaise = false, minTo = 40, maxTo = 1000 }, 0.9, 60, 20, 1000, rnd) == "call")
+  -- a whole practice game plays itself out without the human doing anything but checking
+  local me = T.mk("Me"); local other = T.mk("Other")
+  assert(me:OpenTable{sb=10, bb=20, stack=400, turnTime=30, maxSeats=4, practice=true, bots=3, rebuys=-1}); T.pump()
+  assert(#me.engine.seats == 4 and me.practice and me.bots.Grukka and me.view and #me.view.seats == 4)
+  assert(other.view == nil and next(other.tables) == nil, "nobody else hears about a practice table")
+  other:FindTables(); T.pump(); assert(next(other.tables) == nil, "and it is not listed")
+  local acted, folds = 0, 0
+  for _ = 1, 4 * 240 do
+    local o = me:MyOptions()
+    if o then me:Act(o.check and "check" or "call") T.pump() acted = acted + 1 end
+    for _, seat in ipairs(me.view.seats) do if seat.name == "Me" and seat.chips == 0 then me:Rebuy() T.pump() end end
+    T.tick(0.25)
+  end
+  assert(me.engine.handNo >= 5, "hands keep coming: " .. me.engine.handNo)
+  if acted < 5 then for i = math.max(1, #me.log - 25), #me.log do print(me.log[i]) end end assert(acted >= 5, "the human got turns " .. acted)
+  local total = 0
+  for _, seat in ipairs(me.engine.seats) do total = total + seat.chips - 400 * (seat.rebuys or 0) end
+  local inPot = me.engine.hand and me.engine.hand.street < T.ns.Engine.DONE and me.engine:Pot() or 0
+  assert(total + inPot == 1600, "no chips made or lost: " .. total + inPot)
+  assert(other.view == nil)
+  print("practice ok (" .. me.engine.handNo .. " hands)")
+  T.reset()
+end
 print("features ok")

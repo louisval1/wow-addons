@@ -933,7 +933,7 @@ function UI.ToggleProfile(show)
         c:SetPoint("CENTER", f, "CENTER", 0, 10)
         c:SetFrameLevel(f:GetFrameLevel() + 120)
         c:EnableMouse(true)
-        SetBackdrop(c, { 0.04, 0.04, 0.07, 0.97 }, "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", 16)
+        SetBackdrop(c, { 0.04, 0.04, 0.07, 1 }, "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", 16)
         local title = LobbyText(c, 19, 1, 0.82, 0.35, HEADING_FONT)
         title:SetPoint("TOP", 0, -14)
         title:SetText("Player record")
@@ -1700,6 +1700,36 @@ function UI.RedrawCards()
     if UI.RefreshHistory then UI.RefreshHistory() end
 end
 
+-- Win chances during an all-in run-out. After `delay` seconds the chances
+-- with `nBoard` table cards out are worked out (a little each frame) and
+-- shown on the seats' tags.
+function UI.StartOdds(handNo, h, nBoard, delay)
+    local gen = UI.animGen
+    C_Timer.After(math.max(0, delay or 0), function()
+        if UI.animGen ~= gen or not h.revealedHoles or not h.fullBoard then return end
+        local names, holes = {}, {}
+        for _, name in ipairs(h.shown or {}) do
+            if h.revealedHoles[name] then names[#names + 1] = name holes[#holes + 1] = h.revealedHoles[name] end
+        end
+        if #names < 2 then return end
+        local board = Cards.Split(h.fullBoard:sub(1, nBoard * 2))
+        local job = Cards.EquityJob(holes, board, UI.ODDS_SAMPLES)
+        local function work()
+            if UI.animGen ~= gen then return end
+            if not job:Step(UI.ODDS_STEP) then C_Timer.After(0.01, work) return end
+            local res = job:Result()
+            local odds = { no = handNo, pct = {}, cards = nBoard }
+            for i, name in ipairs(names) do odds.pct[name] = math.floor(res[i] * 100 + 0.5) end
+            if UI.odds and UI.odds.no == handNo and (UI.odds.cards or 0) > nBoard then return end
+            UI.odds = odds
+            UI.Refresh()
+        end
+        work()
+    end)
+end
+UI.ODDS_SAMPLES = 500     -- boards sampled before the flop
+UI.ODDS_STEP = 60         -- boards counted per frame
+
 function UI.HideShowcase()
     if UI.showcase then UI.showcase.gen = UI.showcase.gen + 1 UI.showcase:Hide() end
 end
@@ -2171,7 +2201,7 @@ function UI.CreateLobby(f)
     -- Where to open it: your party or raid, or the whole guild.
     UI.scopeBtns = {}
     local function scopeBtn(scope, label, icon, x)
-        local b = PlaqueButton(l, label, 132, 38, 14, icon, function()
+        local b = PlaqueButton(l, label, 86, 36, 12, icon, function()
             db.scope = scope
             UI.RefreshLobby()
         end)
@@ -2179,8 +2209,9 @@ function UI.CreateLobby(f)
         b.scope = scope
         UI.scopeBtns[#UI.scopeBtns + 1] = b
     end
-    scopeBtn("group", "Party / Raid", "party", 118)
-    scopeBtn("guild", "Guild", "guild", 256)
+    scopeBtn("group", "Party", nil, 98)
+    scopeBtn("guild", "Guild", nil, 186)
+    scopeBtn("practice", "Practice", nil, 274)
     local open = PlaqueButton(l, "Open table", 262, 66, 21, "cards", function()
         local opts = {}
         for key, e in pairs(UI.hostFields) do opts[key] = tonumber(e:GetText()) or db[key] end
@@ -2193,7 +2224,10 @@ function UI.CreateLobby(f)
         opts.rebuys = db.rebuys or -1
         opts.tourney = db.tourney or 0
         opts.scope = db.scope == "guild" and "guild" or "group"
-        if opts.scope == "guild" and not ns.Net.InGuild() then
+        if db.scope == "practice" then
+            -- alone against computer players, who fill the other seats
+            opts.practice, opts.bots = true, opts.maxSeats - 1
+        elseif opts.scope == "guild" and not ns.Net.InGuild() then
             UI.session:Log("|cffff8040You're not in a guild. Pick Party / Raid instead.|r")
             UI.Refresh()
             return
@@ -2306,6 +2340,7 @@ function UI.RefreshLobby()
     UI.rebuyChoice:SetText(tourney and "Off" or UI.RebuyLabel(UI.db.rebuys))
     UI.rebuyChoice:SetActive(not tourney)
     for _, b in ipairs(UI.scopeBtns) do b:SetActive(true) b:SetSelected(b.scope == (UI.db.scope or "group")) end
+    UI.openBtn:SetText(UI.db.scope == "practice" and "Practice" or "Open table")
     local last = s.log[#s.log]
     UI.lobbyStatus:SetText(last or "")
 end
@@ -2354,6 +2389,16 @@ UI.UnitFor = UnitFor
 -- Portrait for a player: their live character portrait when they're in
 -- your group, otherwise their class crest from the guild roster.
 function UI.SetPortrait(tex, name)
+    -- a computer player wears the face of one of the painted court cards
+    local bot = UI.session and UI.session.bots and UI.session.bots[name]
+    if bot then
+        local col = Cards.RANKS:find(bot.art:sub(1, 1), 1, true) - 1
+        local row = Cards.SUITS:find(bot.art:sub(2, 2), 1, true) - 1
+        local x, y = col * 156, row * 220
+        tex:SetTexture(MEDIA .. "cards.blp")
+        tex:SetTexCoord((x + 50) / 2048, (x + 140) / 2048, (y + 26) / 1024, (y + 116) / 1024)
+        return
+    end
     local unit = UnitFor(name)
     if unit and SetPortraitTexture then
         SetPortraitTexture(tex, unit)
@@ -2453,6 +2498,21 @@ local function CreateSeat(parent, slot)
     end
     s.cardX = (mine and 80 or side * 44)
     s.cardY = (mine and 22 or 26)
+    -- Another player's cards grow when they are turned face up, so a
+    -- showdown or an all-in run-out can be read from across the table.
+    function s:SetBig(on)
+        if mine or self.big == (on and true or false) then return end
+        self.big = on and true or false
+        for i, c in ipairs(self.cards) do
+            local w, h = on and 44 or 28, on and 62 or 39
+            c:SetSize(w, h)
+            c.w, c.h = w, h
+            c:ClearAllPoints()
+            local big = side > 0 and (64 + (i - 1) * 36) or -(100 - (i - 1) * 36)     -- first card on the left
+            local x = on and big or side * (44 + (i - 1.5) * 14)
+            c:SetPoint("CENTER", self, "CENTER", x, on and 30 or 26)
+        end
+    end
     return s
 end
 
@@ -2786,6 +2846,8 @@ local T = {
     boardWait = 0.6,    -- new board cards lie face down before turning
     boardGap = 0.55,    -- between flop cards turning
     showWait = 1.4,     -- before showdown cards turn
+    runHoles = 2.2,     -- all-in run-out: hands are up this long before the next table card
+    runStreet = 2.4,    -- ... and this long between streets
     showHold = 2.4,     -- the turned cards are left to be read before the winner is named
     payWait = 1.7,      -- before the pot slides to the winner
     payFly = 1.0,
@@ -2824,6 +2886,7 @@ local function Animate(v, handInfo, slotOf)
         -- New hand: clear the table, riffle the deck, then deal one card at
         -- a time around the table, twice.
         anim.handNo, anim.street, anim.bets, anim.board, anim.paid = v.handNo, v.street, {}, "", false
+        anim.holesAt, UI.odds = nil, nil
         anim.boardReady = 0
         anim.last = {}
         UI.animGen = (UI.animGen or 0) + 1
@@ -2940,8 +3003,13 @@ local function PayWinners(v, handInfo, slotOf)
     if handInfo.showdown then
         -- Every hand at the showdown is turned over and left to be read
         -- before anything on screen says who won.
-        wait = math.max(wait, T.showWait, (anim.revealDone or 0) - now + 0.3)
-            + 0.25 + 2 * FLIP_HALF + T.showHold
+        if anim.runNo == v.handNo then
+            -- run-out: the hands were up all along; the last table card gets its moment
+            wait = math.max(wait, (anim.revealDone or 0) - now) + T.showHold
+        else
+            wait = math.max(wait, T.showWait, (anim.revealDone or 0) - now + 0.3)
+                + 0.25 + 2 * FLIP_HALF + T.showHold
+        end
     end
     -- Nothing names the winner before this moment: no tag, no chips, no
     -- chat line, no panel.
@@ -3065,32 +3133,80 @@ function UI.RefreshTable()
     local boardCards = Cards.Split(boardStr)
     local newIdx, now = 0, GetTime()
     local boardAt = math.max(0, (anim.boardAt or 0) - now)
-    for i = 1, 5 do
-        local c = UI.board[i]
-        if boardCards[i] then
-            if c.target ~= boardCards[i] then
-                -- slid out face down after the rake, a beat, then turned one by one
-                local land = boardAt + newIdx * 0.24 + T.boardFly
-                if c.shown == nil then
+    -- The hand is over but the result hasn't arrived yet (it follows within
+    -- a moment): leave the table cards as they are until we know whether
+    -- this is an all-in run-out.
+    local resultPending = done and not (handInfo and handInfo.winners)
+    -- All-in run-out: the hands are turned face up first, then the table
+    -- cards come street by street, with each player's chance to win.
+    local runout = done and handInfo and handInfo.showdown and handInfo.runFrom and handInfo.revealedHoles
+        and anim.runNo ~= v.handNo
+    if runout then
+        anim.runNo = v.handNo
+        local steps, at, k, group = {}, T.runHoles, 0, nil
+        for i = 1, 5 do
+            local c = UI.board[i]
+            if boardCards[i] and c.target ~= boardCards[i] then
+                local g = (i <= 3) and 1 or (i - 2)          -- flop, turn, river
+                if g ~= group then
+                    if group then at = at + T.runStreet end
+                    group, k = g, 0
+                end
+                local land = at + k * 0.24 + T.boardFly
+                if c.shown == nil or type(c.shown) ~= "string" then
                     Fly(UI.felt, "card", DECK_XY[1], DECK_XY[2], (i - 3) * 62, -8,
                         { dur = T.boardFly, arc = 12, delay = land - T.boardFly, launch = "card_deal" })
                 end
-                c:FlipTo(boardCards[i], land, T.boardWait + newIdx * (T.boardGap - 0.24))
+                local turn = T.boardWait + k * (T.boardGap - 0.24)
+                c:FlipTo(boardCards[i], land, turn)
+                steps[g] = { at = land + turn + 2 * FLIP_HALF, cards = i }
+                k = k + 1
                 newIdx = newIdx + 1
             end
-        else
-            c:Reset()
+        end
+        local last = T.runHoles
+        for g = 1, 3 do if steps[g] then last = math.max(last, steps[g].at) end end
+        anim.revealDone = now + last
+        anim.holesAt = now + 0.3
+        UI.StartOdds(v.handNo, handInfo, handInfo.runFrom, 0.3 + 0.25 + 2 * FLIP_HALF)
+        for g = 1, 3 do
+            if steps[g] then UI.StartOdds(v.handNo, handInfo, steps[g].cards, steps[g].at) end
+        end
+    elseif not resultPending then
+        for i = 1, 5 do
+            local c = UI.board[i]
+            if boardCards[i] then
+                if c.target ~= boardCards[i] then
+                    -- slid out face down after the rake, a beat, then turned one by one
+                    local land = boardAt + newIdx * 0.24 + T.boardFly
+                    if c.shown == nil or type(c.shown) ~= "string" then
+                        Fly(UI.felt, "card", DECK_XY[1], DECK_XY[2], (i - 3) * 62, -8,
+                            { dur = T.boardFly, arc = 12, delay = land - T.boardFly, launch = "card_deal" })
+                    end
+                    c:FlipTo(boardCards[i], land, T.boardWait + newIdx * (T.boardGap - 0.24))
+                    newIdx = newIdx + 1
+                end
+            else
+                c:Reset()
+            end
+        end
+        if newIdx > 0 then
+            anim.revealDone = now + boardAt + T.boardFly + T.boardWait + newIdx * T.boardGap + 2 * FLIP_HALF
         end
     end
-    if newIdx > 0 then
-        anim.revealDone = now + boardAt + T.boardFly + T.boardWait + newIdx * T.boardGap + 2 * FLIP_HALF
-    end
     PayWinners(v, handInfo, slotOf)
+    -- Has the table been told who won yet? Not until the cards have turned.
+    local known = done and anim.paid and anim.handNo == v.handNo and GetTime() >= (anim.winAt or 0)
+    UI.winnerKnown = known or not done
 
     -- Pot and labels
     if inHand then
         UI.street:SetText("Hand #" .. v.handNo .. "  ·  " .. Engine.STREET_NAMES[v.street])
         local pots = (not done) and v.pots or {}
+        if done and not known and handInfo and handInfo.pots and #handInfo.pots > 1 then
+            pots = {}       -- the hand is being run out: keep showing what is at stake
+            for i, pt in ipairs(handInfo.pots) do pots[i] = pt.amount end
+        end
         if #pots > 1 then
             -- someone is all-in for less: the main pot and what the others play for beside it
             local side = {}
@@ -3140,9 +3256,6 @@ function UI.RefreshTable()
             if not shown[name] then shown[name], chose[name] = handInfo.revealedHoles[name], true end
         end
     end
-    -- Has the table been told who won yet? Not until the cards have turned.
-    local known = done and anim.paid and anim.handNo == v.handNo and GetTime() >= (anim.winAt or 0)
-    UI.winnerKnown = known or not done
     for _, seat in ipairs(UI.seats) do seat:Hide() end
     for _, b in ipairs(UI.bets) do b:Hide() end
     UI.dealer:Hide()
@@ -3179,6 +3292,8 @@ function UI.RefreshTable()
                 seat:SetTag("FOLD", 0.42, 0.42, 0.42)
             elseif p and known and handInfo and handInfo.showdown and not shown[s.name] then
                 seat:SetTag("MUCK", 0.42, 0.42, 0.42)
+            elseif p and not known and UI.odds and UI.odds.no == v.handNo and UI.odds.pct[s.name] and not p.folded then
+                seat:SetTag(UI.odds.pct[s.name] .. "% TO WIN", 0.16, 0.36, 0.62)
             elseif p and p.allin then
                 seat:SetTag("ALL-IN", 0.8, 0.12, 0.14)
             elseif p and p.last and TAGS[p.last] then
@@ -3197,6 +3312,7 @@ function UI.RefreshTable()
         seat:SetAlpha((p and p.folded and not chose[s.name]) and 0.6 or 1)
 
         -- Cards
+        seat:SetBig(done and shown[s.name] ~= nil and s.name ~= sess.me)
         local c1, c2 = seat.cards[1], seat.cards[2]
         if not p or dealing or (p.folded and not chose[s.name]) then
             c1:Reset(); c2:Reset()
@@ -3210,6 +3326,9 @@ function UI.RefreshTable()
         elseif shown[s.name] then
             local cs = Cards.Split(shown[s.name])
             local wait = math.max(T.showWait, (anim.revealDone or 0) - GetTime() + 0.3)
+            if anim.runNo == v.handNo and anim.holesAt then      -- all-in run-out: hands first
+                wait = math.max(0, anim.holesAt - GetTime())
+            end
             c1:FlipTo(cs[1], 0, wait); c2:FlipTo(cs[2], 0, wait + 0.25)
         else
             c1:FlipTo("back"); c2:FlipTo("back")
@@ -3307,7 +3426,7 @@ function UI.RefreshTable()
         UI.topupBtn:SetSelected(not mySeat.topup)
     end
     local started = v.tourney and v.handNo > 0
-    UI.inviteBtn:SetShown(sess.isHost and #v.seats < (v.maxSeats or 6) and not started)
+    UI.inviteBtn:SetShown(sess.isHost and #v.seats < (v.maxSeats or 6) and not started and not sess.practice)
     -- Show my cards: the hand is over, I was dealt in, and they are still hidden.
     local canShowCards = done and handInfo and handInfo.done and handInfo.hole and handInfo.revealedHoles
         and meP and not shown[sess.me] and known and true or false

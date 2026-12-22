@@ -199,3 +199,107 @@ function Cards.HandName(cards)
     local _, cat = Cards.Best(cards)
     return Cards.HAND_NAMES[cat]
 end
+
+---------------------------------------------------------------------------
+-- Win chances when the hands are face up (an all-in being run out)
+---------------------------------------------------------------------------
+
+-- A job that works out each hand's chance to win from here. It is cut into
+-- steps so the game never stalls: call job:Step(n) until it returns true,
+-- then read job:Result() (a list of 0..1, ties shared).
+--   holes  list of hole-card strings ("AsKd"), board  list of cards so far
+-- With one or two cards to come every outcome is counted; before the flop
+-- a fixed number are sampled, from a generator seeded by the cards so
+-- that every player's screen shows the same numbers.
+function Cards.EquityJob(holes, board, samples)
+    local used, seed = {}, 7
+    local function mark(c)
+        used[c] = true
+        seed = (seed * 31 + Cards.Rank(c) * 4 + Cards.SUITS:find(Cards.Suit(c), 1, true)) % 2147483647
+    end
+    local hands = {}
+    for i, h in ipairs(holes) do
+        hands[i] = Cards.Split(h)
+        for _, c in ipairs(hands[i]) do mark(c) end
+    end
+    for _, c in ipairs(board) do mark(c) end
+    local deck = {}
+    for _, c in ipairs(Cards.NewDeck()) do if not used[c] then deck[#deck + 1] = c end end
+    local need = 5 - #board
+    local job = { wins = {}, total = 0 }
+    for i = 1, #hands do job.wins[i] = 0 end
+
+    local function score(extra)
+        local best, winners = -1, {}
+        for i, hand in ipairs(hands) do
+            local cards = { hand[1], hand[2] }
+            for k = 3, #hand do cards[#cards + 1] = hand[k] end
+            for _, c in ipairs(board) do cards[#cards + 1] = c end
+            for _, c in ipairs(extra) do cards[#cards + 1] = c end
+            local s = Cards.Best(cards)
+            if s > best then best, winners = s, { i }
+            elseif s == best then winners[#winners + 1] = i end
+        end
+        for _, i in ipairs(winners) do job.wins[i] = job.wins[i] + 1 / #winners end
+        job.total = job.total + 1
+    end
+
+    local n = #deck
+    local exact = need <= 2
+    local i1, i2 = 1, 2             -- exact: next pair (or single) to count
+    local left = samples or 400     -- sampled: boards still to draw
+    local function rand(m)          -- 1..m
+        seed = (seed * 48271) % 2147483647
+        return (seed % m) + 1
+    end
+
+    function job:Step(count)
+        if need == 0 then
+            if self.total == 0 then score({}) end
+            return true
+        end
+        for _ = 1, count do
+            if exact then
+                if need == 1 then
+                    if i1 > n then return true end
+                    score({ deck[i1] })
+                    i1 = i1 + 1
+                else
+                    if i1 >= n then return true end
+                    score({ deck[i1], deck[i2] })
+                    i2 = i2 + 1
+                    if i2 > n then i1 = i1 + 1 i2 = i1 + 1 end
+                end
+            else
+                if left <= 0 then return true end
+                left = left - 1
+                -- draw `need` different cards by a partial shuffle
+                local extra = {}
+                for k = 1, need do
+                    local j = k - 1 + rand(n - k + 1)
+                    deck[k], deck[j] = deck[j], deck[k]
+                    extra[k] = deck[k]
+                end
+                score(extra)
+            end
+        end
+        if exact then
+            return (need == 1 and i1 > n) or (need == 2 and i1 >= n)
+        end
+        return left <= 0
+    end
+
+    function job:Result()
+        local out = {}
+        for i = 1, #hands do out[i] = self.total > 0 and self.wins[i] / self.total or 0 end
+        return out
+    end
+    return job
+end
+
+-- The whole job at once (tests, and small cases).
+function Cards.Equity(holes, board, samples)
+    local job = Cards.EquityJob(holes, board, samples)
+    while not job:Step(1000) do end
+    return job:Result()
+end

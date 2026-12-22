@@ -191,6 +191,40 @@ do
   assert(U.seats[slot].cards[1].target ~= "back" and U.seats[slot].cards[1].target ~= nil, "Bob's cards face up on Alice's table")
   print("show cards ok")
 end
+-- all-in run-out: hands face up first, win chances shown, then the table cards
+do
+  local U = ns.UI
+  local found, seenNo, since = nil, nil, 0
+  for i = 1, 4000 do
+    advance(0.1); pump()
+    local h = alice.hand
+    if h and h.done and h.showdown and h.runFrom then found = h break end
+    if h and h.no ~= seenNo then seenNo, since = h.no, GetTime() end
+    local o, bo = alice:MyOptions(), bob:MyOptions()
+    if GetTime() - since < 7 then        -- let the deal finish before anyone acts
+    elseif o then
+      if o.canRaise and alice.view.street == 0 then alice:Act("raise", o.maxTo) else alice:Act(o.check and "check" or "call") end
+      pump()
+    elseif bo then bob:Act(bo.check and "check" or "call") pump() end
+  end
+  assert(found and found.runFrom == 0, "an all-in before the flop was run out")
+  U.Refresh()
+  local slot = U.slotOf.Bob
+  local bobCard, river = U.seats[slot].cards[1], U.board[5]
+  advance(1.2); U.Refresh()
+  assert(type(bobCard.shown) == "string" and bobCard.shown ~= "back", "Bob's hand is face up straight away")
+  assert(type(river.shown) ~= "string" or river.shown == "back", "the river is not out yet")
+  assert(U.winnerKnown == false, "no winner named yet")
+  for _ = 1, 12 do advance(0.1) end
+  assert(U.odds and U.odds.no == found.no and U.odds.pct.Bob and U.odds.pct[alice.me], "win chances are shown")
+  assert(U.odds.pct.Bob + U.odds.pct[alice.me] >= 99 and U.odds.pct.Bob + U.odds.pct[alice.me] <= 101)
+  assert(U.winnerKnown == false)
+  for _ = 1, 140 do advance(0.1) end
+  U.Refresh()
+  assert(river.shown == found.fullBoard:sub(9, 10), "the river came last")
+  assert(U.winnerKnown == true, "then the winner is named")
+  print("all-in run-out ok")
+end
 -- watching: Alice leaves her seat and watches Bob play Cy
 do
   local U = ns.UI

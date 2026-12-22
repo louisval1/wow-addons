@@ -10,6 +10,8 @@
 - New: player record (trophy button, or `/holdem record`). Lifetime hands played and won, showdowns, biggest pot, best hand, tournaments and knock-outs, kept between sessions.
 - New: 8 achievements with painted badges, shown in the player record, with a pop-up when one unlocks.
 - New: guild top 10 in the player record, ranked by tournaments won, hands won or biggest pot. Each player's addon shares its own record with the guild.
+- All-in hands are played face up. When no more betting is possible, every hand still in is turned over at once, each seat shows its chance to win, and the table cards then come street by street with the chances updating. Hands are never mucked in a run-out. Other players' face-up cards are drawn larger so they can be read across the table.
+- New: practice mode. Pick "Practice" next to Party and Guild in the lobby and open the table: computer players fill the other seats. Nothing is sent to anyone and practice hands don't count towards your record.
 
 ## 1.6.8 (production, 2026-12-21)
 

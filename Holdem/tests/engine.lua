@@ -58,7 +58,7 @@ P.A.hole="AsAh"; P.B.hole="KsKh"; P.C.hole="2c7d"; h.fullBoard="AdKd9c4s3h"
 assert(e:Act("A","raise",100)) -- all in
 assert(P.A.allin)
 assert(e:Act("B","raise",300)) -- all in
-do local live = e:Pots() assert(#live == 2 and live[1] == 210 and live[2] == 200, "live pots " .. table.concat(live, ",")) end
+do local live = e:Pots() assert(#live == 1 and live[1] == 210, "an unmatched all-in is not a side pot yet: " .. table.concat(live, ",")) end
 assert(e:Act("C","call"))
 assert(h.street==4, "ran out")
 -- A wins main 300, B wins side 400, C gets nothing back (called 300 exactly)

@@ -124,6 +124,7 @@ function Session:ResetTable()
     self.spectating = nil    -- watching a table without a seat
     self.champSaid = nil
     self.tableKOs, self.tourneyCounted = nil, nil
+    self.practice, self.bots = nil, nil
     self.closing = nil       -- { champ=, at= } once the game is won and the table is about to close
     self.timeouts = {}       -- host: turns each player has missed in a row
     self.versionSeen = {}    -- host: players already told about a version gap
@@ -156,11 +157,12 @@ end
 ---------------------------------------------------------------------------
 
 function Session:HostBroadcast(msg)
-    self.env.net.Broadcast(msg, self.scope)
+    if not self.practice then self.env.net.Broadcast(msg, self.scope) end      -- a practice table is private
     self:OnPlayerMessage(msg, self.me)       -- loopback for the host's own seat
 end
 
 function Session:HostSendTo(name, msg)
+    if self.bots and self.bots[name] then return end        -- computer players have no addon to tell
     if name == self.me then
         self:OnPlayerMessage(msg, self.me)
     else
@@ -218,12 +220,31 @@ function Session:OpenTable(opts)
     self.pace = Session.PACES[opts.pace] and opts.pace or "normal"
     self.levelStart = nil
     self.engine.seats[1].muck = self.muckPref and true or nil
+    if opts.practice then
+        -- Practice: a private table against computer players. Nothing is
+        -- sent to anyone and nothing counts towards the lifetime record.
+        self.practice, self.bots, self.scope = true, {}, "group"
+        local n = math.max(1, math.min(self.engine.maxSeats - 1, tonumber(opts.bots) or 3))
+        for i = 1, n do
+            local bot = Session.BOTS[i]
+            if self.engine:AddPlayer(bot.name) then self.bots[bot.name] = bot end
+        end
+        self:BroadcastState("Practice table opened. Nothing here counts towards your record.")
+        if self.engine.tourney == 0 then
+            local e = self.engine
+            self.env.after(2, function()
+                if self.isHost and self.engine == e and not e.hand and e:CanStart() then self:StartHand() end
+            end)
+        end
+        return true
+    end
     self:AdvertiseTable()
     self:BroadcastState(self.me .. " opened a table.")
     return true
 end
 
 function Session:AdvertiseTable(target)
+    if self.practice then return end
     local e = self.engine
     local msg = join("T", e.sb, e.bb, e.stack, e.maxSeats, #e.seats, self.scope, e.rebuys,
         e.tourney, (e.tourney > 0 and e.handNo > 0) and 1 or 0)
@@ -291,6 +312,132 @@ function Session:LastStanding()
     return left and left.name
 end
 
+---------------------------------------------------------------------------
+-- Practice mode: computer players
+---------------------------------------------------------------------------
+
+-- loose: how light they call; bold: how often they bet and bluff.
+Session.BOTS = {
+    { name = "Grukka", loose = 0.7, bold = 0.6, art = "Ks" },
+    { name = "Lunaria", loose = 0.3, bold = 0.3, art = "Qh" },
+    { name = "Dorgrim", loose = 0.5, bold = 0.2, art = "Kc" },
+    { name = "Zanjira", loose = 0.6, bold = 0.5, art = "Jd" },
+    { name = "Brakka", loose = 0.4, bold = 0.7, art = "Kd" },
+}
+Session.BOT_THINK = { 1.4, 3.2 }       -- seconds a computer player takes
+
+-- How good the bot's hand looks, 0..1. A rule of thumb, not a solver.
+function Session.BotStrength(hole, board)
+    local c = Cards.Split(hole)
+    local r1, r2 = Cards.Rank(c[1]), Cards.Rank(c[2])
+    if r1 < r2 then r1, r2 = r2, r1 end
+    local suited = Cards.Suit(c[1]) == Cards.Suit(c[2])
+    local b = Cards.Split(board or "")
+    if #b == 0 then
+        if r1 == r2 then return math.min(1, 0.5 + r1 / 28) end
+        local s = (r1 + r2) / 40
+        if suited then s = s + 0.06 end
+        if r1 - r2 <= 2 then s = s + 0.04 end
+        if r1 == 14 then s = s + 0.08 end
+        return math.min(0.95, s)
+    end
+    local all = { c[1], c[2] }
+    for _, x in ipairs(b) do all[#all + 1] = x end
+    local _, cat, five = Cards.Best(all)
+    local _, boardCat = nil, 0
+    if #b >= 5 then _, boardCat = Cards.Best(b) end
+    local mine = false      -- does the made hand use one of my cards?
+    for _, x in ipairs(five) do if x == c[1] or x == c[2] then mine = true end end
+    local s
+    if cat >= 7 then s = 0.95
+    elseif cat == 6 then s = 0.87
+    elseif cat == 5 then s = 0.82
+    elseif cat == 4 then s = 0.75
+    elseif cat == 3 then s = 0.62
+    elseif cat == 2 then
+        local top = 0
+        for _, x in ipairs(b) do top = math.max(top, Cards.Rank(x)) end
+        local pairRank = 0
+        if r1 == r2 then pairRank = r1 else
+            for _, x in ipairs(b) do
+                local r = Cards.Rank(x)
+                if r == r1 or r == r2 then pairRank = math.max(pairRank, r) end
+            end
+        end
+        if pairRank == 0 then s = 0.22                  -- the pair is on the board
+        elseif pairRank >= top then s = 0.55
+        else s = 0.36 + pairRank / 100 end
+    else
+        s = 0.12 + (r1 >= 13 and 0.06 or 0)
+    end
+    if cat >= 3 and (not mine or cat == boardCat) then s = math.min(s, 0.3) end   -- playing the board
+    if #b < 5 and cat < 5 then
+        -- four to a flush is worth chasing
+        local suits = {}
+        for _, x in ipairs(all) do local su = Cards.Suit(x) suits[su] = (suits[su] or 0) + 1 end
+        for _, n in pairs(suits) do if n == 4 then s = s + 0.12 end end
+    end
+    return math.min(1, s)
+end
+
+-- What a computer player does: returns kind ("fold", "call", "check",
+-- "raise") and the amount to raise to. rnd is a function giving 0..1.
+function Session.BotDecide(bot, o, s, pot, bb, stack, rnd)
+    local function raiseTo(frac)
+        local to = math.floor((o.maxTo - stack) + o.call + pot * frac + 0.5)     -- my bet so far + call + a share of the pot
+        to = math.max(o.minTo, math.min(o.maxTo, to))
+        return "raise", to
+    end
+    if o.check then
+        if o.canRaise and (s > 0.62 or rnd() < bot.bold * 0.18) then return raiseTo(0.5 + rnd() * 0.25) end
+        return "check"
+    end
+    local odds = o.call / (pot + o.call)
+    local need = odds + 0.14 - bot.loose * 0.12
+    if o.call > stack * 0.4 then need = math.max(need, 0.62 - bot.loose * 0.1) end       -- a big call needs a real hand
+    if s > 0.8 and o.canRaise and rnd() < 0.35 + bot.bold * 0.4 then return raiseTo(0.6 + rnd() * 0.3) end
+    if s >= need or (o.call <= bb and s > 0.25) then return "call" end
+    return "fold"
+end
+
+-- Host: if it is a computer player's turn, it acts after a short think.
+function Session:BotTurn(key)
+    if not self.bots then return end
+    local e = self.engine
+    local h = e.hand
+    local p = h.order[h.toAct]
+    local bot = p and self.bots[p.name]
+    if not bot then return end
+    local rnd = self.env.rnd or math.random
+    local think = Session.BOT_THINK[1] + rnd() * (Session.BOT_THINK[2] - Session.BOT_THINK[1])
+    self.env.after(think, function()
+        if not self.isHost or self.engine ~= e or e.hand ~= h then return end
+        local o = e:Options()
+        if not o or o.name ~= p.name then return end
+        if (h.no .. ":" .. h.toAct .. ":" .. h.street .. ":" .. h.currentBet) ~= key then return end
+        local s = Session.BotStrength(p.hole, h.board)
+        local kind, amount = Session.BotDecide(bot, o, s, e:Pot(), e.bb, p.seat.chips, rnd)
+        if kind == "check" or kind == "call" then
+            kind = o.check and "check" or "call"
+        end
+        if not self:HostAct(p.name, kind, amount) then
+            self:HostAct(p.name, o.check and "check" or "fold")
+        end
+    end)
+end
+
+-- Host, between hands: a computer player out of chips buys back in when
+-- the table allows it, and one with chips sometimes reacts to the hand.
+function Session:BotUpkeep()
+    if not self.bots then return end
+    local e = self.engine
+    for _, seat in ipairs(e.seats) do
+        if self.bots[seat.name] and seat.chips == 0 and e.tourney == 0 then
+            if e:Rebuy(seat.name) then self:BroadcastState(seat.name .. " buys back in.") end
+        end
+    end
+end
+
 -- Host, optional: a big moment at the table is told in guild (or group)
 -- chat, once the hand has been seen. At most one line a minute.
 Session.HIGHLIGHT_EVERY = 60
@@ -324,6 +471,7 @@ function Session:Highlight(h)
 end
 
 function Session:PostHighlights(h, showdown, hold)
+    if self.practice then return end
     if not (self.env.highlights and self.env.highlights()) or not self.env.net.Chat then return end
     local hl = self:Highlight(h)
     if not hl then return end
@@ -394,7 +542,7 @@ end
 -- Host: what is needed to put the table back after a /reload. Taken only
 -- between hands, so a hand cut off by the reload is simply called off.
 function Session:SaveTable()
-    if not self.isHost or not self.env.save then return end
+    if not self.isHost or not self.env.save or self.practice then return end
     local e = self.engine
     if e.hand and e.hand.street < Engine.DONE then return end
     local seats = {}
@@ -469,6 +617,7 @@ function Session:StartTurnTimer()
     local h = self.engine.hand
     local key = h.no .. ":" .. h.toAct .. ":" .. h.street .. ":" .. h.currentBet
     if self.timerKey == key then return end
+    self:BotTurn(key)
     self.timerKey = key
     -- Sitting out in a tournament: still dealt in, folded straight away.
     local cur = h.order[h.toAct]
@@ -530,7 +679,11 @@ function Session:StartHand(manual)
     local h = self.engine.hand
     self:HostBroadcast(join("H", h.no, commit))
     local no = h.no
-    self.env.after(Session.SEED_WAIT, function() self:DealIfReady(no, true) end)
+    if self.practice then
+        self.env.after(0.5, function() self:DealIfReady(no, true) end)     -- no seeds to wait for
+    else
+        self.env.after(Session.SEED_WAIT, function() self:DealIfReady(no, true) end)
+    end
     return true
 end
 
@@ -539,7 +692,7 @@ function Session:DealIfReady(no, force)
     if not h or h.no ~= no or h.street ~= -1 then return end
     if not force then
         for _, p in ipairs(h.order) do
-            if not h.seeds[p.name] and not self:IsMe(p.name) then return end
+            if not h.seeds[p.name] and not self:IsMe(p.name) and not (self.bots and self.bots[p.name]) then return end
         end
     end
     self.engine:Deal()
@@ -581,7 +734,14 @@ function Session:AfterChange(event)
         local showdown = not h.results.uncontested
         local runout = math.max(0, #(h.board or "") / 2 - (self.boardShown or 0))
         local pace = Session.PACES[self.pace] or Session.PACES.normal
-        local wait = showdown and (pace[2] + runout) or pace[1]
+        -- An all-in run-out is shown street by street with the hands face
+        -- up, which takes longer than a board that is already out.
+        local streets = 0
+        if showdown and runout > 0 then
+            local seen = self.boardShown or 0
+            streets = (seen < 3 and 1 or 0) + (seen < 4 and 1 or 0) + 1
+        end
+        local wait = showdown and (pace[2] + runout + streets * 2) or pace[1]
         self:BroadcastState(event)
         local winners, shown = {}, {}
         for _, w in ipairs(h.results.winners) do
@@ -593,7 +753,8 @@ function Session:AfterChange(event)
             pots[#pots + 1] = pt.amount .. ":" .. table.concat(pt.winners, "+")
         end
         self:HostBroadcast(join("R", h.no, h.secret, table.concat(winners, ";"),
-            table.concat(h.results.shown, ","), wait, showdown and "s" or "", table.concat(pots, ";")))
+            table.concat(h.results.shown, ","), wait, showdown and "s" or "", table.concat(pots, ";"),
+            (showdown and runout > 0) and (self.boardShown or 0) or ""))
         -- Tournament: say who went out, and who won it all.
         local outs = {}
         for _, o in ipairs(h.results.out or {}) do
@@ -606,7 +767,7 @@ function Session:AfterChange(event)
         -- Said only once the showdown has been seen, so it doesn't give the
         -- result away while the cards are still turning.
         local text = table.concat(outs, " ")
-        local hold = showdown and math.max(0, math.min(wait - 1, 9 + runout)) or 3
+        local hold = showdown and math.max(0, math.min(wait - 1, 9 + runout + streets * 2)) or 3
         self:PostHighlights(h, showdown, hold)
         local last = self:LastStanding()
         if last then
@@ -625,6 +786,7 @@ function Session:AfterChange(event)
             if not self.isHost or self.paused then return end
             local cur = self.engine.hand
             if cur and cur.no ~= no then return end
+            self:BotUpkeep()
             if self.engine:CanStart() then self:StartHand() end
         end)
     else
@@ -902,6 +1064,7 @@ function Session:RemovePlayer(name, event)
 end
 
 function Session:Reachable(name)
+    if self.bots and self.bots[name] then return true end
     local net = self.env.net
     if net.Reachable then return net.Reachable(name, self.scope) end
     if net.InGroupWith then return net.InGroupWith(name) end
@@ -1177,6 +1340,7 @@ function Session:OnPlayerMessage(body, sender)
         end
         h.shown = (f[5] or "") ~= "" and split(f[5], ",") or {}
         h.showdown = f[7] == "s" or #h.shown > 1
+        h.runFrom = tonumber(f[9])       -- all-in run-out: table cards out when the betting ended
         h.pots = {}
         for entry in (f[8] or ""):gmatch("[^;]+") do
             local amount, names = entry:match("^(%d+):(.+)$")

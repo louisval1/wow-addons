@@ -440,6 +440,7 @@ function Engine:Advance(includeCurrent)
     local canAct = 0
     for _, q in ipairs(h.order) do if self:CanAct(q) then canAct = canAct + 1 end end
     if canAct <= 1 then
+        h.ranOut = true      -- no more betting possible: hands go face up
         return self:Advance()
     end
 end
@@ -465,11 +466,14 @@ function Engine:Pots()
     table.sort(caps)
     local out, floor = {}, 0
     local function slice(cap)
-        local amount = 0
+        local amount, givers = 0, 0
         for _, p in ipairs(h.order) do
-            amount = amount + math.max(0, math.min(p.total, cap) - floor)
+            local part = math.max(0, math.min(p.total, cap) - floor)
+            amount = amount + part
+            if part > 0 then givers = givers + 1 end
         end
-        if amount > 0 then out[#out + 1] = amount end
+        -- chips only one player has put in are an unmatched bet, not a pot
+        if amount > 0 and (givers > 1 or #out == 0) then out[#out + 1] = amount end
         floor = cap
     end
     for _, cap in ipairs(caps) do if cap > floor then slice(cap) end end
@@ -565,7 +569,7 @@ function Engine:Finish()
         -- A beaten player who chose "muck losing hands" keeps theirs hidden.
         results.mucked = {}
         for _, p in ipairs(alive) do
-            if (p.won or 0) == 0 and p.seat.muck and p ~= h.aggressor then
+            if (p.won or 0) == 0 and p.seat.muck and p ~= h.aggressor and not h.ranOut then
                 results.mucked[#results.mucked + 1] = p.name
             else
                 results.shown[#results.shown + 1] = p.name
