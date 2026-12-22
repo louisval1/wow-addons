@@ -686,6 +686,12 @@ local function SetEmote(tex, i)
     tex:SetTexCoord(col / 8, (col + 1) / 8, row / 4, (row + 1) / 4)
 end
 
+-- emotes_anim.blp: the sixteen reactions as 4-frame loops, one row each.
+local function SetEmoteFrame(tex, i, frame)
+    tex:SetTexture(PANEL .. "emotes_anim.blp")
+    tex:SetTexCoord(frame / 4, (frame + 1) / 4, (i - 1) / 16, i / 16)
+end
+
 local function Divider(parent, x1, x2, y)
     local t = parent:CreateTexture(nil, "ARTWORK")
     t:SetTexture(LOBBY .. "divider.blp")
@@ -2001,7 +2007,8 @@ local EMOTE_MOVES = {
     function(t) return sin(t * 31), 1.5 * sin(t * 23), 1 + 0.07 * sin(t * 27) * sin(t * 11), 0.04 * sin(t * 19) end,  -- on fire: flickers
 }
 UI.EMOTE_MOVES = EMOTE_MOVES
-UI.EMOTE_HOLD = 2.4        -- seconds a reaction stays up, moving
+UI.EMOTE_HOLD = 2.6        -- seconds a reaction stays up, moving
+UI.EMOTE_FPS = 8           -- painted frames a second
 
 local function Rotate(tex, angle)
     if tex.SetRotation then tex:SetRotation(angle) end
@@ -2237,14 +2244,21 @@ function UI.ShowEmote(name, id, target)
     if not UI.EMOTES[id] then return end
     local sp, gen = EmoteSprite(slot)
     local x, y = UI.EmoteXY(slot)
+    -- the painted frames loop for as long as the emote is up
+    local born, shownFrame = GetTime(), 0
+    SetEmoteFrame(sp.tex, id, 0)
     local function place(size, dy, alpha, dx)
         if sp.gen ~= gen then return end
+        local frame = math.floor((GetTime() - born) * UI.EMOTE_FPS) % 4
+        if frame ~= shownFrame then
+            shownFrame = frame
+            SetEmoteFrame(sp.tex, id, frame)
+        end
         sp:SetSize(size, size)
         sp:ClearAllPoints()
         sp:SetPoint("CENTER", UI.felt, "CENTER", x + (dx or 0), y + (dy or 0))
         if alpha then sp:SetAlpha(alpha) end
     end
-    SetEmote(sp.tex, id)
     place(18, 0, 1)
     sp:Show()
     Sound("emote")

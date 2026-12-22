@@ -109,6 +109,30 @@ if os.path.exists(os.path.join(SRC, "emotes2.png")):
     atlas.save(os.path.join(OUT, "emotes2.tga"))
     print("wrote emotes2", atlas.size)
 
+# Animated reactions (Codex emotes_anim.png): 16 rows, one per reaction, of
+# 4 frames. Every frame of a row is cut with the same box, so the picture
+# does not jump as the frames play.
+if os.path.exists(os.path.join(SRC, "emotes_anim.png")):
+    an = Image.open(os.path.join(SRC, "emotes_anim.png")).convert("RGBA")
+    cell, cols, rows = 128, 4, 16
+    cw, ch = an.width // cols, an.height // rows
+    atlas = Image.new("RGBA", (cols * cell, rows * cell), (0, 0, 0, 0))
+    for r in range(rows):
+        frames = [an.crop((c * cw, r * ch, (c + 1) * cw, (r + 1) * ch)) for c in range(cols)]
+        boxes = [f.getchannel("A").point(lambda a: 255 if a > 24 else 0).getbbox() for f in frames]
+        boxes = [b for b in boxes if b]
+        if not boxes:
+            continue
+        x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+        x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
+        side = max(x1 - x0, y1 - y0)
+        for c, f in enumerate(frames):
+            sq = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+            sq.paste(f.crop((x0, y0, x1, y1)), ((side - (x1 - x0)) // 2, (side - (y1 - y0)) // 2))
+            atlas.paste(sq.resize((cell - 6, cell - 6), Image.LANCZOS), (c * cell + 3, r * cell + 3))
+    atlas.save(os.path.join(OUT, "emotes_anim.tga"))
+    print("wrote emotes_anim", atlas.size)
+
 # Champion emblem (Codex champion.png): shown when a game is won.
 champ = Image.open(os.path.join(SRC, "champion.png")).convert("RGBA").resize((256, 256), Image.LANCZOS)
 champ.save(os.path.join(OUT, "..", "champion.tga"))

@@ -19,3 +19,7 @@ Portraits for practice-mode players: reuse the J, Q and K card art in this folde
 
 Reactions: 1 thumbs up, 2 laughing, 3 shocked, 4 crying, 5 angry, 6 clapping, 7 heart, 8 skull, 9 cool (sunglasses), 10 thinking, 11 sleepy (Zzz, hourglass: hurry up), 12 suspicious (side-eye: bluff?), 13 cheers (tankards), 14 GG (handshake), 15 lucky clover, 16 on fire.
 Throwables: 17 tomato, 18 snowball, 19 rose, 20 mug of ale, 21 fish, 22 cream pie, 23 sack of gold, 24 firework rocket. Landings in the same order: splat, snow burst, petals and hearts, ale splash, dizzy fish, cream splat with cherry, coins and sparkles, firework burst. The in-flight art is upright: rotate or spin it in code.
+
+## Animated reactions (emotes_anim.png)
+
+1024x4096: row n is reaction n (same order as emotes2.png), 4 frames of 256 px left to right, made to loop at about 8 frames a second. Frame 1 of every row is pixel-identical to the still in emotes2.png. Codex edited only the moving part of each still, so the rest of the picture is identical in all 4 frames (no jitter). Art stays inside x/y 12-250 of each cell. Sources are in emotes_anim_src/, stacked by tools/emotes_anim.py.
