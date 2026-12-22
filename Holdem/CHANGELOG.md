@@ -1,25 +1,37 @@
 # Hold'em changelog
 
-## Unreleased (dev builds since 1.6.8)
+## 1.6.9 (production, 2026-12-21)
 
-- Side pots are shown properly. When a player is all-in for less, the table shows "Main pot" and "Side pot" amounts with a second chip pile. After the hand, a main pot and a side pot that go to different players are named separately instead of being called a split pot.
-- New: four-colour deck (blue diamonds, green clubs), in Settings or with `/holdem deck`.
-- New: chip amounts can be shown in big blinds, in Settings or with `/holdem bb`.
-- The emote picker is now one low row above its button, so it no longer covers a seat.
-- New, optional: when you host, a royal flush, straight flush, four of a kind or a pot of 100 big blinds or more can be announced in guild or group chat. Off by default, in Settings. At most one line a minute.
-- New: player record (trophy button, or `/holdem record`). Lifetime hands played and won, showdowns, biggest pot, best hand, tournaments and knock-outs, kept between sessions.
-- New: 8 achievements with painted badges, shown in the player record, with a pop-up when one unlocks.
-- New: guild top 10 in the player record, ranked by tournaments won, hands won or biggest pot. Each player's addon shares its own record with the guild.
-- All-in hands are played face up. When no more betting is possible, every hand still in is turned over at once, each seat shows its chance to win, and the table cards then come street by street with the chances updating. Hands are never mucked in a run-out. Other players' face-up cards are drawn larger so they can be read across the table.
-- New: practice mode. Pick "Practice" next to Party and Guild in the lobby and open the table: computer players fill the other seats. Nothing is sent to anyone and practice hands don't count towards your record.
-- New: the table outlives its host. If the host leaves, or drops out without a word, the next player in seat order takes the table over and play carries on with everyone's chips, the blinds, the rebuy rules and the tournament clock as they were. A hand that was cut off is called off and its bets are handed back. The host's button now reads "Leave table" when others are seated. Players on 1.6.8 or older still see the table close.
-- New: Omaha. Pick "Omaha" in the Game row when you host. Everyone gets four cards, a hand is exactly two of them plus three table cards, and betting is pot-limit (the biggest raise is the size of the pot). Seats, the winner reveal, win chances, hand history, tournaments, practice players and the sealed-deck check all work with four cards. The table title and the lobby list say when a table is Omaha.
-- Practice tables play faster: computer players think for a shorter time and the pause between hands is the short one.
+**New ways to play**
+
+- **Omaha.** Pick "Omaha" in the new Game row when you host. Everyone gets four cards, a hand is exactly two of them plus three table cards, and betting is pot-limit (the biggest raise is the size of the pot). Tournaments, practice, the winner reveal, win chances and the sealed-deck check all work with four cards. The table title and the lobby list say when a table is Omaha.
+- **Practice mode.** Pick "Practice" next to Party and Guild in the lobby and open the table: computer players fill the other seats. Nothing is sent to anyone and practice hands don't count towards your record.
+- **The table outlives its host.** If the host leaves, or drops out without a word, the next player in seat order takes the table over and play carries on with everyone's chips, the blinds, the rebuy rules and the tournament clock as they were. A hand that was cut off is called off and its bets are handed back. The host's button now reads "Leave table" when others are seated. Players still on 1.6.8 or older see the table close instead, so ask your friends to update.
+
+**At the table**
+
+- **All-in hands are played face up.** When no more betting is possible, every hand still in is turned over at once, each seat shows its chance to win, and the table cards then come street by street with the chances updating. Other players' face-up cards are drawn larger so they can be read across the table.
+- **Side pots are shown properly.** When a player is all-in for less, the table shows "Main pot" and "Side pot" amounts with a second chip pile. A main pot and a side pot that go to different players are named separately instead of being called a split pot.
+- **New emotes.** Sixteen repainted, animated reactions instead of eight (new: cool, thinking, hurry up, bluff?, cheers, good game, lucky, on fire). They pop up on the felt beside your seat instead of covering your portrait and name, and each one moves: tears run, steam puffs, foam splashes, flames flicker.
+- **Throw things at other players.** Pick a tomato, snowball, rose, mug of ale, fish, cream pie, sack of gold or firework from the emote picker and click a player, or click a player's portrait first. It spins across the table and hits their portrait with its own effect and sound, and the log says who threw what at whom. Computer players throw back.
+- The emote picker is one row with an arrow for more pages, placed so it covers no seat. A new setting, "Show emotes and things thrown", turns them all off.
+
+**Your record**
+
+- **Player record** (trophy button, or `/holdem record`). Lifetime hands played and won, showdowns, biggest pot, best hand, tournaments and knock-outs, kept between sessions.
+- **8 achievements** with painted badges, shown in the player record, with a pop-up when one unlocks.
+- **Guild top 10** in the player record, ranked by tournaments won, hands won or biggest pot. Each player's addon shares its own record with the guild.
+- **Optional chat highlights.** When you host, a royal flush, straight flush, four of a kind or a pot of 100 big blinds or more can be announced in guild or group chat. Off by default, in Settings. At most one line a minute.
+
+**Comfort options**
+
+- Four-colour deck (blue diamonds, green clubs), in Settings or with `/holdem deck`.
+- Chip amounts can be shown in big blinds, in Settings or with `/holdem bb`.
+
+**Fixes**
+
+- When a hand was checked through very quickly, the third flop card could turn over after the turn and river. Table cards now always turn in order.
 - The winner panel sits a little lower so it no longer covers the top seat's WINNER tag.
-- Fixed: when a hand was checked through very quickly, the third flop card could turn over after the turn and river. Table cards now always turn in order.
-- New emotes. Sixteen repainted reactions instead of eight (new: cool, thinking, hurry up, bluff?, cheers, good game, lucky, on fire), and they now pop up on the felt beside your seat instead of covering your portrait and name. Each one moves in its own way while it is up: the laughing face shakes, the heart beats, the clover spins. They are also painted frame by frame, so tears run, steam puffs, foam splashes and flames flicker.
-- New: throw things at other players. Pick a tomato, snowball, rose, mug of ale, fish, cream pie, sack of gold or firework from the emote picker and click a player (or click a player's portrait first). It flies across the table spinning and hits their portrait with its own effect and sound (their name and chips stay readable), and the log says who threw what at whom. Computer players in practice mode react and throw back.
-- The emote picker is one row with an arrow for more pages, placed so it covers no seat. New setting: "Show emotes and things thrown".
 
 ## 1.6.8 (production, 2026-12-21)
 
