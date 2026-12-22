@@ -135,6 +135,7 @@ local function finish(won, line)
     for _, t in ipairs(G.drops) do t:Hide() end
     G.f:Hide()
     local wished = Sim.Played(p, won, key)
+    ns.Log("game", key, won and "won" or "lost")
     local shells = (won and 8 or 2) + (Sim.Has(p, "sporty") and 3 or 0) + (wished and 10 or 0)
     ns.AddShells(shells)
     ns.db.stats.gamesPlayed = ns.db.stats.gamesPlayed + 1

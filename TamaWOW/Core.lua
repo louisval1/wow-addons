@@ -1,7 +1,7 @@
 -- TamaWOW: shared helpers, saved data and a tiny event bus.
 local ADDON, ns = ...
 ns.NAME = "TamaWOW"
-ns.VERSION = "1.0.0-dev5"
+ns.VERSION = "1.0.0-dev6"
 ns.MEDIA = "Interface\\AddOns\\TamaWOW\\Media\\"
 ns.SOUNDS = "Interface\\AddOns\\TamaWOW\\Sounds\\"
 
@@ -10,7 +10,13 @@ function ns.On(event, fn)
     listeners[event] = listeners[event] or {}
     table.insert(listeners[event], fn)
 end
+local LOGGED = {HATCH = true, EVOLVE = true, DIE = true, MISTAKE = true, SICK = true, POOP = true, SLEEP = true,
+                WAKE = true, CALL = true, WISH = true, WISH_END = true, ELDER = true, MATED = true, FAKE = true}
 function ns.Fire(event, ...)
+    if LOGGED[event] and ns.Log then
+        local a, b = select(2, ...)
+        ns.Log(event, type(a) ~= "table" and a or nil, type(b) ~= "table" and b or nil)
+    end
     local list = listeners[event]
     if not list then return end
     for i = 1, #list do list[i](...) end
@@ -61,6 +67,11 @@ local DEFAULTS = {
         mini = true,         -- little pet bubble while the device is closed
         scale = 1,
         bg = "shore",
+        voice = true,        -- little "mrglglgl" calls
+        alerts = "all",      -- chat reminders: all, important (sick/hungry), off
+        repeatMin = 0,       -- remind again every N minutes while it still calls (0 = once)
+        weather = true,      -- real night by your clock and zone weather on the screen
+        minimap = {angle = 200, hide = false},
     },
     shells = 20,
     pantry = {},             -- bought food: key -> count
@@ -73,7 +84,25 @@ local DEFAULTS = {
     hats = {},               -- hat key -> owned
     zones = {},              -- map ids visited (for "new zone" rewards)
     daily = {},              -- day, earned: adventure shells today
+    colours = {},            -- colour variant -> times hatched
+    streak = {count = 0, best = 0},  -- days in a row you visited
+    holidays = {},           -- holiday key .. year -> celebrated
+    log = {},                -- playtest log (see ns.Log, /tama log)
 }
+
+-- Playtest log: a small ring of events with the pet's state, so testers can
+-- send their SavedVariables and timers can be tuned from real play.
+ns.LOG_MAX = 1500
+function ns.Log(kind, a, b)
+    local db = ns.db
+    if not db or not db.log then return end
+    local p = db.pet or {}
+    local log = db.log
+    log[#log + 1] = string.format("%d|%s|%s|%d|%.1f|%.1f|%d|%d|%s|%s", time and time() or 0, kind, p.stage or "-",
+        math.floor(p.age or 0), p.hunger or 0, p.happy or 0, p.total or 0, math.floor(p.weight or 0),
+        tostring(a or ""), tostring(b or ""))
+    while #log > ns.LOG_MAX do table.remove(log, 1) end
+end
 
 local function fill(dst, src)
     for k, v in pairs(src) do

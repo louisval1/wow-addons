@@ -23,6 +23,14 @@ def texture(folder, name):
             if os.path.exists(path):
                 im = Image.open(path).convert("RGBA")
                 break
+        if im is None and name.isdigit():
+            # a game icon file id (bag items): stand-in square
+            from PIL import ImageDraw
+            im = Image.new("RGBA", (64, 64), (40, 70, 110, 255))
+            d = ImageDraw.Draw(im)
+            d.rectangle([0, 0, 63, 63], outline=(200, 170, 90, 255), width=4)
+            d.ellipse([14, 22, 46, 42], fill=(150, 200, 230, 255))
+            d.polygon([(44, 32), (56, 22), (56, 42)], fill=(150, 200, 230, 255))
         if im is None and name == "UI-StatusBar":
             im = Image.new("RGBA", (64, 16), (235, 235, 235, 255))
         _cache[name] = im

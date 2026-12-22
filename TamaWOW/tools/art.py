@@ -89,10 +89,41 @@ def pack(src, name, key, base):
     save(sheet, name)
 
 
+def skin_layer(sheet, hue_min=62):
+    """Greyscale copy of only the scaly skin (greens, teals, olives), for the
+    colour variants: the game tints it with SetVertexColor and lays it over
+    the normal frame. Crest, eyes, mouth, belly and props stay out."""
+    import numpy as np
+    a = np.asarray(sheet, np.float32) / 255
+    r, g, b, al = a[..., 0], a[..., 1], a[..., 2], a[..., 3]
+    mx, mn = a[..., :3].max(-1), a[..., :3].min(-1)
+    sat = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-6), 0)
+    hue = np.zeros_like(mx)
+    d = np.maximum(mx - mn, 1e-6)
+    hue = np.where(mx == r, ((g - b) / d) % 6, hue)
+    hue = np.where(mx == g, (b - r) / d + 2, hue)
+    hue = np.where(mx == b, (r - g) / d + 4, hue)
+    hue = hue * 60
+    skin = (hue >= hue_min) & (hue <= 200) & (sat > 0.16) & (mx > 0.12)
+    # soften the mask edge a little so tinted skin blends into the outline
+    m = skin.astype(np.float32)
+    m = (m + np.roll(m, 1, 0) + np.roll(m, -1, 0) + np.roll(m, 1, 1) + np.roll(m, -1, 1)) / 5
+    m = np.where(skin, 1.0, m * 0.6)
+    lum = 0.3 * r + 0.59 * g + 0.11 * b
+    lum = np.clip(lum / 0.62, 0, 1) ** 0.8          # skin mid-tones near 0.8
+    out = np.zeros(a.shape, np.float32)
+    out[..., 0] = out[..., 1] = out[..., 2] = lum
+    out[..., 3] = m * al
+    return Image.fromarray((out * 255).clip(0, 255).astype("uint8"), "RGBA")
+
+
 def pets():
     for key, name in PETS.items():
         pack(load(name), "pet_" + key, key, 0)
         pack(load(name + "_b"), "pet_" + key + "_b", key, 8)
+        for suffix in ("", "_b"):
+            sheet = Image.open(os.path.join(OUT, "pet_" + key + suffix + ".tga")).convert("RGBA")
+            save(skin_layer(sheet, 44 if key == "bog" else 62), "pet_" + key + suffix + "_skin")
 
 
 def anchors():
@@ -239,7 +270,7 @@ def device():
 
 def backgrounds():
     for key in ("shore", "reef", "lagoon", "hut", "westfall", "stranglethorn", "darkshore", "tanaris",
-                "dunmorogh", "barrens"):
+                "dunmorogh", "barrens", "inn", "winterveil", "hallowsend"):
         src = Image.open(os.path.join(SRC, "bg_" + key + ".png")).convert("RGB").resize((1024, 768), Image.LANCZOS)
         im = Image.new("RGB", (1024, 1024), (0, 0, 0))
         im.paste(src, (0, 0))
@@ -249,6 +280,18 @@ def backgrounds():
 def sheets():
     for name in ("icons", "items"):
         save(load(name).resize((512, 512), Image.LANCZOS), name)
+    # dev6 sheets from Codex: coloured eggs, effects, holiday foods
+    save(load("eggs").resize((512, 512), Image.LANCZOS), "eggs")
+    save(load("fx").resize((512, 512), Image.LANCZOS), "fx2")
+    save(load("items2").resize((512, 512), Image.LANCZOS), "items2")
+    # Skin layer for the egg cells (9-11), so eggs take the variant colours.
+    items = load("items").resize((512, 512), Image.LANCZOS)
+    sk = skin_layer(items)
+    out = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    for i in (8, 9, 10):
+        box = ((i % 4) * 128, (i // 4) * 128, (i % 4 + 1) * 128, (i // 4 + 1) * 128)
+        out.paste(sk.crop(box), box[:2])
+    save(out, "egg_skin")
 
 
 if __name__ == "__main__":

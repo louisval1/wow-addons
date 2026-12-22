@@ -26,7 +26,28 @@ Awards.LIST = {
     {key = "gift",     name = "Generous",        text = "Send a friend a gift.",                 reward = 10,  test = function(d) return d.stats.gifts or 0, 1 end},
     {key = "race",     name = "Fastest Fins",    text = "Win a race against a friend.",          reward = 20,  test = function(d) return d.stats.racesWon or 0, 1 end},
     {key = "mate",     name = "True Love",       text = "Pair your murloc with a friend's.",     reward = 30,  test = function(d) return d.stats.mates or 0, 1 end},
+    {key = "colours5", name = "Colourful",       text = "Hatch murlocs in 5 colours.",           reward = 30,  test = function(d) return Awards.Colours(d), 5 end},
+    {key = "special",  name = "Special Bond",    text = "Hatch a special colour from a pair.",   reward = 40,  test = function(d) return Awards.Specials(d), 1 end},
+    {key = "abyss",    name = "Into the Abyss",  text = "Hatch an Abyss murloc.",                reward = 80,  test = function(d) return (d.colours and d.colours.abyss or 0) > 0 and 1 or 0, 1 end},
+    {key = "shiny",    name = "Lucky Shine",     text = "Hatch a shiny murloc.",                 reward = 50,  test = function(d) return d.stats.shinies or 0, 1 end},
+    {key = "fish10",   name = "Fresh Catch",     text = "Feed 10 real fish or foods from your bags.", reward = 25, test = function(d) return d.stats.realFood or 0, 10 end},
+    {key = "streak7",  name = "Loyal Keeper",    text = "Visit your murloc 7 days in a row.",    reward = 40,  test = function(d) return d.streak and d.streak.best or 0, 7 end},
+    {key = "holiday",  name = "Festive Fins",    text = "Celebrate a holiday with your murloc.", reward = 20,  test = function(d) return d.stats.holidays or 0, 1 end},
 }
+
+function Awards.Colours(d)
+    local n = 0
+    for _, k in ipairs(Sim.VARIANT_ORDER) do if d.colours and (d.colours[k] or 0) > 0 then n = n + 1 end end
+    return n
+end
+function Awards.Specials(d)
+    local n = 0
+    for _, k in ipairs(Sim.VARIANT_ORDER) do
+        local v = Sim.VARIANTS[k]
+        if (v.from or v.rare) and d.colours and (d.colours[k] or 0) > 0 then n = n + 1 end
+    end
+    return n
+end
 
 function Awards.FormsRaised(d)
     local n = 0
@@ -79,6 +100,14 @@ ns.On("EVOLVE", function(p, from, to)
     ns.db.album[p.form] = (ns.db.album[p.form] or 0) + 1
     Awards.Bump("adults")
 end)
-ns.On("HATCH", function() if ns.db then Awards.Bump("hatched") end end)
+ns.On("HATCH", function(p)
+    if not ns.db then return end
+    local d = ns.db
+    d.colours = d.colours or {}
+    local v = p and p.variant or "reef"
+    d.colours[v] = (d.colours[v] or 0) + 1
+    if p and p.shiny then d.stats.shinies = (d.stats.shinies or 0) + 1 end
+    Awards.Bump("hatched")
+end)
 ns.On("DIE", function(p, cause) if ns.db and cause == "old age" then Awards.Bump("oldAge") end end)
 ns.On("WISH_END", function(p, ok) if ns.db and ok then Awards.Bump("wishes") end end)

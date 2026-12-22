@@ -57,6 +57,11 @@ function Adv.Update(dt)
     -- rest is worth a little happiness.
     Sim.mods.rest = IsResting and IsResting() or false
     if Sim.mods.rest then
+        local db = ns.db
+        if not db.owned.inn and Sim.Awake(db.pet) then
+            db.owned.inn = true
+            ns.Print((db.pet.name or "Your murloc") .. " loves the inn! New home unlocked: Cosy Inn (Shop).")
+        end
         Adv.restT = (Adv.restT or 0) + dt
         if Adv.restT >= 1800 then
             Adv.restT = 0

@@ -79,8 +79,23 @@ Sim.FOODS = {
     {key = "candy",   name = "Coral Candy",  kind = "snack", happy = 1,  weight = 1, item = 7, cost = 3},
     {key = "fizz",    name = "Bubble Fizz",  kind = "snack", happy = 1,  hunger = 0.5, weight = 1, item = 8, cost = 4},
 }
+-- Holiday treats: on sale in the Feed menu only while the holiday runs.
+Sim.HOLIDAY_FOODS = {
+    {key = "pie",    name = "Pumpkin Pie",      kind = "snack", happy = 2, weight = 2, item2 = "pie",    holiday = "hallows"},
+    {key = "apple",  name = "Candy Apple",      kind = "snack", happy = 1, hunger = 0.5, weight = 1, item2 = "apple", holiday = "hallows"},
+    {key = "ginger", name = "Gingerbread Fish", kind = "snack", happy = 2, weight = 2, item2 = "gingerbread", holiday = "winterveil"},
+    {key = "cocoa",  name = "Hot Cocoa",        kind = "meal",  hunger = 1, happy = 1, weight = 1, item2 = "cocoa", holiday = "winterveil"},
+}
+-- Real items fed from your bags (see Bags.lua).
+Sim.REAL_FOODS = {
+    {key = "realfish", name = "Raw fish",   kind = "meal", hunger = 1.5, happy = 0.5, weight = 1},
+    {key = "rarefish", name = "Rare fish",  kind = "meal", hunger = 1.5, happy = 1.5, weight = 1},
+    {key = "realfood", name = "Food",       kind = "meal", hunger = 1,   weight = 1},
+}
 Sim.FOOD = {}
-for _, f in ipairs(Sim.FOODS) do Sim.FOOD[f.key] = f end
+for _, list in ipairs({Sim.FOODS, Sim.HOLIDAY_FOODS, Sim.REAL_FOODS}) do
+    for _, f in ipairs(list) do Sim.FOOD[f.key] = f end
+end
 
 -- Call keys and which kind of care mistake ignoring them costs.
 Sim.CALLS = {
@@ -95,7 +110,64 @@ Sim.CALL_ORDER = {"sick", "hungry", "unhappy", "lights", "fake"}
 local function between(r) return r[1] + rand() * (r[2] - r[1]) end
 
 -- parents: list of trait lists from the parent(s); each passes one on.
-function Sim.New(gen, blessed, parents)
+-- Colour variants. Five starter eggs; pairing two murlocs of different
+-- colours can give a special colour; any egg can hatch a rare one.
+-- tint multiplies the greyscale skin layer (nil = the natural green).
+Sim.VARIANTS = {
+    reef     = {name = "Reef",     starter = true},
+    coral    = {name = "Coral",    starter = true, tint = {1.00, 0.45, 0.42}, egg = 1},
+    deepsea  = {name = "Deepsea",  starter = true, tint = {0.35, 0.55, 1.00}, egg = 2},
+    sandy    = {name = "Sandy",    starter = true, tint = {1.00, 0.78, 0.38}, egg = 3},
+    dusk     = {name = "Dusk",     starter = true, tint = {0.70, 0.45, 1.00}, egg = 4},
+    -- specials, only from pairing two colours
+    sunset   = {name = "Sunset",   tint = {1.00, 0.58, 0.22}, from = {"coral", "sandy"}},
+    seafoam  = {name = "Seafoam",  tint = {0.45, 1.00, 0.85}, from = {"deepsea", "sandy"}},
+    orchid   = {name = "Orchid",   tint = {1.00, 0.45, 0.90}, from = {"coral", "deepsea"}},
+    midnight = {name = "Midnight", tint = {0.28, 0.32, 0.75}, from = {"deepsea", "dusk"}},
+    pearl    = {name = "Pearl",    tint = {1.00, 0.97, 0.92}, from = {"sandy", "dusk"}},
+    -- very rare: pair two specials
+    abyss    = {name = "Abyss",    tint = {0.32, 0.28, 0.42}, rare = true},
+}
+Sim.VARIANT_ORDER = {"reef", "coral", "deepsea", "sandy", "dusk", "sunset", "seafoam", "orchid", "midnight",
+                     "pearl", "abyss"}
+Sim.STARTERS = {"reef", "coral", "deepsea", "sandy", "dusk"}
+Sim.SHINY_CHANCE = 1 / 50     -- any egg: a sparkly "shiny" murloc
+Sim.SPECIAL_CHANCE = 0.7
+Sim.ABYSS_CHANCE = 0.5
+
+function Sim.Variant(p) return Sim.VARIANTS[p and p.variant or "reef"] or Sim.VARIANTS.reef end
+function Sim.Tint(key) local v = Sim.VARIANTS[key or "reef"]; return v and v.tint end
+
+-- The special a pair of colours makes, if any.
+function Sim.SpecialOf(a, b)
+    for _, key in ipairs(Sim.VARIANT_ORDER) do
+        local f = Sim.VARIANTS[key].from
+        if f and ((f[1] == a and f[2] == b) or (f[1] == b and f[2] == a)) then return key end
+    end
+end
+
+-- The colour of the next egg from its parents (b = the mate's colour).
+-- Same + same keeps it; the listed pairs usually make their special; two
+-- specials can make a very rare Abyss; otherwise one parent's colour.
+function Sim.EggVariant(a, b, roll)
+    roll = roll or rand()
+    a = Sim.VARIANTS[a or ""] and a or "reef"
+    if not b or not Sim.VARIANTS[b] then return a end
+    if a == b then return a end
+    local va, vb = Sim.VARIANTS[a], Sim.VARIANTS[b]
+    if (va.from or va.rare) and (vb.from or vb.rare) and roll < Sim.ABYSS_CHANCE then return "abyss" end
+    local special = Sim.SpecialOf(a, b)
+    if special and roll < Sim.SPECIAL_CHANCE then return special end
+    return (roll * 10) % 1 < 0.5 and a or b
+end
+
+-- At hatching, about 1 egg in 50 is a shiny: it sparkles all its life.
+function Sim.RollShiny(p, roll)
+    p.shiny = (roll or rand()) < Sim.SHINY_CHANCE or nil
+    return p.shiny
+end
+
+function Sim.New(gen, blessed, parents, variant)
     local traits = {}
     for _, pt in ipairs(parents or {}) do
         if #pt > 0 and #traits < 2 then
@@ -106,6 +178,7 @@ function Sim.New(gen, blessed, parents)
     if #traits == 0 then traits[1] = Sim.TRAIT_ORDER[rand(#Sim.TRAIT_ORDER)] end
     return {
         traits = traits, tricks = {}, wishIn = 20 * 60, wishes = 0,
+        variant = Sim.VARIANTS[variant or ""] and variant or "reef",
         stage = "egg", gen = gen or 1, eggT = Sim.EGG_TIME,
         age = 0, stageAge = 0,
         hunger = Sim.MAX, happy = Sim.MAX,
@@ -141,6 +214,7 @@ local function hatch(p)
     p.weight = Sim.STAGES.baby.weight
     p.hunger, p.happy = 2, 2
     p.poopIn = between(Sim.STAGES.baby.poop)
+    Sim.RollShiny(p)
     Fire("HATCH", p)
 end
 
@@ -211,6 +285,7 @@ function Sim.Tick(p, dt, online, canDie, busy, safe)
     p.traits = p.traits or {}
     if p.stage == "dead" then return end
     if p.stage == "egg" then
+        if p.picking then return end -- waiting for you to choose an egg
         p.eggT = p.eggT - dt
         if p.eggT <= 0 then hatch(p) end
         return
@@ -479,5 +554,5 @@ end
 function Sim.Memorial(p)
     return {name = p.name or "?", form = Sim.Title(p),
             age = p.age, gen = p.gen, cause = p.cause, when = time and time() or 0,
-            sheet = p.lastSheet, traits = p.traits}
+            sheet = p.lastSheet, traits = p.traits, variant = p.variant}
 end

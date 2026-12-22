@@ -1,5 +1,19 @@
 # TamaWOW changelog
 
+## 1.0.0-dev6 (2026-12-22)
+- Murloc colours: a new game starts with a choice of five eggs (Reef, Coral, Deepsea, Sandy, Dusk), and the murloc hatches in that colour in every pose and form.
+- Pairing two murlocs of different colours can lay a special egg: Sunset, Seafoam, Orchid, Midnight or Pearl. Any pairing of special colours can give the rare Abyssal, and every hatch has a 1 in 50 chance to be shiny (sparkles).
+- New status book pages: Tree (the evolution path), Colours (every colour, with hints for the ones you haven't hatched) and Leaders (oldest murloc, race wins and forms raised among guild and group keepers).
+- Feed it real fish and food from your bags: they appear in the Feed menu, or drop an item on the device. Exactly one item is eaten per feed; rare fish give +5 shells.
+- It reacts to the world: a murloc target, rare loot, your death, nerves in Duskwood, shivers in snowy zones, rain in wet ones, and evening by your own clock.
+- WoW holidays (Hallow's End, Winter Veil, Lunar Festival, Love is in the Air): festive particles, free holiday treats, and Winter Veil and Hallow's End homes as keepsakes. Resting at an inn unlocks a Cosy Inn home.
+- Daily login gift (+5 shells and a candy) with a visit streak; every 7 days in a row gives a hat.
+- It answers your emotes (/dance, /wave, /bow, /hug, /kiss, /cheer, /cry).
+- Little murloc voice (synthesized "mrgl"s) when it's happy, scared or calling.
+- Minimap button with a status tooltip (drag to move, `/tama minimap` to hide).
+- Gentler reminders: all calls, only sick and hungry, or none; optional repeat every 5, 10 or 20 minutes while closed.
+- `/tama log` playtest log (the last 1,500 events in SavedVariables) for balancing.
+
 ## 1.0.0-dev5 (2026-12-21)
 - Hats are smaller and sit snugly on the head, with the same size in every pose (they used to change size between frames and looked too big when standing still).
 

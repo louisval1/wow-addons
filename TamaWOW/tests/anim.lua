@@ -5,6 +5,8 @@ math.randomseed(5)
 local ns = mock.load(".")
 local S = ns.Screens.S
 SlashCmdList.TAMAWOW("")
+mock.advance(1, 1 / 60)
+ns.Screens.ChooseEgg("reef")
 mock.advance(80, 1 / 60)
 mock.press("Name it")
 local p = TamaWOWDB.pet

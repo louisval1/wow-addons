@@ -43,6 +43,17 @@ for i = 1, steps do
         mock.fire(ev, 1, "Boss", 1, 5, 1)
     elseif r < 0.757 then
         mock.combat = not mock.combat
+    elseif r < 0.762 then
+        local ev = math.random(7)
+        if ev == 1 then mock.fire("PLAYER_TARGET_CHANGED")
+        elseif ev == 2 then mock.fire("CHAT_MSG_LOOT", "You receive loot: |Hitem:6291::::|h[Raw]|h|r.")
+        elseif ev == 3 then mock.fire("PLAYER_DEAD")
+        elseif ev == 4 then DoEmote(({"DANCE", "HUG", "CRY", "WAVE", "BOW", "CHEER", "SLEEP"})[math.random(7)])
+        elseif ev == 5 then mock.bags[0][math.random(4)] = {({6291, 6522, 4536, 2589})[math.random(4)], math.random(3)}
+        elseif ev == 6 then mock.holdItem(({6291, 2589, 4536})[math.random(3)]); TamaWOWFrame.scripts.OnReceiveDrag(TamaWOWFrame)
+        else mock.map = ({1426, 1431, 1437, nil})[math.random(4)] end
+    elseif r < 0.77 and S.picker and S.picker:IsVisible() then
+        mock.click(S.picker.eggs[math.random(#S.picker.eggs)])
     elseif r < 0.76 and S.ov.edit:IsVisible() then
         S.ov.edit:SetText(({"", "Blub", "|cffff0000x", "Averyveryverylongmurlocname"})[math.random(4)])
         ns.Screens.ConfirmName()

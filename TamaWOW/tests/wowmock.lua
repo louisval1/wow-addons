@@ -151,6 +151,7 @@ function Region:IsMouseOver() return false end
 function Region:SetOwner(o) self.owner = o end
 function Region:IsOwned(o) return self.owner == o end
 function Region:AddLine() end
+function Region:AddDoubleLine() end
 function Region:GetPoint(i) local p = self.points[i or 1]; if p then return p[1], p[2], p[3], p[4], p[5] end end
 function Region:GetCenter()
     local l, t, r, b = M.rect(self)
@@ -239,7 +240,7 @@ function M.dump(root, file)
         local p = r.parent
         while p do alpha = alpha * p.alpha; p = p.parent end
         if r.kind == "Texture" and (r.texture or r.solid) then
-            local tex = r.texture and r.texture:gsub("^.*\\", "") or "SOLID"
+            local tex = r.texture and tostring(r.texture):gsub("^.*\\", "") or "SOLID"
             if r.solid then c = {c[1]*r.solid[1], c[2]*r.solid[2], c[3]*r.solid[3], r.solid[4]} end
             local cl, ct, cr, cb = clipOf(r, rl, rt)
             out:write(string.format("T\t%s\t%.2f\t%.2f\t%.2f\t%.2f\t%.4f\t%.4f\t%.4f\t%.4f\t%.3f\t%.3f\t%.3f\t%.3f\t%.4f\t%.1f\t%.1f\t%.1f\t%.1f\n",
@@ -304,7 +305,57 @@ _G.C_Map = {GetBestMapForUnit = function() return M.map or 1429 end,
 _G.PlaySound = function() end
 _G.PlaySoundFile = function() end
 _G.SOUNDKIT = setmetatable({}, {__index=function() return 0 end})
-_G.hooksecurefunc = function() end
+M.hooks = {}
+_G.hooksecurefunc = function(name, fn) M.hooks[name] = fn end
+_G.DoEmote = function(token) if M.hooks.DoEmote then M.hooks.DoEmote(token) end end
+_G.UnitIsPlayer = function() return false end
+_G.Minimap = CreateFrame("Frame", "Minimap", UIParent)
+Minimap:SetSize(140, 140); Minimap:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -20, -20)
+-- Bags: M.bags[bag][slot] = {id, count}; one cursor item.
+M.bags = {[0] = {}}
+M.items = {[6291] = "Raw Brilliant Smallfish", [6522] = "Deviate Fish", [4536] = "Shiny Red Apple", [2589] = "Linen Cloth"}
+M.deleted = 0
+local cursor
+_G.GetItemInfo = function(id)
+    id = tonumber(tostring(id):match("item:(%d+)") or id)
+    local n = M.items[id]
+    if n then return n, "item:" .. id, M.quality or 1 end
+end
+_G.GetItemIcon = function() return 134002 end
+_G.GetSpellInfo = function(id) if id == 433 then return "Food" end end
+_G.GetItemSpell = function(id) if id == 4536 then return "Food", 433 end end
+_G.C_Container = {
+    GetContainerNumSlots = function(bag) return M.bags[bag] and 16 or 0 end,
+    GetContainerItemInfo = function(bag, slot)
+        local s = M.bags[bag] and M.bags[bag][slot]
+        if s then return {itemID = s[1], stackCount = s[2], isLocked = s.locked or false, iconFileID = 134002} end
+    end,
+    SplitContainerItem = function(bag, slot, n)
+        local s = M.bags[bag][slot]
+        s[2] = s[2] - n
+        cursor = {id = s[1], n = n}
+    end,
+    PickupContainerItem = function(bag, slot)
+        local s = M.bags[bag][slot]
+        cursor = {id = s[1], n = s[2], bag = bag, slot = slot}
+        M.bags[bag][slot] = nil
+    end,
+}
+function M.holdItem(id) cursor = {id = id, n = 1, fake = true} end
+_G.GetCursorInfo = function() if cursor then return "item", cursor.id end end
+_G.ClearCursor = function()
+    if cursor and cursor.bag then M.bags[cursor.bag][cursor.slot] = {cursor.id, cursor.n}
+    elseif cursor and not cursor.fake then
+        for _, s in pairs(M.bags[0]) do if s[1] == cursor.id then s[2] = s[2] + cursor.n end end
+    end
+    cursor = nil
+end
+_G.DeleteCursorItem = function() if cursor then M.deleted = M.deleted + cursor.n end cursor = nil end
+function M.bagCount(id)
+    local n = 0
+    for _, b in pairs(M.bags) do for _, s in pairs(b) do if s[1] == id then n = n + s[2] end end end
+    return n
+end
 _G.strtrim = function(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 _G.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
 _G.tinsert, _G.tremove = table.insert, table.remove

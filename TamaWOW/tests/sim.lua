@@ -117,3 +117,24 @@ run(s, Sim.STAGES.baby.sleep + 2)
 assert(not s.asleep and s.lights, "woke up with the lights on")
 
 print("sim ok", fired.EVOLVE, "evolutions", fired.MISTAKE, "mistakes")
+
+-- Colours: pairs, specials, abyss and shiny
+do
+    assert(Sim.EggVariant("coral", nil) == "coral")
+    assert(Sim.EggVariant("coral", "coral", 0.1) == "coral")
+    assert(Sim.EggVariant("coral", "sandy", 0.1) == "sunset")
+    assert(Sim.EggVariant("sandy", "coral", 0.1) == "sunset")
+    assert(Sim.EggVariant("deepsea", "dusk", 0.1) == "midnight")
+    local r = Sim.EggVariant("coral", "sandy", 0.95)
+    assert(r == "coral" or r == "sandy")
+    assert(Sim.EggVariant("sunset", "orchid", 0.2) == "abyss")
+    local q = Sim.EggVariant("reef", "coral", 0.3)
+    assert(q == "reef" or q == "coral")
+    local p = Sim.New(1, false, nil, "dusk")
+    assert(p.variant == "dusk")
+    assert(Sim.New(1).variant == "reef")
+    assert(Sim.RollShiny(p, 0.001) and p.shiny)
+    assert(not Sim.RollShiny(p, 0.5) and not p.shiny)
+    for _, k in ipairs(Sim.VARIANT_ORDER) do assert(Sim.VARIANTS[k].name) end
+    print("colours ok")
+end

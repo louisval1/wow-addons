@@ -4,6 +4,7 @@ local Sim = ns.Sim
 
 local driver = CreateFrame("Frame")
 local acc = 0
+local remindT = 5
 
 local function busy()
     local S = ns.Screens.S
@@ -31,6 +32,12 @@ local function onUpdate(_, dt)
         ns.Device.Update(dt, p.stage ~= "egg" and p.stage ~= "dead" and #Sim.Calling(p) > 0)
     end
     ns.Mini.Update(dt)
+    remindT = remindT - dt
+    if remindT <= 0 then
+        remindT = 5
+        ns.Mini.Remind()
+        if ns.Minimap then ns.Minimap.Refresh() end
+    end
 end
 
 -- Time spent logged out, at the chosen pace. Returns a short summary.
@@ -62,6 +69,7 @@ local function init()
     if not db.pet then
         db.gen = 1
         db.pet = Sim.New(1)
+        db.pet.picking = true -- choose a starter egg first
         db.lastSeen = time()
     end
     Sim.mods.happyRate = db.owned.duck and 0.8 or 1
@@ -70,6 +78,8 @@ local function init()
     ns.Device.Create()
     ns.Screens.Create()
     ns.Mini.Create()
+    if ns.Minimap then ns.Minimap.Create() end
+    ns.Log("login")
     ns.On("CALL", ns.Mini.OnCall)
     ns.On("DEVICE_SHOWN", ns.Mini.Refresh)
     ns.On("DEVICE_HIDDEN", function()
@@ -88,6 +98,8 @@ local function help()
     ns.Print("/tama mini - show or hide the little pet bubble")
     ns.Print("/tama scale 0.8-1.4 - device size")
     ns.Print("/tama status - how your murloc is doing")
+    ns.Print("/tama minimap - show or hide the minimap button")
+    ns.Print("/tama log - playtest log summary (/tama log clear to empty it)")
     ns.Print("/tama reset - start over with a new egg (asks first)")
 end
 
@@ -99,6 +111,26 @@ SlashCmdList.TAMAWOW = function(msg)
     local db = ns.db
     if cmd == "" then ns.Device.Toggle()
     elseif cmd == "mini" then db.settings.mini = not db.settings.mini; ns.Mini.Refresh()
+    elseif cmd == "minimap" then
+        db.settings.minimap.hide = not db.settings.minimap.hide
+        if ns.Minimap then ns.Minimap.Refresh() end
+    elseif cmd == "log" then
+        local log = db.log or {}
+        if arg == "clear" then
+            wipe(log)
+            ns.Print("Playtest log cleared.")
+        else
+            local kinds = {}
+            for _, line in ipairs(log) do
+                local k = line:match("^[^|]*|([^|]*)")
+                if k then kinds[k] = (kinds[k] or 0) + 1 end
+            end
+            local parts = {}
+            for k, n in pairs(kinds) do parts[#parts + 1] = k .. " " .. n end
+            table.sort(parts)
+            ns.Print("Playtest log: " .. #log .. " lines. " .. table.concat(parts, ", "))
+            ns.Print("To share it, /reload and send the file WTF\\Account\\<account>\\SavedVariables\\TamaWOW.lua")
+        end
     elseif cmd == "scale" then
         local v = tonumber(arg)
         if v then
@@ -137,6 +169,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         return
     elseif event == "PLAYER_LOGOUT" then
         ns.db.lastSeen = time()
+        ns.Log("logout")
     elseif event == "PLAYER_LEVEL_UP" then
         local p = ns.db.pet
         ns.db.shells = ns.db.shells + 10

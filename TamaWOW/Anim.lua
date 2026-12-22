@@ -37,6 +37,7 @@ function Tweens:Busy() return #self.list > 0 end
 local Particles = {}
 Particles.__index = Particles
 function Anim.Particles(parent, size)
+    size = size or 40
     local self = setmetatable({parent = parent, pool = {}, live = {}}, Particles)
     for i = 1, (size or 40) do
         local t = parent:CreateTexture(nil, "OVERLAY")
@@ -49,7 +50,8 @@ end
 function Particles:Emit(o)
     local tex = table.remove(self.pool)
     if not tex then return end
-    Art.Fx(tex, o.kind)
+    -- kinds starting with "2:" come from the Codex effects sheet (fx2)
+    if o.kind:sub(1, 2) == "2:" then Art.Fx2(tex, o.kind:sub(3)) else Art.Fx(tex, o.kind) end
     local c = o.color or {1, 1, 1}
     tex:SetVertexColor(c[1], c[2], c[3], 1)
     tex:SetBlendMode(o.add and "ADD" or "BLEND")
@@ -112,9 +114,12 @@ function Anim.Actor(screen, size)
     local self = setmetatable({}, Actor)
     self.screen, self.size = screen, size
     self.a = screen:CreateTexture(nil, "ARTWORK", nil, 1)
-    self.b = screen:CreateTexture(nil, "ARTWORK", nil, 2)
+    self.as = screen:CreateTexture(nil, "ARTWORK", nil, 2)   -- tinted skin over a
+    self.b = screen:CreateTexture(nil, "ARTWORK", nil, 3)
+    self.bs = screen:CreateTexture(nil, "ARTWORK", nil, 4)   -- tinted skin over b
     self.shadow = screen:CreateTexture(nil, "ARTWORK", nil, 0)
-    self.hat = screen:CreateTexture(nil, "ARTWORK", nil, 3)
+    self.hat = screen:CreateTexture(nil, "ARTWORK", nil, 5)
+    self.as:Hide(); self.bs:Hide()
     self.hat:Hide()
     Art.Fx(self.shadow, "dot")
     self.shadow:SetVertexColor(0, 0, 0, 0.35)
@@ -138,6 +143,16 @@ function Actor:SetPose(pose, instant)
     if pose == self.pose then return end
     self.prev, self.pose = self.pose, pose
     self.fade = instant and 1 or 0
+    self:Draw(true)
+end
+
+-- Colour variant: a tint for the greyscale skin layer (nil = natural green).
+function Actor:SetTint(tint)
+    self.tint = tint
+    if tint then
+        self.as:SetVertexColor(tint[1], tint[2], tint[3])
+        self.bs:SetVertexColor(tint[1], tint[2], tint[3])
+    end
     self:Draw(true)
 end
 
@@ -170,19 +185,28 @@ function Actor:Draw(textures)
     if textures or shown ~= self.shownPose or flip ~= self.shownFlip then
         Art.Pet(self.b, self.sheet, shown, flip)
         if self.prev then Art.Pet(self.a, self.sheet, self.prev, flip) end
+        if self.tint then
+            Art.PetSkin(self.bs, self.sheet, shown, flip)
+            if self.prev then Art.PetSkin(self.as, self.sheet, self.prev, flip) end
+        end
         self.shownPose, self.shownFlip = shown, flip
     end
     local s = self.size * self.scale
     local w, h = s * self.sx, s * self.sy
     local foot = Art.FOOT * h
     local bx, by = self.x, self.ground + self.y - foot
-    for _, t in ipairs({self.a, self.b}) do
+    for _, t in ipairs({self.a, self.b, self.as, self.bs}) do
         t:ClearAllPoints()
         t:SetSize(w, h)
         t:SetPoint("BOTTOM", self.screen, "BOTTOMLEFT", bx, by)
     end
     self.b:SetAlpha(self.fade)
     self.a:SetAlpha(self.prev and (1 - self.fade) or 0)
+    -- the sick pose keeps its own queasy green face
+    self.bs:SetShown(self.tint ~= nil and shown ~= "sick")
+    self.as:SetShown(self.tint ~= nil and self.prev ~= nil and self.prev ~= "sick")
+    self.bs:SetAlpha(self.fade)
+    self.as:SetAlpha(self.prev and (1 - self.fade) or 0)
     self.a:SetShown(self.prev ~= nil and self.fade < 1)
     -- Shadow shrinks as the pet leaves the ground.
     local lift = math.min(1, self.y / 40)
@@ -215,7 +239,7 @@ end
 function Actor:SetShown(v)
     self.hidden = not v
     self.a:SetShown(v); self.b:SetShown(v); self.shadow:SetShown(v)
-    if not v then self.hat:Hide() end
+    if not v then self.hat:Hide(); self.as:Hide(); self.bs:Hide() end
 end
 
 -- Modes: idle, walk, hop (happy jumps), eat, sleep, shake, sad, float

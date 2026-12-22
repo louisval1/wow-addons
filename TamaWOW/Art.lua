@@ -16,15 +16,18 @@ function Art.SheetFor(p)
     return p.stage
 end
 
-function Art.Pet(tex, sheet, pose, flip)
+function Art.Pet(tex, sheet, pose, flip, suffix)
     local b = Art.POSE_B[pose]
-    tex:SetTexture(M .. "pet_" .. sheet .. (b and "_b" or ""))
+    tex:SetTexture(M .. "pet_" .. sheet .. (b and "_b" or "") .. (suffix or ""))
     local i = (b or Art.POSE[pose] or 1) - 1
     local col, row = i % 4, math.floor(i / 4)
     local l, r = col / 4, (col + 1) / 4
     if flip then l, r = r, l end
     tex:SetTexCoord(l, r, row / 2, (row + 1) / 2)
 end
+
+-- The greyscale skin layer for colour variants (pet_<sheet>[_b]_skin).
+function Art.PetSkin(tex, sheet, pose, flip) Art.Pet(tex, sheet, pose, flip, "_skin") end
 
 -- Where the top of the head is in a pose, for hats: x, y (from the cell
 -- top) and head width, all as fractions of the cell. Filled by Anchors.lua.
@@ -98,6 +101,24 @@ end
 -- items: 1-8 foods, 9-12 egg states, 13 ghost, 14 grave, 15 potion, 16 duck
 Art.ITEM = {egg = 9, egg2 = 10, egg3 = 11, shells = 12, ghost = 13, grave = 14, potion = 15, duck = 16}
 function Art.Item(tex, key) grid(tex, "items", Art.ITEM[key] or key, 4) end
+-- Codex sheets for dev6. eggs: rows coral, deepsea, sandy, dusk; columns
+-- whole, wobble, cracked, hatching.
+Art.FX2 = {heart = 1, sweat = 2, note = 3, levelup = 4, anger = 5, zzz = 6, tear = 7, question = 8,
+           exclaim = 9, burst = 10, rain = 11, snow = 12, speech = 13, shiny = 14, confetti = 15, ghost = 16}
+function Art.Fx2(tex, key) grid(tex, "fx2", Art.FX2[key] or key, 4) end
+Art.ITEM2 = {pie = 1, apple = 2, gingerbread = 3, cocoa = 4, fish = 13, goldfish = 14, boot = 15, net = 16}
+function Art.Item2(tex, key) grid(tex, "items2", Art.ITEM2[key] or key, 4) end
+-- An egg picture for a colour and a hatching step (1 whole, 2 wobble,
+-- 3 cracked, 4 hatching). Colours without their own egg return false: draw
+-- the green egg and tint its skin layer instead.
+function Art.Egg(tex, row, step)
+    if not row then return false end
+    grid(tex, "eggs", (row - 1) * 4 + (step or 1), 4)
+    return true
+end
+
+-- Greyscale skin of the egg pictures (same cells as items), tinted per colour.
+function Art.EggSkin(tex, key) grid(tex, "egg_skin", Art.ITEM[key] or key, 4) end
 
 -- fx: 64 px cells in a 256 sheet, drawn by tools/fx.py
 Art.FX = {bubble = 1, sparkle = 2, heart = 3, note = 4, puff = 5, stink = 6, z = 7, drop = 8,
@@ -121,6 +142,10 @@ Art.BACKGROUNDS = {
     {key = "tanaris",      name = "Desert Dunes",        zone = 1446, zoneName = "Tanaris"},
     {key = "dunmorogh",    name = "Snowy Peaks",         zone = 1426, zoneName = "Dun Morogh"},
     {key = "barrens",      name = "Dry Savanna",         zone = 1413, zoneName = "The Barrens"},
+    -- Keepsakes: unlocked by resting at an inn or by a holiday.
+    {key = "inn",        name = "Cosy Inn",        how = "Rest at an inn with your murloc"},
+    {key = "winterveil", name = "Winter Veil Hall", how = "Visit during Winter Veil (Dec 15 - Jan 2)"},
+    {key = "hallowsend", name = "Hallow's End Night", how = "Visit during Hallow's End (Oct 18 - Nov 1)"},
 }
 
 -- The device picture is 1024 x 1536, packed at the top of a 1024 x 2048 file.

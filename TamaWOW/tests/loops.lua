@@ -33,6 +33,15 @@ local p = db.pet
 assert(p.stage == "egg" and #p.traits >= 1)
 SlashCmdList.TAMAWOW("")
 assert(TamaWOWFrame:IsShown())
+-- Choose a starter egg
+assert(p.picking, "egg picker first")
+adv(1)
+shot("00-pick-egg")
+local t0p = p.eggT
+adv(5)
+assert(p.eggT == t0p, "egg waits while picking")
+mock.click(S.picker.eggs[2])
+assert(p.variant == "coral" and not p.picking)
 adv(1)
 shot("01-egg")
 local t0 = p.eggT
@@ -229,8 +238,9 @@ ns.Screens.CloseOverlay(); ns.Screens.CloseOverlay()
 msg("W^Gloop")
 adv(1.2); shot("27-visit")
 adv(6)
+local candyBefore = db.pantry.candy or 0
 msg("G^candy")
-assert(db.pantry.candy == 1)
+assert(db.pantry.candy == candyBefore + 1)
 page("Friends"); mock.press("Gloop  |cffaabbccMrgler|r"); mock.press("More"); mock.press("Race")
 local seed = tonumber(lastSent():match("^R%^(%d+)"))
 assert(seed)
@@ -257,7 +267,7 @@ end
 shot("31-adult-hat")
 
 -- Pairing: a friend asks, we accept.
-msg("M^sporty,hardy")
+msg("M^sporty,hardy^deepsea")
 adv(0.5)
 assert(S.ov:IsShown(), "pair invite")
 shot("32-pair-invite")
@@ -265,10 +275,21 @@ mock.press("Yes")
 assert(p.mate and p.mate.name == "Gloop" and lastSent():find("^K"))
 page("Album"); shot("33-album")
 page("Awards"); shot("34-awards")
+page("Tree"); shot("34b-tree")
+page("Colours"); shot("34c-colours")
+page("Leaders"); shot("34d-leaders")
 ns.Screens.Button("C")
 
--- Every adult form draws, with a hat
-for form in pairs(Sim.FORMS) do p.form = form; adv(0.3); if out then shot("35-form-" .. form) end end
+-- Every adult form draws, with a hat, in a different colour each
+local colourKeys, ci = Sim.VARIANT_ORDER, 0
+local keepVariant = p.variant
+for form in pairs(Sim.FORMS) do
+    ci = ci % #colourKeys + 1
+    p.form, p.variant, p.shiny = form, colourKeys[ci], ci == 3
+    adv(0.6)
+    if out then shot("35-form-" .. form .. "-" .. colourKeys[ci]) end
+end
+p.variant, p.shiny = keepVariant, false
 
 -- Settings
 ns.Screens.OpenSettings(); shot("36-settings")
@@ -285,6 +306,9 @@ shot("38-farewell")
 mock.press("New egg")
 local egg = db.pet
 assert(egg.stage == "egg" and egg.gen == 2 and #db.memorial == 1)
+assert(not egg.picking, "a paired egg needs no picking")
+assert(({coral = 1, deepsea = 1, orchid = 1, abyss = 1})[egg.variant], "egg colour from coral + deepsea: " .. tostring(egg.variant))
+adv(1); shot("38b-paired-egg")
 assert(#egg.traits >= 1)
 page("Hall"); shot("39-hall")
 ns.Screens.Button("C")

@@ -121,11 +121,41 @@ function Mini.Update(dt)
 end
 
 -- Calls ring out in chat and with a sound, once per call.
+-- Reminder level: all calls, only important ones (sick, hungry), or none.
+Mini.IMPORTANT = {sick = true, hungry = true}
+function Mini.Wants(key)
+    local a = ns.db.settings.alerts or "all"
+    return a == "all" or (a == "important" and Mini.IMPORTANT[key])
+end
+
 function Mini.OnCall(p, key)
     if ns.catchingUp then return end
     if ns.Adventure.Busy() then ns.Adventure.Hold(key) return end
+    if not Mini.Wants(key) then return end
+    Mini.lastRemind = GetTime()
     if ns.db.settings.chatAlerts then
         ns.Print((p.name or "Your murloc") .. " " .. Sim.CALLS[key].text .. "! |cffaaaaaa(/tama)|r")
+    end
+    ns.Sound("call")
+    if ns.World then ns.World.Voice("call") end
+end
+
+-- Remind again every few minutes while a call is still unanswered and the
+-- device is closed (settings.repeatMin, 0 = never).
+function Mini.Remind()
+    local db = ns.db
+    local mins = db.settings.repeatMin or 0
+    if mins <= 0 or ns.Device.frame:IsShown() or ns.Adventure.Busy() then return end
+    local p = db.pet
+    if p.stage == "egg" or p.stage == "dead" then return end
+    local key = Sim.Calling(p)[1]
+    if not key or not Mini.Wants(key) then return end
+    local now = GetTime()
+    Mini.lastRemind = Mini.lastRemind or now
+    if now - Mini.lastRemind < mins * 60 then return end
+    Mini.lastRemind = now
+    if db.settings.chatAlerts then
+        ns.Print("Reminder: " .. (p.name or "your murloc") .. " " .. Sim.CALLS[key].text .. ". |cffaaaaaa(/tama)|r")
     end
     ns.Sound("call")
 end

@@ -66,7 +66,28 @@ def blub(d=0.12, f0=300, f1=900, vol=0.4):
     return np.sin(ph) * np.exp(-x * 18) * vol
 
 
+def mrgl(d, f0, f1, gurgle=28, vol=0.32, syll=3):
+    """A little murloc voice: a buzzy, gurgling vowel whose pitch slides from
+    f0 to f1, chopped into syllables ("mrgl-gl-gl")."""
+    x = t(d)
+    freq = f0 + (f1 - f0) * (x / d) + 25 * np.sin(2 * np.pi * gurgle * x)
+    ph = 2 * np.pi * np.cumsum(freq) / RATE
+    # buzzy source: a handful of harmonics
+    src = sum(np.sin(k * ph) / k ** 0.9 for k in range(1, 9))
+    # vowel colour: formant-ish emphasis around 700 Hz and 1200 Hz
+    form = 1 + 0.6 * np.sin(2 * np.pi * 700 * x) * 0  # (kept simple)
+    syl = 0.55 + 0.45 * np.abs(np.sin(np.pi * syll * x / d))
+    y = src * syl * form
+    y /= np.abs(y).max() + 1e-9
+    return y * env(len(x), a=0.02, r=0.08) * vol
+
+
 SOUNDS = {
+    # murloc voice
+    "mrgl_happy": lambda: mrgl(0.42, 330, 520, syll=3),
+    "mrgl_call": lambda: mix(mrgl(0.55, 420, 360, gurgle=34, syll=4), noise(0.55, 200, 1200, 0.05)),
+    "mrgl_sad": lambda: mrgl(0.5, 380, 230, gurgle=18, syll=2, vol=0.28),
+    "mrgl_wow": lambda: mrgl(0.35, 300, 640, gurgle=40, syll=2),
     "tap": lambda: beep(1760, 0.045, vol=0.22),
     "click": lambda: seq([(1320, 0.03), (880, 0.04)], vol=0.25),
     "open": lambda: seq([(988, 0.06), (1319, 0.06), (1976, 0.09)], vol=0.25),

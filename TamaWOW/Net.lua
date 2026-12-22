@@ -32,7 +32,18 @@ local function packInfo()
     local sheet = p.stage == "adult" and p.form or p.stage
     return table.concat({"H", ns.VERSION, clean(p.name or ""), clean(sheet), clean(Sim.Title(p)), p.gen or 1,
         clean(p.hat or ""), math.floor((p.age or 0) / 3600), p.weight or 0, math.floor((p.happy or 0) + 0.5),
-        table.concat(p.traits or {}, ","), p.mate and 1 or 0}, SEP)
+        table.concat(p.traits or {}, ","), p.mate and 1 or 0,
+        -- 13 colour, 14 shiny, 15 races won, 16 forms raised, 17 hours of the oldest murloc
+        p.variant or "reef", p.shiny and 1 or 0, ns.db.stats.racesWon or 0, ns.Awards.FormsRaised(ns.db),
+        math.floor(Net.OldestHours())}, SEP)
+end
+
+-- Hours lived by the oldest murloc you've raised (alive or in the Hall).
+function Net.OldestHours()
+    local db = ns.db
+    local best = (db.pet and db.pet.age or 0) / 3600
+    for _, m in ipairs(db.memorial or {}) do best = math.max(best, (m.age or 0) / 3600) end
+    return best
 end
 
 function Net.Hello(target)
@@ -118,7 +129,7 @@ function Net.Pair(f)
     if p.stage ~= "adult" or p.mate then return false, "Only an unpaired adult can pair up." end
     if f.sheet == "" or not Sim.FORMS[f.sheet] or f.mated then return false, "Their murloc must be an unpaired adult." end
     Net.outgoing = {kind = "pair", to = f.owner, at = GetTime()}
-    send("M" .. SEP .. table.concat(p.traits or {}, ","), "WHISPER", f.owner)
+    send("M" .. SEP .. table.concat(p.traits or {}, ",") .. SEP .. (p.variant or "reef"), "WHISPER", f.owner)
     return true
 end
 
@@ -128,9 +139,11 @@ local function traitsOf(s)
     return t
 end
 
-local function setMate(owner, petName, traits)
+local function colourOf(s) return Sim.VARIANTS[s or ""] and s or "reef" end
+
+local function setMate(owner, petName, traits, variant)
     local p = ns.db.pet
-    p.mate = {owner = owner, name = petName, traits = traits}
+    p.mate = {owner = owner, name = petName, traits = traits, variant = colourOf(variant)}
     ns.Awards.Bump("mates")
     ns.Fire("MATED", p)
 end
@@ -147,9 +160,10 @@ function Net.Answer(yes)
         Net.StartRace(inv.from, inv.seed, {name = inv.from, weight = inv.weight, happy = inv.happy})
     elseif inv.kind == "pair" then
         if p.stage ~= "adult" or p.mate then return end
-        send("K" .. SEP .. table.concat(p.traits or {}, ",") .. SEP .. clean(p.name), "WHISPER", inv.from)
+        send("K" .. SEP .. table.concat(p.traits or {}, ",") .. SEP .. clean(p.name) .. SEP .. (p.variant or "reef"),
+            "WHISPER", inv.from)
         local f = Net.friends[inv.from]
-        setMate(inv.from, f and f.petName or "?", inv.traits)
+        setMate(inv.from, f and f.petName or "?", inv.traits, inv.variant)
     end
 end
 
@@ -172,7 +186,9 @@ function Net.OnMessage(prefix, msg, channel, sender)
         Net.friends[from] = {owner = from, version = clean(f[2]), petName = clean(f[3]) ~= "" and clean(f[3]) or "a murloc", sheet = sheet, title = clean(f[5]),
             gen = tonumber(f[6]) or 1, hat = ns.Art.HAT[f[7]] and f[7] or nil, hours = tonumber(f[8]) or 0,
             weight = tonumber(f[9]) or 20, happy = tonumber(f[10]) or 2, traits = traitsOf(f[11]),
-            mated = f[12] == "1", seen = GetTime()}
+            mated = f[12] == "1", seen = GetTime(),
+            variant = Sim.VARIANTS[f[13] or ""] and f[13] or "reef", shiny = f[14] == "1",
+            wins = tonumber(f[15]) or 0, forms = tonumber(f[16]) or 0, oldest = tonumber(f[17]) or 0}
         if isNew and channel ~= "WHISPER" then Net.Hello(from) end
     elseif kind == "W" then
         local fr = Net.friends[from]
@@ -202,7 +218,7 @@ function Net.OnMessage(prefix, msg, channel, sender)
     elseif kind == "M" then
         local p = ns.db.pet
         if p.stage == "adult" and not p.mate then
-            Net.pending = {kind = "pair", from = from, traits = traitsOf(f[2]), at = GetTime()}
+            Net.pending = {kind = "pair", from = from, traits = traitsOf(f[2]), variant = colourOf(f[3]), at = GetTime()}
             ns.Print(from .. " wants to pair their murloc with yours! Open |cffffd060/tama|r to answer.")
             ns.Fire("INVITE", Net.pending)
         else
@@ -212,7 +228,7 @@ function Net.OnMessage(prefix, msg, channel, sender)
         local o = Net.outgoing
         if o and o.kind == "pair" and o.to == from then
             Net.outgoing = nil
-            setMate(from, clean(f[3]), traitsOf(f[2]))
+            setMate(from, clean(f[3]), traitsOf(f[2]), f[4])
             ns.Print("Your murloc and " .. from .. "'s " .. clean(f[3]) .. " are a pair! Future eggs inherit from both.")
         end
     elseif kind == "N" then
