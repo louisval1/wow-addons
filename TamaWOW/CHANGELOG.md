@@ -1,5 +1,25 @@
 # TamaWOW changelog
 
+## 1.0.0-dev7 (2026-12-22)
+- Special colours have markings: Sunset, Seafoam and Orchid get soft stripes and speckles, Midnight gets stars, Pearl a sheen, Abyssal a glow.
+- Bond level (Shy, Friendly, Buddy, Best friend) grows with care: friends run over and wave when you open the device, buddies show off little tricks, best friends bring hearts.
+- Every murloc secretly loves one food and hates another; feeding finds out (Info page).
+- Murloc diary: a scrapbook page that writes itself (hatching, name, growing up, tricks, tastes, gifts, treasure...).
+- Murloc chatter: speech bubbles in murloc with an optional translation, about hunger, the weather, the zone you just left, holidays and your bond.
+- Mailbox gifts: a teen or adult sometimes finds a gift when you open a mailbox (once a day).
+- Murloc tooltips: hovering a player with TamaWOW shows their murloc.
+- Weekly quests: three goals every Monday, +15 shells each, and a spare egg for finishing all three.
+- Weekly treasure hunt: four clue cards, then your murloc digs up a chest (a hat, shells and an Open Chest decoration).
+- Egg basket: spare eggs from pairing and quests; pick one as your next egg or gift it to a friend.
+- Collection book: every adult form in every colour (66), with shells for full rows and columns.
+- Decorate your home: furniture for three spots, and three device skins (Coral Pink, Deep Blue, Royal Gold).
+- Six more souvenir homes: Elwynn Forest, Duskwood, Ashenvale, Durotar, Un'Goro Crater and the Wetlands.
+- Net Haul: a co-op game with a friend (catch 30 fish together in 30 seconds).
+- Menus fade in; Help page; bigger text option; a character can have its own murloc (Settings, then /reload).
+- The game's own murloc sound is used when the client has it, otherwise the synthesized mrgl.
+- `/tama log stats` prints calls, care mistakes, sickness and games per hour played for balancing.
+- Colour layers are stored at half size, so the extra art costs less download.
+
 ## 1.0.0-dev6 (2026-12-22)
 - Murloc colours: a new game starts with a choice of five eggs (Reef, Coral, Deepsea, Sandy, Dusk), and the murloc hatches in that colour in every pose and form.
 - Pairing two murlocs of different colours can lay a special egg: Sunset, Seafoam, Orchid, Midnight or Pearl. Any pairing of special colours can give the rare Abyssal, and every hatch has a 1 in 50 chance to be shiny (sparkles).

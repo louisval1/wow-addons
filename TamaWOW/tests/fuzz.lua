@@ -35,7 +35,7 @@ for i = 1, steps do
     elseif r < 0.75 then
         local msgs = {"H^1.0.0-dev2^Gloop^warrior^Mrgler^2^crown^30^28^3^sporty,hardy^0", "W", "G",
             "R^" .. math.random(1, 99999) .. "^30^3", "A^" .. math.random(1, 99999) .. "^28^3", "M^tidy", "K^clever", "N",
-            "H^bad", "R^x", "M^", ""}
+            "H^bad", "R^x", "M^", "", "E^coral", "E^bad", "C^5", "D^5", "Q^5^9", "Q^x^y", "E"}
         mock.fire("CHAT_MSG_ADDON", "TamaWOW1", msgs[math.random(#msgs)], "WHISPER", "Gloop-Realm")
     elseif r < 0.755 then
         local ev = ({"QUEST_TURNED_IN", "ENCOUNTER_END", "ZONE_CHANGED_NEW_AREA", "PLAYER_LEVEL_UP"})[math.random(4)]
@@ -51,7 +51,12 @@ for i = 1, steps do
         elseif ev == 4 then DoEmote(({"DANCE", "HUG", "CRY", "WAVE", "BOW", "CHEER", "SLEEP"})[math.random(7)])
         elseif ev == 5 then mock.bags[0][math.random(4)] = {({6291, 6522, 4536, 2589})[math.random(4)], math.random(3)}
         elseif ev == 6 then mock.holdItem(({6291, 2589, 4536})[math.random(3)]); TamaWOWFrame.scripts.OnReceiveDrag(TamaWOWFrame)
+        elseif math.random() < 0.5 then mock.fire("MAIL_SHOW")
         else mock.map = ({1426, 1431, 1437, nil})[math.random(4)] end
+    elseif r < 0.765 then
+        local pages = {"Diary", "Collection", "Quests", "Treasure", "Decorate", "Help"}
+        ns.Screens.Status(ns.Screens.PageIndex(pages[math.random(#pages)]))
+        if S.ov.custom and S.ov.custom.treasure and S.ov.custom.treasure.dig:IsVisible() then mock.click(S.ov.custom.treasure.dig) end
     elseif r < 0.77 and S.picker and S.picker:IsVisible() then
         mock.click(S.picker.eggs[math.random(#S.picker.eggs)])
     elseif r < 0.76 and S.ov.edit:IsVisible() then

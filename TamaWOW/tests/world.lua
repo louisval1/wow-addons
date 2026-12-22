@@ -9,7 +9,7 @@ local ns = mock.load(".")
 local db = TamaWOWDB
 local Sim, S, Screens = ns.Sim, ns.Screens.S, ns.Screens
 local function adv(s) mock.advance(s, 1 / 30) end
-local function shot(name) if out then mock.dump(TamaWOWFrame, out .. "/" .. name .. ".txt") end end
+local function shot(name) if out and S.ov.fade then mock.advance(0.2, 1 / 30) end if out then mock.dump(TamaWOWFrame, out .. "/" .. name .. ".txt") end end
 local function pick(label)
     for i, d in ipairs(S.ov.list) do
         if d.label == label then

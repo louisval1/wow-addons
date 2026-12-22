@@ -1,7 +1,7 @@
 -- TamaWOW: shared helpers, saved data and a tiny event bus.
 local ADDON, ns = ...
 ns.NAME = "TamaWOW"
-ns.VERSION = "1.0.0-dev6"
+ns.VERSION = "1.0.0-dev7"
 ns.MEDIA = "Interface\\AddOns\\TamaWOW\\Media\\"
 ns.SOUNDS = "Interface\\AddOns\\TamaWOW\\Sounds\\"
 
@@ -72,6 +72,11 @@ local DEFAULTS = {
         repeatMin = 0,       -- remind again every N minutes while it still calls (0 = once)
         weather = true,      -- real night by your clock and zone weather on the screen
         minimap = {angle = 200, hide = false},
+        skin = "teal",       -- device shell colour
+        chatter = true,      -- murloc speech bubbles
+        translate = true,    -- with a translation under the mrgls
+        bigText = false,     -- larger text in menus
+        realVoice = true,    -- the game's murloc sound when available, else the synthesized mrgl
     },
     shells = 20,
     pantry = {},             -- bought food: key -> count
@@ -88,6 +93,13 @@ local DEFAULTS = {
     streak = {count = 0, best = 0},  -- days in a row you visited
     holidays = {},           -- holiday key .. year -> celebrated
     log = {},                -- playtest log (see ns.Log, /tama log)
+    skins = {teal = true},   -- device shells owned
+    furniture = {},          -- furniture key -> owned
+    decor = {},              -- home slot (left, back, right) -> furniture key
+    eggs = {},               -- egg basket: spare eggs (colour keys) to hatch or gift
+    collection = {},         -- "form:colour" -> raised as an adult
+    gifts = {},              -- mailbox gift key -> times found
+    week = {},               -- weekly quests and treasure hunt
 }
 
 -- Playtest log: a small ring of events with the pet's state, so testers can
@@ -104,6 +116,33 @@ function ns.Log(kind, a, b)
     while #log > ns.LOG_MAX do table.remove(log, 1) end
 end
 
+-- Balance numbers from the log, per hour played: how often it calls, how
+-- many care mistakes, how hungry it is when fed. (/tama log stats)
+function ns.LogStats(log)
+    local played, lastT, n = 0, nil, {}
+    local hungerAtFeed, feeds = 0, 0
+    for _, line in ipairs(log) do
+        local t, kind, _, _, hunger = line:match("^(%d+)|([^|]*)|([^|]*)|(%d+)|([%d.]+)")
+        t = tonumber(t)
+        if t then
+            if kind == "login" then lastT = t
+            elseif lastT and t >= lastT then played = played + math.min(t - lastT, 900); lastT = t end
+            if kind == "logout" then lastT = nil end
+            n[kind] = (n[kind] or 0) + 1
+            if kind == "food" or kind == "feed" then hungerAtFeed, feeds = hungerAtFeed + tonumber(hunger), feeds + 1 end
+        end
+    end
+    local hours = math.max(played / 3600, 0.01)
+    local function per(k) return string.format("%.1f", (n[k] or 0) / hours) end
+    return {
+        string.format("Playtest stats over %.1f hours played (%d lines):", played / 3600, #log),
+        "Per hour: calls " .. per("CALL") .. ", care mistakes " .. per("MISTAKE") .. ", sick " .. per("SICK")
+            .. ", poops " .. per("POOP") .. ", naps " .. per("SLEEP") .. ", games " .. per("game"),
+        feeds > 0 and string.format("Average hunger right after a meal: %.1f of 4 hearts (%d meals)", hungerAtFeed / feeds, feeds)
+            or "No meals logged yet.",
+    }
+end
+
 local function fill(dst, src)
     for k, v in pairs(src) do
         if type(v) == "table" then
@@ -115,9 +154,16 @@ local function fill(dst, src)
     end
 end
 
+-- One murloc for the whole account, or (per character, after /reload) a
+-- character's own murloc kept in TamaWOWCharDB.
 function ns.InitDB()
     TamaWOWDB = TamaWOWDB or {}
-    fill(TamaWOWDB, DEFAULTS)
-    ns.db = TamaWOWDB
+    if TamaWOWCharDB and TamaWOWCharDB.own then
+        TamaWOWCharDB.db = TamaWOWCharDB.db or {}
+        ns.db, ns.charOwn = TamaWOWCharDB.db, true
+    else
+        ns.db, ns.charOwn = TamaWOWDB, false
+    end
+    fill(ns.db, DEFAULTS)
     return ns.db
 end

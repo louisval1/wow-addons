@@ -8,4 +8,5 @@ lua5.1 tests/loops.lua
 lua5.1 tests/anim.lua
 lua5.1 tests/login.lua
 lua5.1 tests/world.lua
+lua5.1 tests/life.lua
 for seed in 1 2 3 4 5 6; do lua5.1 tests/fuzz.lua 3000 $seed; done

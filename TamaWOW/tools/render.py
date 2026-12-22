@@ -91,6 +91,7 @@ def draw_text(canvas, f):
     cr, cg, cb, ca = (float(v) for v in f[6:10])
     jh, jv = f[10], f[11]
     wrap = len(f) > 12 and f[12] == "wrap"
+    outline = not (len(f) > 13 and f[13] == "plain")
     font = ImageFont.truetype(FONT, size * SCALE)
     layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
@@ -116,7 +117,10 @@ def draw_text(canvas, f):
     for i, line in enumerate(lines):
         tw = d.textlength(line, font=font)
         tx = x if jh == "LEFT" else x + w - tw if jh == "RIGHT" else x + (w - tw) / 2
-        d.text((tx, ty0 + i * lh), line, font=font, fill=fill, stroke_width=max(1, SCALE), stroke_fill=(0, 0, 0, int(ca * 255)))
+        if outline:
+            d.text((tx, ty0 + i * lh), line, font=font, fill=fill, stroke_width=max(1, SCALE), stroke_fill=(0, 0, 0, int(ca * 255)))
+        else:
+            d.text((tx, ty0 + i * lh), line, font=font, fill=fill)
     canvas.alpha_composite(layer)
 
 

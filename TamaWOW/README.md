@@ -22,6 +22,8 @@ A murloc virtual pet for WoW: Forever (Classic, interface 16001), in the spirit 
 - **Fair play**: in combat, in instances or while AFK nothing becomes a care mistake and no alerts interrupt you; one summary line comes when you're free.
 - **The end**: adults grow old and return to the sea (30 to 66 hours of play as an adult, longer with good care). Neglect, hunger or illness for too long can end a life early. A memorial keeps every murloc you raised, and a new egg starts the next generation.
 - **Colours**: your murloc keeps its egg's colour. Pairing two colours can lay a special egg (Sunset, Seafoam, Orchid, Midnight, Pearl), special pairs can give the rare Abyssal, and 1 hatch in 50 is shiny. The Colours page shows them all.
+- **Life**: a bond that grows with care, a secret favourite and hated food, a diary that writes itself, murloc chatter, mailbox gifts and murloc tooltips on players.
+- **Coming back**: weekly quests, a weekly treasure hunt, an egg basket (gift spare eggs to friends), a 66-slot colour collection, furniture and device skins, and Net Haul with a friend.
 - **WoW touches**: your murloc cheers when you level up (+10 shells) and gets a Fresh Catch treat when you fish. It eats real raw fish and food from your bags (one item per feed), reacts to murloc targets, rare loot, your death, Duskwood, snow and rain, darkens in your evening, answers your emotes and celebrates WoW holidays. A daily gift and visit streak reward coming back.
 
 ## Time
@@ -30,7 +32,7 @@ The pet lives while you play. While you are logged out time runs at a quarter sp
 ## Controls
 Click the icons above and below the screen. The status window at the bottom shows the hearts, age, weight, discipline and mood (click it for the full status book). Escape backs out of a menu or game, and closes the device when nothing is open. Drag the device to move it. With the device closed, a little pet bubble shows how it is doing (drag to move, right-click for settings).
 
-`/tama` open or close, `/tama mini`, `/tama minimap`, `/tama scale 0.8-1.4`, `/tama status`, `/tama log`, `/tama reset`. The minimap button opens it too.
+`/tama` open or close, `/tama mini`, `/tama minimap`, `/tama scale 0.8-1.4`, `/tama status`, `/tama log` (`/tama log stats`), `/tama reset`. The minimap button opens it too.
 
 ## Development
 - `sh tests/run.sh` runs the offline checks (Lua 5.1): simulation, every loop through the UI, 60 fps animation smoothness, login catch-up, bags/world/holidays/reminders and random play.

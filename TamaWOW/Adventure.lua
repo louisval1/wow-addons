@@ -95,7 +95,7 @@ function Adv.CheckZone()
     if id and not d.zones[id] then
         local first = next(d.zones) == nil
         d.zones[id] = true
-        if not first then Adv.Earn(2, "new place explored (" .. name .. ")") end
+        if not first then Adv.Earn(2, "new place explored (" .. name .. ")"); ns.Awards.Bump("newZones") end
     end
     for _, bg in ipairs(ns.Art.BACKGROUNDS) do
         if bg.zone and not d.owned[bg.key] and (bg.zone == id or bg.zoneName == name) then

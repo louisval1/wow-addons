@@ -143,6 +143,12 @@ Art.BACKGROUNDS = {
     {key = "dunmorogh",    name = "Snowy Peaks",         zone = 1426, zoneName = "Dun Morogh"},
     {key = "barrens",      name = "Dry Savanna",         zone = 1413, zoneName = "The Barrens"},
     -- Keepsakes: unlocked by resting at an inn or by a holiday.
+    {key = "elwynn",       name = "Meadow Bridge",       zone = 1429, zoneName = "Elwynn Forest"},
+    {key = "duskwood",     name = "Misty Woods",         zone = 1431, zoneName = "Duskwood"},
+    {key = "ashenvale",    name = "Enchanted Grove",     zone = 1440, zoneName = "Ashenvale"},
+    {key = "durotar",      name = "Red Canyon",          zone = 1411, zoneName = "Durotar"},
+    {key = "ungoro",       name = "Volcano Jungle",      zone = 1449, zoneName = "Un'Goro Crater"},
+    {key = "wetlands",     name = "Rainy Marsh",         zone = 1437, zoneName = "Wetlands"},
     {key = "inn",        name = "Cosy Inn",        how = "Rest at an inn with your murloc"},
     {key = "winterveil", name = "Winter Veil Hall", how = "Visit during Winter Veil (Dec 15 - Jan 2)"},
     {key = "hallowsend", name = "Hallow's End Night", how = "Visit during Hallow's End (Oct 18 - Nov 1)"},
@@ -155,3 +161,43 @@ Art.TOP_BAND = {152, 290, 872, 410}
 Art.BOTTOM_BAND = {152, 1020, 872, 1140}
 Art.STATUS = {285, 1204, 737, 1324}   -- inner rect of the status window in the shell art
 Art.PLATE = {300, 120, 724, 270}
+
+-- dev7 sheet: treasure hunt and mailbox gifts.
+Art.ITEM3 = {map = 1, clue1 = 2, clue2 = 3, clue3 = 4, chest = 5, chestOpen = 6, key = 7, shovel = 8,
+             spyglass = 9, bottle = 10, treasureMap = 11, pearl = 12, spiral = 13, parcel = 14, sand = 15, dig = 16}
+function Art.Item3(tex, key) grid(tex, "items3", Art.ITEM3[key] or key, 4) end
+-- The diary scrapbook (1024 x 768 in a 1024 x 1024 file).
+function Art.Diary(tex) tex:SetTexture(M .. "diary"); tex:SetTexCoord(0, 1, 0, 0.75) end
+
+-- Device skins: Codex shells with the same layout as the main device.
+Art.SKINS = {
+    {key = "teal",  name = "Reef Teal",   file = "device"},
+    {key = "coral", name = "Coral Pink",  file = "device_coral", cost = 120},
+    {key = "deep",  name = "Deep Blue",   file = "device_deep",  cost = 120},
+    {key = "gold",  name = "Royal Gold",  file = "device_gold",  cost = 250},
+}
+function Art.DeviceFile(key)
+    for _, s in ipairs(Art.SKINS) do if s.key == key then return s.file end end
+    return "device"
+end
+
+-- Furniture for decorating the home. Until Codex paints furniture.png these
+-- use pictures from the other sheets. y = how far it stands up the ground.
+Art.FURNITURE = {
+    {key = "chest",   name = "Treasure Chest", cost = 40, sheet = "items3", cell = 5,  size = 44},
+    {key = "loot",    name = "Open Chest",     cost = 90, sheet = "items3", cell = 6,  size = 46},
+    {key = "duck",    name = "Big Rubber Duck", cost = 30, sheet = "items", cell = 16, size = 40},
+    {key = "basket",  name = "Fishing Basket", cost = 25, sheet = "items2", cell = 16, size = 40},
+    {key = "shell",   name = "Spiral Shell",   cost = 35, sheet = "items3", cell = 13, size = 38},
+    {key = "orb",     name = "Glowing Pearl",  cost = 60, sheet = "items3", cell = 12, size = 30, glow = true},
+    {key = "bottle",  name = "Bottle Message", cost = 20, sheet = "items3", cell = 10, size = 34},
+    {key = "spade",   name = "Little Spade",   cost = 15, sheet = "items3", cell = 8,  size = 36},
+    {key = "sand",    name = "Sand Pile",      cost = 10, sheet = "items3", cell = 15, size = 44},
+    {key = "boot",    name = "Lucky Boot",     cost = 5,  sheet = "items2", cell = 15, size = 34},
+}
+Art.FURN = {}
+for _, f in ipairs(Art.FURNITURE) do Art.FURN[f.key] = f end
+function Art.Furniture(tex, key)
+    local f = Art.FURN[key]
+    if f then grid(tex, f.sheet, f.cell, 4) end
+end

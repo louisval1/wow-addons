@@ -21,7 +21,7 @@ Games.LIST = {
     {key = "song", name = "Mrgl Song", blurb = "Repeat the pearl song. Reach 5 notes.",
      icon = function(t) Art.Icon(t, "song") end},
 }
-Games.NAME = {}
+Games.NAME = {haul = "Net Haul"}
 for _, g in ipairs(Games.LIST) do Games.NAME[g.key] = g.name end
 
 local function S() return Screens.S end
@@ -102,6 +102,16 @@ local function build()
         b:Hide()
         G.bubbles[i] = b
     end
+    -- Net haul: fish swimming across to scoop up
+    G.fishes = {}
+    for i = 1, 8 do
+        local b = CreateFrame("Button", nil, f)
+        b.tex = b:CreateTexture(nil, "ARTWORK")
+        b.tex:SetAllPoints(b)
+        b:SetScript("OnMouseDown", function(self) Games.Scoop(self) end)
+        b:Hide()
+        G.fishes[i] = b
+    end
     f:Hide()
 end
 
@@ -133,9 +143,12 @@ local function finish(won, line)
     S().game = nil
     for _, b in ipairs(G.bubbles) do b:Hide() end
     for _, t in ipairs(G.drops) do t:Hide() end
+    for _, b in ipairs(G.fishes) do b:Hide() end
     G.f:Hide()
+    if key == "haul" then ns.Awards.Bump("coop") end
     local wished = Sim.Played(p, won, key)
     ns.Log("game", key, won and "won" or "lost")
+    ns.Fire("GAME", key, won)
     local shells = (won and 8 or 2) + (Sim.Has(p, "sporty") and 3 or 0) + (wished and 10 or 0)
     ns.AddShells(shells)
     ns.db.stats.gamesPlayed = ns.db.stats.gamesPlayed + 1
@@ -145,6 +158,7 @@ local function finish(won, line)
     if wished then line = line .. "\nWish granted!" end
     Screens.Card(won and "You win!" or "So close!",
         line .. "\n" .. ((won or wished) and "+1 happy, " or "") .. "-1 oz, +" .. shells .. " shells",
+        key == "haul" and {{"Done", function() Screens.CloseOverlay() end}} or
         {{"Again", function() Screens.CloseOverlay(); if Sim.CanPlay(p) then Games.Start(key) end end},
          {"Done", function() Screens.CloseOverlay() end}},
         function(t) Art.Icon(t, won and "heart" or "heartEmpty") end,
@@ -372,12 +386,80 @@ local function updateSong(dt)
     end
 end
 
+---------------------------------------------------------------- Net Haul (with a friend)
+Games.HAUL_TARGET, Games.HAUL_TIME = 30, 30
+local function spawnFish()
+    for _, b in ipairs(G.fishes) do
+        if not b:IsShown() then
+            b.gold = rand() < 0.12
+            b.dir = rand() < 0.5 and 1 or -1
+            b.x = b.dir > 0 and -20 or W() + 20
+            b.y = Screens.GROUND + 30 + rand() * (H() - Screens.GROUND - 100)
+            b.vx = (55 + rand() * 45 + cur.t * 1.2) * b.dir
+            b.phase = rand() * 6
+            Art.Item2(b.tex, b.gold and "goldfish" or "fish")
+            local l, r = b.dir > 0 and 0 or 1, b.dir > 0 and 1 or 0
+            local col, row = (b.gold and 13 or 12) % 4, math.floor((b.gold and 13 or 12) / 4)
+            if b.dir < 0 then b.tex:SetTexCoord((col + 1) / 4, col / 4, row / 4, (row + 1) / 4) end
+            b:SetSize(34, 34)
+            b:Show()
+            return
+        end
+    end
+end
+
+function Games.Scoop(b)
+    if not cur or cur.key ~= "haul" or not b:IsShown() then return end
+    b:Hide()
+    cur.score = cur.score + (b.gold and 3 or 1)
+    S().fx:Burst("drop", b.x, b.y, 6, {speed = 60, size = 8, life = 0.5, gravity = 80, color = {0.7, 0.9, 1}})
+    ns.Sound("pop")
+    local a = S().actor
+    if a.mode ~= "hop" then a:SetPose("happy"); a:Do("hop", {hops = 1, done = function() a:SetPose("idle") end}) end
+end
+
+function Games.PartnerScore(from, id, score)
+    if not cur or cur.key ~= "haul" or cur.partner ~= from or cur.id ~= id then return end
+    cur.theirs = math.max(cur.theirs or 0, score or 0)
+end
+
+local function updateHaul(dt)
+    cur.left = cur.left - dt
+    cur.spawn = cur.spawn - dt
+    if cur.spawn <= 0 and cur.left > 0.5 then cur.spawn = 0.4 + rand() * 0.4; spawnFish() end
+    for _, b in ipairs(G.fishes) do
+        if b:IsShown() then
+            b.x = b.x + b.vx * dt
+            local y = b.y + math.sin(cur.t * 3 + b.phase) * 6
+            b:ClearAllPoints()
+            b:SetPoint("CENTER", G.f, "BOTTOMLEFT", b.x, y)
+            if b.x < -30 or b.x > W() + 30 then b:Hide() end
+        end
+    end
+    cur.sendT = (cur.sendT or 0) - dt
+    if cur.sendT <= 0 then
+        cur.sendT = 1
+        ns.Net.HaulScore(cur.partner, cur.id, cur.score)
+    end
+    local total = cur.score + (cur.theirs or 0)
+    show("Net Haul with " .. cur.partner, string.format("You %d + %s %d = %d of %d   %ds",
+        cur.score, cur.partner, cur.theirs or 0, total, Games.HAUL_TARGET, math.max(0, math.ceil(cur.left))))
+    if cur.left <= 0 then
+        ns.Net.HaulScore(cur.partner, cur.id, cur.score)
+        finish(total >= Games.HAUL_TARGET, "Together you caught " .. total .. " fish.")
+    end
+end
+
 ---------------------------------------------------------------- driver
-function Games.Start(key)
+function Games.Start(key, opts)
+    if key == "haul" and not ns.Device.frame:IsShown() then ns.Device.Show() end
     if not G.f then build() end
     local p = ns.db.pet
     if not Sim.CanPlay(p) then return end
+    if S().game then Games.Stop() end
+    Screens.CloseOverlay()
     cur = {key = key, round = 0, results = {}, t = 0, score = 0}
+    if opts then cur.partner, cur.id = opts.partner, opts.id end
     S().game = cur
     G.f:Show()
     G.big:Hide(); G.pearl:Hide()
@@ -399,6 +481,9 @@ function Games.Start(key)
         G.left:Show(); G.right:Show()
         cur.spawn, cur.left, cur.target = 0.5, 25, W() / 2
         show("Fish Catch", "Catch 10! Gold fish count 3, boots take 2.")
+    elseif key == "haul" then
+        cur.spawn, cur.left, cur.theirs = 0, Games.HAUL_TIME, 0
+        show("Net Haul", "Scoop the fish together!")
     elseif key == "song" then
         for _, b in ipairs(G.pearls) do b:Show() end
         cur.song = {}
@@ -415,6 +500,7 @@ function Games.Stop()
     if not cur then return end
     cur = nil
     S().game = nil
+    for _, b in ipairs(G.fishes or {}) do b:Hide() end
     for _, b in ipairs(G.bubbles) do b:Hide() end
     for _, t in ipairs(G.drops) do t:Hide() end
     G.f:Hide()
@@ -435,6 +521,7 @@ function Games.Update(dt)
     cur.t = cur.t + dt
     if cur.key == "fish" then updateFish(dt) return end
     if cur.key == "song" then updateSong(dt) return end
+    if cur.key == "haul" then updateHaul(dt) return end
     local a = S().actor
     if cur.key == "bubbles" then
         cur.left = cur.left - dt

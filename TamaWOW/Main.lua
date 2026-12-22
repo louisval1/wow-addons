@@ -77,6 +77,8 @@ local function init()
     db.lastSeen = time()
     ns.Device.Create()
     ns.Screens.Create()
+    if ns.Decor then ns.Decor.Paint() end
+    if ns.Quests then ns.Quests.Ensure() end
     ns.Mini.Create()
     if ns.Minimap then ns.Minimap.Create() end
     ns.Log("login")
@@ -99,7 +101,7 @@ local function help()
     ns.Print("/tama scale 0.8-1.4 - device size")
     ns.Print("/tama status - how your murloc is doing")
     ns.Print("/tama minimap - show or hide the minimap button")
-    ns.Print("/tama log - playtest log summary (/tama log clear to empty it)")
+    ns.Print("/tama log - playtest log summary (/tama log stats for balance numbers, /tama log clear to empty it)")
     ns.Print("/tama reset - start over with a new egg (asks first)")
 end
 
@@ -119,6 +121,8 @@ SlashCmdList.TAMAWOW = function(msg)
         if arg == "clear" then
             wipe(log)
             ns.Print("Playtest log cleared.")
+        elseif arg == "stats" then
+            for _, line in ipairs(ns.LogStats(log)) do ns.Print(line) end
         else
             local kinds = {}
             for _, line in ipairs(log) do
@@ -181,6 +185,7 @@ events:SetScript("OnEvent", function(_, event, ...)
     elseif event == "LOOT_OPENED" then
         if IsFishingLoot and IsFishingLoot() then
             local pantry = ns.db.pantry
+            ns.Awards.Bump("fished")
             if (pantry.catch or 0) < 10 then
                 pantry.catch = (pantry.catch or 0) + 1
                 local p = ns.db.pet

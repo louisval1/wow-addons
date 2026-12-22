@@ -92,6 +92,7 @@ function Awards.Bump(stat, n)
     local s = ns.db.stats
     s[stat] = (s[stat] or 0) + (n or 1)
     Awards.Check()
+    if ns.Quests then ns.Quests.Check() end
 end
 
 -- Album: count each adult form raised (on growing up).

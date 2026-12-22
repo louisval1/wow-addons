@@ -51,7 +51,7 @@ function World.Celebrate()
     local p = db.pet
     ns.Print("Happy " .. h.name .. "! " .. (p.name or "Your murloc") .. " is celebrating."
         .. (h.bg and " A festive home is now in the Shop." or "") .. " Holiday treats are in the Feed menu.")
-    if ns.Screens.S.screen then ns.Screens.Toast("Happy " .. h.name .. "!", 4) end
+    if ns.Screens.S.screen and not p.picking then ns.Screens.Toast("Happy " .. h.name .. "!", 4) end
 end
 
 ---------------------------------------------------------------- daily gift
@@ -83,9 +83,11 @@ function World.Daily()
     end
     ns.Print(msg)
     ns.Log("daily", s.count)
+    ns.Awards.Bump("days")
 end
 
 ---------------------------------------------------------------- voice
+World.REAL_MURLOC = 11801 -- "Item - Murloc Costume Sound" (wowhead sound=11801)
 local VOICE = {happy = "mrgl_happy", call = "mrgl_call", sad = "mrgl_sad", wow = "mrgl_wow"}
 function World.Voice(kind)
     local db = ns.db
@@ -93,6 +95,12 @@ function World.Voice(kind)
     local now = GetTime()
     if World.lastVoice and now - World.lastVoice < 2 then return end
     World.lastVoice = now
+    -- the game's own murloc voice (sound kit of the Murloc Costume), if this
+    -- client has it; PlaySound says false when it can't play it
+    if db.settings.realVoice and kind ~= "sad" and PlaySound then
+        local ok, played = pcall(PlaySound, World.REAL_MURLOC, "SFX")
+        if ok and played then return end
+    end
     PlaySoundFile(ns.SOUNDS .. (VOICE[kind] or VOICE.happy) .. ".ogg", "SFX")
 end
 
@@ -234,6 +242,7 @@ function World.Emote(token)
     local p = ns.db.pet
     local S = ns.Screens.S
     ns.Log("emote", what)
+    ns.Awards.Bump("emotes")
     if what == "dance" or what == "wave" or what == "bow" then
         if ((p.tricks or {})[what] or 0) >= 100 then
             ns.Screens.Perform(what, function() end)

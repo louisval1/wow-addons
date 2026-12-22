@@ -10,11 +10,12 @@ local Sim, S, Screens = ns.Sim, ns.Screens.S, ns.Screens
 local shots = {}
 local function shot(name)
     if not out then return end
+    if S.ov.fade then mock.advance(0.2, 1 / 30) end
     mock.dump(TamaWOWFrame, out .. "/" .. name .. ".txt")
     shots[#shots + 1] = name
 end
 local function adv(s) mock.advance(s, 1 / 30) end
-local function page(name) Screens.Status(Screens.PageIndex(name)) end
+local function page(name) Screens.Status(Screens.PageIndex(name)); mock.advance(0.25, 1 / 30) end
 -- Picks a menu row by its label, scrolling to it like a player would.
 local function pick(label)
     for i, d in ipairs(S.ov.list) do
@@ -93,6 +94,7 @@ pick("Pirate Tricorn")
 assert(db.hats.pirate and p.hat == "pirate")
 shot("10-wardrobe")
 page("Hall"); shot("11-hall")
+page("Help")
 -- the arrows flip pages
 mock.click(S.ov.pager[2])
 assert(S.ov.page == 1)

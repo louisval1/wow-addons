@@ -115,6 +115,24 @@ function Net.Gift(f)
     return true
 end
 
+-- A spare egg from your basket, sent to a friend's basket.
+function Net.GiftEgg(f, key)
+    if not ns.Quests.TakeEgg(key) then return false, "That egg isn't in your basket." end
+    send("E" .. SEP .. key, "WHISPER", f.owner)
+    ns.Awards.Bump("eggGifts")
+    return true
+end
+
+-- Co-op net haul: both murlocs fish together; scores go back and forth.
+function Net.Haul(f)
+    if not canPlay() then return false, "Your murloc can't play right now." end
+    local id = math.random(1, 999999)
+    Net.outgoing = {kind = "haul", to = f.owner, seed = id, at = GetTime()}
+    send("C" .. SEP .. id, "WHISPER", f.owner)
+    return true
+end
+function Net.HaulScore(to, id, score) send(table.concat({"Q", id, score}, SEP), "WHISPER", to) end
+
 function Net.Race(f)
     if not canPlay() then return false, "Your murloc can't race right now." end
     local seed = math.random(1, 2147483646)
@@ -158,6 +176,10 @@ function Net.Answer(yes)
     if inv.kind == "race" then
         send(table.concat({"A", inv.seed, p.weight, math.floor(p.happy + 0.5)}, SEP), "WHISPER", inv.from)
         Net.StartRace(inv.from, inv.seed, {name = inv.from, weight = inv.weight, happy = inv.happy})
+    elseif inv.kind == "haul" then
+        if not canPlay() then send("N" .. SEP .. "haul", "WHISPER", inv.from) return end
+        send("D" .. SEP .. inv.seed, "WHISPER", inv.from)
+        ns.Games.Start("haul", {partner = inv.from, id = inv.seed})
     elseif inv.kind == "pair" then
         if p.stage ~= "adult" or p.mate then return end
         send("K" .. SEP .. table.concat(p.traits or {}, ",") .. SEP .. clean(p.name) .. SEP .. (p.variant or "reef"),
@@ -231,6 +253,27 @@ function Net.OnMessage(prefix, msg, channel, sender)
             setMate(from, clean(f[3]), traitsOf(f[2]), f[4])
             ns.Print("Your murloc and " .. from .. "'s " .. clean(f[3]) .. " are a pair! Future eggs inherit from both.")
         end
+    elseif kind == "E" then
+        local key = f[2]
+        local d = ns.db.daily
+        d.eggGifts = d.eggGifts or 0
+        if Sim.VARIANTS[key or ""] and d.eggGifts < 3 and ns.Quests.AddEgg(key) then
+            d.eggGifts = d.eggGifts + 1
+            ns.Print(from .. " sent you a " .. Sim.VARIANTS[key].name .. " egg! It's in your egg basket (Quests page).")
+            ns.Sound("buy")
+        end
+    elseif kind == "C" then
+        Net.pending = {kind = "haul", from = from, seed = tonumber(f[2]) or 1, at = GetTime()}
+        ns.Print(from .. " wants to haul a net with you! Open |cffffd060/tama|r to answer.")
+        ns.Fire("INVITE", Net.pending)
+    elseif kind == "D" then
+        local o = Net.outgoing
+        if o and o.kind == "haul" and o.to == from and tonumber(f[2]) == o.seed then
+            Net.outgoing = nil
+            ns.Games.Start("haul", {partner = from, id = o.seed})
+        end
+    elseif kind == "Q" then
+        ns.Games.PartnerScore(from, tonumber(f[2]), tonumber(f[3]))
     elseif kind == "N" then
         Net.outgoing = nil
         ns.Print(from .. " said no this time.")

@@ -102,7 +102,7 @@ function Region:SetFocus() end
 function Region:HighlightText() end
 
 -- Font strings
-function Region:SetFont(font, size, flags) self.font, self.size = font, size; return true end
+function Region:SetFont(font, size, flags) self.font, self.size, self.flags = font, size, flags; return true end
 function Region:SetFontObject() end
 function Region:SetText(t) self.text = t ~= nil and tostring(t) or "" end
 function Region:GetText() return self.text end
@@ -247,9 +247,10 @@ function M.dump(root, file)
                 tex, l - rl, rt - t, rr - l, t - b, r.coord[1], r.coord[2], r.coord[3], r.coord[4],
                 c[1], c[2], c[3], (c[4] or 1) * alpha, r.rotation or 0, cl, ct, cr, cb))
         elseif r.kind == "FontString" and r.text and r.text ~= "" then
-            out:write(string.format("F\t%s\t%.2f\t%.2f\t%.2f\t%.2f\t%d\t%.3f\t%.3f\t%.3f\t%.3f\t%s\t%s\t%s\n",
+            out:write(string.format("F\t%s\t%.2f\t%.2f\t%.2f\t%.2f\t%d\t%.3f\t%.3f\t%.3f\t%.3f\t%s\t%s\t%s\t%s\n",
                 r.text:gsub("\t", " "):gsub("\n", "\\n"), l - rl, rt - t, rr - l, t - b, r.size or 12,
-                c[1], c[2], c[3], (c[4] or 1) * alpha, r.justifyH or "CENTER", r.justifyV or "MIDDLE", r.wrap and "wrap" or ""))
+                c[1], c[2], c[3], (c[4] or 1) * alpha, r.justifyH or "CENTER", r.justifyV or "MIDDLE", r.wrap and "wrap" or "",
+                (r.flags or "OUTLINE") ~= "" and "outline" or "plain"))
         end
     end
     out:close()
@@ -267,6 +268,9 @@ function _G.CreateFrame(kind, name, parent)
     return f
 end
 _G.GameTooltip = CreateFrame("Frame", "GameTooltip", UIParent)
+GameTooltip.lines = {}
+function GameTooltip:GetUnit() return M.tipUnitName, M.tipUnit end
+function GameTooltip:AddLine(text) self.lines[#self.lines + 1] = text end
 _G.UISpecialFrames = {}
 _G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
 _G.SlashCmdList = {}
@@ -308,7 +312,7 @@ _G.SOUNDKIT = setmetatable({}, {__index=function() return 0 end})
 M.hooks = {}
 _G.hooksecurefunc = function(name, fn) M.hooks[name] = fn end
 _G.DoEmote = function(token) if M.hooks.DoEmote then M.hooks.DoEmote(token) end end
-_G.UnitIsPlayer = function() return false end
+_G.UnitIsPlayer = function(u) return u == "mouseover" or u == "player" end
 _G.Minimap = CreateFrame("Frame", "Minimap", UIParent)
 Minimap:SetSize(140, 140); Minimap:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -20, -20)
 -- Bags: M.bags[bag][slot] = {id, count}; one cursor item.
@@ -391,9 +395,10 @@ function M.click(r, button)
 end
 function M.slash(text) SlashCmdList.TAMAWOW(text) end
 
-function M.load(dir, saved)
+function M.load(dir, saved, charSaved)
     dir = dir or "."
     _G.TamaWOWDB = saved
+    _G.TamaWOWCharDB = charSaved
     local toc = assert(io.open(dir .. "/TamaWOW.toc"))
     local ns = {}
     for line in toc:lines() do

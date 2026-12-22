@@ -183,12 +183,12 @@ local function buildOverlay(screen)
 
     -- Info page: two columns of text
     ov.info = {}
-    for i = 1, 10 do
-        local l = text(ov, 12, "OVERLAY", 0.75, 0.85, 0.95)
-        l:SetPoint("TOPLEFT", ov, "TOPLEFT", 22, -37 - (i - 1) * 19)
+    for i = 1, 12 do
+        local l = text(ov, 11, "OVERLAY", 0.75, 0.85, 0.95)
+        l:SetPoint("TOPLEFT", ov, "TOPLEFT", 22, -37 - (i - 1) * 16)
         l:SetJustifyH("LEFT")
-        local v = text(ov, 12, "OVERLAY", 1, 1, 1)
-        v:SetPoint("TOPRIGHT", ov, "TOPRIGHT", -22, -37 - (i - 1) * 19)
+        local v = text(ov, 11, "OVERLAY", 1, 1, 1)
+        v:SetPoint("TOPRIGHT", ov, "TOPRIGHT", -22, -37 - (i - 1) * 16)
         v:SetJustifyH("RIGHT")
         ov.info[i] = {l, v}
     end
@@ -221,6 +221,7 @@ local function resetOverlay()
     for _, pair in ipairs(ov.info) do pair[1]:Hide(); pair[2]:Hide() end
     ov.icon:Hide(); ov.body:Hide(); ov.more:Hide()
     if ov.tree then ov.tree:Hide() end
+    for _, f in pairs(ov.custom or {}) do f:Hide() end
     ov.edit:Hide(); ov.edit:ClearFocus()
 end
 
@@ -236,6 +237,8 @@ local function openOverlay()
     S.toast.left, S.toast.a = 0, 0
     S.toast:Hide()
     resetOverlay()
+    -- a gentle fade when a menu opens (not when paging inside the book)
+    if not S.ov:IsShown() then S.ov.fade = 0; S.ov:SetAlpha(0) end
     S.ov:Show()
     return S.ov
 end
@@ -247,6 +250,17 @@ function Screens.List(title, rows, onBack)
     ov.title:SetText(title)
     Screens.PaintRows()
     return ov
+end
+
+-- Bigger text option: menu rows, card text and the info page grow a size.
+function Screens.ApplyTextSize()
+    local ov = S.ov
+    if not ov then return end
+    local d = ns.db.settings.bigText and 1 or 0
+    local function set(fs, size) fs:SetFont(STANDARD_TEXT_FONT, size + d, "OUTLINE") end
+    for _, r in ipairs(ov.rows) do set(r.label, 12); set(r.sub, 10); set(r.right, 12) end
+    set(ov.body, 12)
+    for _, pair in ipairs(ov.info) do set(pair[1], 11); set(pair[2], 11) end
 end
 
 function Screens.PaintRows()
@@ -262,6 +276,10 @@ function Screens.PaintRows()
             r.label:SetText(d.label or "")
             r.sub:SetText(d.sub or "")
             r.right:SetText(d.right or "")
+            -- keep the small line clear of the right-hand label (cut with "...")
+            local room = r:GetWidth() - 46 - ((d.right and d.right ~= "") and (r.right:GetStringWidth() + 10) or 0)
+            r.sub:SetWidth(math.max(40, room))
+            r.sub:SetWordWrap(false)
             r.icon:SetVertexColor(1, 1, 1, 1)
             if d.icon then d.icon(r.icon); r.icon:Show() else r.icon:Hide() end
             local dim = d.disabled and 0.45 or 1
@@ -580,8 +598,18 @@ end
 
 -- Egg picker: at the start (and for a new egg without a partner) a row of
 -- coloured eggs to choose from.
+function Screens.PickList(p)
+    local list, seen = {}, {}
+    for _, k in ipairs(p.pickFrom or Sim.STARTERS) do list[#list + 1] = k; seen[k] = true end
+    p.pickBasket = {}
+    for _, k in ipairs(ns.db.eggs or {}) do
+        if not seen[k] and #list < 8 then list[#list + 1] = k; seen[k] = true; p.pickBasket[k] = true end
+    end
+    return list
+end
+
 function Screens.UpdatePicker(p, dt)
-    local list = p.pickFrom or Sim.STARTERS
+    local list = Screens.PickList(p)
     if not S.picker then
         local f = CreateFrame("Frame", nil, S.screen)
         f:SetAllPoints(S.screen)
@@ -596,7 +624,7 @@ function Screens.UpdatePicker(p, dt)
         f.sub:SetPoint("TOP", f.title, "BOTTOM", 0, -4)
         f.sub:SetText("Each colour hatches a murloc of that colour.")
         f.eggs = {}
-        for i = 1, 6 do
+        for i = 1, 8 do
             local b = CreateFrame("Button", nil, f)
             b:SetSize(52, 64)
             b.glow = b:CreateTexture(nil, "BACKGROUND")
@@ -623,6 +651,9 @@ function Screens.UpdatePicker(p, dt)
     local f = S.picker
     f:Show()
     f.t = (f.t or 0) + dt
+    -- a toast at the top would cover the title: let it fade out meanwhile
+    local ta = S.toast:IsShown() and (S.toast.a or 0) or 0
+    f.title:SetAlpha(1 - ta); f.sub:SetAlpha(1 - ta)
     local n = #list
     for i, b in ipairs(f.eggs) do
         local key = list[i]
@@ -633,10 +664,20 @@ function Screens.UpdatePicker(p, dt)
                 Screens.DrawEgg(b.tex, b.skin, key, 1)
                 b.label:SetText(Sim.VARIANTS[key].name)
             end
-            local x = W * (i - 0.5) / n
+            -- one row of up to five; more eggs (from the basket) go in two rows
+            local rows = n > 5 and 2 or 1
+            local perRow = math.ceil(n / rows)
+            local row = math.ceil(i / perRow)
+            local col, inRow = i - (row - 1) * perRow, (row == rows) and (n - (rows - 1) * perRow) or perRow
+            local x = W * (col - 0.5) / inRow
+            local size = rows == 2 and 46 or 64
+            b.tex:SetSize(size, size)
+            b:SetSize(size * 0.8, size)
+            local y = rows == 2 and (row == 1 and GROUND + 88 or GROUND + 16) or GROUND + 26
             local bob = math.sin(f.t * 2.2 + i) * 2 + (b.hover and 4 or 0)
             b:ClearAllPoints()
-            b:SetPoint("BOTTOM", S.screen, "BOTTOMLEFT", x, GROUND + 26 + bob)
+            b:SetPoint("BOTTOM", S.screen, "BOTTOMLEFT", x, y + bob)
+            if p.pickBasket[key] then b.label:SetTextColor(1, 0.82, 0.35) else b.label:SetTextColor(1, 1, 1) end
             b.gl = ns.Approach(b.gl or 0, b.hover and 0.8 or 0.15, 10, dt)
             b.glow:SetAlpha(b.gl)
             local c = Sim.VARIANTS[key].tint or {0.5, 1, 0.7}
@@ -648,7 +689,10 @@ end
 function Screens.ChooseEgg(key)
     local p = pet()
     if p.stage ~= "egg" or not p.picking or not Sim.VARIANTS[key] then return end
-    p.variant, p.picking, p.pickFrom = key, nil, nil
+    if p.pickBasket and p.pickBasket[key] then
+        for i, k in ipairs(ns.db.eggs or {}) do if k == key then table.remove(ns.db.eggs, i) break end end
+    end
+    p.variant, p.picking, p.pickFrom, p.pickBasket = key, nil, nil, nil
     if S.picker then S.picker:Hide() end
     sound("good")
     S.fx:Burst("sparkle", W / 2, GROUND + 50, 12, {speed = 90, size = 14, life = 0.9, gravity = 30, add = true,
@@ -663,7 +707,7 @@ local function updatePet(p, dt)
     a:SetSheet(Art.SheetFor(p))
     -- colour variant (Pearlfin keeps its own pearl colours)
     local tint = a.sheet ~= "secret" and Sim.Tint(p.variant) or nil
-    if tint ~= a.tint then a:SetTint(tint) end
+    if tint ~= a.tint then a:SetTint(tint, tint and Sim.Mark(p.variant)) end
     if p.shiny and not a.hidden then
         brain.shine = (brain.shine or 0) - dt
         if brain.shine <= 0 then
@@ -777,6 +821,10 @@ end
 function Screens.Update(dt)
     if not S.screen then return end
     S.clock = (S.clock or 0) + dt
+    if S.ov.fade then
+        S.ov.fade = S.ov.fade + dt / 0.16
+        if S.ov.fade >= 1 then S.ov.fade = nil; S.ov:SetAlpha(1) else S.ov:SetAlpha(1 - (1 - S.ov.fade) ^ 2) end
+    end
     local p = pet()
     S.tw:Update(dt)
     if S.queued and not busy() then
@@ -790,6 +838,7 @@ function Screens.Update(dt)
     if not S.visitor.hidden then S.visitor:Update(dt) end
     if S.visit then Screens.UpdateVisit(dt) end
     if ns.World then ns.World.Update(dt) end
+    if ns.Life then ns.Life.Update(dt) end
     if p.stage ~= "egg" then
         updateStink(p, dt)
     end
@@ -919,6 +968,7 @@ function Screens.FeedReal(e)
     Sim.Feed(p, e.kind)
     ns.Awards.Bump("realFood")
     ns.Log("food", e.kind)
+    ns.Fire("REALFOOD", p, e)
     feedAnim({item = 1, icon = e.icon}, function()
         if e.kind == "rarefish" then
             ns.AddShells(5)
@@ -1142,7 +1192,10 @@ function Screens.PaintStatus()
             {"Care mistakes", tostring(p.total)},
             {"Family traits", Screens.TraitText(p)},
             {"Partner", p.mate and (p.mate.name .. " (" .. p.mate.owner .. ")") or "-"},
-            {"Colour", Sim.Variant(p).name},
+            {"Colour", Sim.Variant(p).name .. (p.shiny and " (shiny)" or "")},
+            {"Bond", p.stage == "egg" and "-" or select(2, Sim.BondLevel(p)).name},
+            {"Tastes", p.stage == "egg" and "-" or ("Loves " .. (p.knowLikes and Sim.FOOD[p.likes].name or "???")
+                .. ", hates " .. (p.knowHates and Sim.FOOD[p.hates].name or "???"))},
         }
         for i, pair in ipairs(ov.info) do
             pair[1]:SetText(lines[i][1]); pair[2]:SetText(lines[i][2])
@@ -1150,11 +1203,16 @@ function Screens.PaintStatus()
         end
     elseif Screens.PAGES[ov.page] == "Tree" then
         Screens.PaintTree()
+    elseif Screens.PAINTERS[Screens.PAGES[ov.page] or ""] then
+        Screens.PAINTERS[Screens.PAGES[ov.page]](ov, p)
     end
 end
 
 local shopRows, hallRows, albumRows, awardRows, friendRows, wardrobeRows, colourRows, leaderRows
-Screens.PAGES = {"Care", "Info", "Tree", "Album", "Colours", "Awards", "Friends", "Leaders", "Wardrobe", "Shop", "Hall"}
+Screens.PAGES = {"Care", "Info", "Diary", "Tree", "Album", "Colours", "Collection", "Quests", "Treasure", "Awards",
+                 "Friends", "Leaders", "Wardrobe", "Decorate", "Shop", "Hall", "Help"}
+-- Pages added by other files: BUILDERS give list rows, PAINTERS draw a custom page.
+Screens.BUILDERS, Screens.PAINTERS = {}, {}
 
 function Screens.TraitText(p)
     local t = {}
@@ -1167,6 +1225,7 @@ function Screens.Status(page)
     local name = Screens.PAGES[page]
     local builders = {Album = albumRows, Awards = awardRows, Friends = friendRows, Wardrobe = wardrobeRows,
                       Shop = shopRows, Hall = hallRows, Colours = colourRows, Leaders = leaderRows}
+    for k, fn in pairs(Screens.BUILDERS) do builders[k] = fn end
     local keep = S.ov:IsShown() and S.ov.page == page and S.ov.offset or 0
     if builders[name] then
         Screens.List("", builders[name]())
@@ -1385,7 +1444,7 @@ function friendRows()
     for _, f in ipairs(ns.Net.List()) do
         table.insert(rows, {
             label = f.petName .. "  |cffaabbcc" .. f.title .. "|r",
-            sub = f.owner .. "'s murloc, gen " .. f.gen,
+            sub = f.owner .. "'s " .. Sim.VARIANTS[f.variant or "reef"].name .. " murloc" .. (f.shiny and " (shiny)" or "") .. ", gen " .. f.gen,
             icon = function(t)
                 if f.sheet ~= "" and f.sheet ~= "egg" and f.sheet ~= "dead" then Art.Pet(t, f.sheet, "idle")
                 else Art.Item(t, f.sheet == "dead" and "grave" or "egg") end
@@ -1517,7 +1576,7 @@ function Screens.OpenSettings()
         {label = "Chat alerts", sub = "Tell me in chat when it needs me", right = s.chatAlerts and "On" or "Off",
          icon = function(t) Art.Icon(t, "status") end,
          pick = function() s.chatAlerts = not s.chatAlerts; Screens.OpenSettings() end},
-        {label = "Reminders", sub = "Which calls tell you: all, sick and hungry, none",
+        {label = "Reminders", sub = "All calls, only sick and hungry, or none",
          right = s.alerts == "important" and "Important" or s.alerts == "off" and "Off" or "All",
          icon = function(t) Art.Icon(t, "attention") end,
          pick = function()
@@ -1544,6 +1603,30 @@ function Screens.OpenSettings()
              s.minimap.hide = not s.minimap.hide
              if ns.Minimap then ns.Minimap.Refresh() end
              Screens.OpenSettings()
+         end},
+        {label = "Murloc chatter", sub = "Speech bubbles now and then", right = not s.chatter and "Off" or s.translate and "Translated" or "Mrgl only",
+         icon = function(t) Art.Icon(t, "status") end,
+         pick = function()
+             if not s.chatter then s.chatter, s.translate = true, true
+             elseif s.translate then s.translate = false
+             else s.chatter = false end
+             Screens.OpenSettings()
+         end},
+        {label = "Bigger text", sub = "Larger letters in menus", right = s.bigText and "On" or "Off",
+         icon = function(t) Art.Icon(t, "settings") end,
+         pick = function() s.bigText = not s.bigText; Screens.ApplyTextSize(); Screens.OpenSettings() end},
+        {label = "Real murloc sounds", sub = "Use the game's murloc voice when it can", right = s.realVoice and "On" or "Off",
+         icon = function(t) Art.Icon(t, "play") end,
+         pick = function() s.realVoice = not s.realVoice; if s.realVoice and ns.World then ns.World.lastVoice = nil; ns.World.Voice("happy") end; Screens.OpenSettings() end},
+        {label = "Murloc for this character", sub = ns.charOwn and "This character has its own murloc" or "Shared by all your characters",
+         right = ns.charOwn and "Own" or "Shared",
+         icon = function(t) Art.Icon(t, "friends") end,
+         pick = function()
+             TamaWOWCharDB = TamaWOWCharDB or {}
+             TamaWOWCharDB.own = not ns.charOwn
+             ns.Print("Type /reload to switch to " .. (TamaWOWCharDB.own and "this character's own murloc." or "the shared murloc.")
+                 .. " Nothing is lost: both are kept.")
+             toast("Type /reload to switch.", 3)
          end},
         {label = "Mini pet", sub = "Little bubble while the device is closed", right = s.mini and "On" or "Off",
          icon = function(t) Art.Icon(t, "feed") end,
@@ -1657,6 +1740,7 @@ function Screens.ConfirmName()
     resetOverlay()
     S.ov:Hide()
     toast("Welcome to the world, " .. p.name .. "!", 3)
+    ns.Fire("NAMED", p)
     cheer(3)
     sound("fanfare")
     if not ns.db.toured then S.tw:Add(0.01, function() end, function() Screens.Tour(1) end, 2.2) end
@@ -1792,7 +1876,10 @@ function Screens.NewEgg()
     if variant then
         local v = Sim.VARIANTS[variant]
         local special = v.from or v.rare
-        toast((special and "A special " or "A ") .. v.name .. " egg washed ashore!", 4)
+        -- the pair lays a spare too: hatch it later or gift it to a friend
+        db.eggs = db.eggs or {}
+        if #db.eggs < 6 then db.eggs[#db.eggs + 1] = variant end
+        toast((special and "A special " or "A ") .. v.name .. " egg washed ashore! A spare went in your egg basket.", 4.5)
         if special then sound("fanfare") end
     else
         toast("New eggs washed ashore! Choose one.", 3)
@@ -1839,9 +1926,45 @@ function Screens.Friend(f)
                     Screens.CloseOverlay()
                     toast(ok and ("Asked " .. f.owner .. "...") or why, 3)
                 end},
-                {"Back", function() Screens.Friend(f) end},
+                {"More", function() Screens.FriendMore(f) end},
             }, petIcon(f), back)
         end},
+    }, petIcon(f), back)
+end
+
+-- Third page of a friend's card: fish together, or gift a spare egg.
+function Screens.FriendMore(f)
+    local back = function() Screens.Status(Screens.PageIndex("Friends")) end
+    Screens.Card(f.petName .. " (" .. f.owner .. ")", "Haul a fishing net together, or send a spare egg from your basket ("
+        .. #ns.db.eggs .. " in it).", {
+        {"Net haul", function()
+            local ok, why = ns.Net.Haul(f)
+            Screens.CloseOverlay()
+            toast(ok and ("Asked " .. f.owner .. " to fish with you...") or why, 3)
+        end},
+        {"Gift egg", function()
+            if #ns.db.eggs == 0 then toast("Your egg basket is empty.", 2.5) return end
+            local rows, seen = {}, {}
+            for _, key in ipairs(ns.db.eggs) do
+                if not seen[key] then
+                    seen[key] = true
+                    local v = Sim.VARIANTS[key]
+                    rows[#rows + 1] = {label = v.name .. " egg", sub = "Send it to " .. f.owner,
+                        icon = function(t)
+                            Art.EggSkin(t, "egg")
+                            local c = v.tint or {0.45, 0.85, 0.6}
+                            t:SetVertexColor(c[1], c[2], c[3], 1)
+                        end,
+                        pick = function()
+                            local ok, why = ns.Net.GiftEgg(f, key)
+                            Screens.CloseOverlay()
+                            toast(ok and ("You sent " .. f.owner .. " a " .. v.name .. " egg!") or why, 3)
+                        end}
+                end
+            end
+            Screens.List("Gift an egg", rows, back)
+        end},
+        {"Back", function() Screens.Friend(f) end},
     }, petIcon(f), back)
 end
 
@@ -1851,9 +1974,10 @@ function Screens.ShowInvite()
     if S.ov:IsShown() and (S.ov.mode == "name" or pet().stage == "dead") then return end
     local f = ns.Net.friends[inv.from] or {owner = inv.from, petName = "?", sheet = "warrior"}
     local text = inv.kind == "race" and (inv.from .. "'s " .. f.petName .. " challenges you to a race!")
+        or inv.kind == "haul" and (inv.from .. "'s " .. f.petName .. " wants to haul a fishing net with you. Catch 30 fish together!")
         or (inv.from .. " wants to pair their " .. f.petName .. " with your murloc. Future eggs inherit from both.")
-    Screens.Card(inv.kind == "race" and "A race!" or "Pair up?", text, {
-        {inv.kind == "race" and "Race!" or "Yes", function() Screens.CloseOverlay(); ns.Net.Answer(true) end},
+    Screens.Card(inv.kind == "race" and "A race!" or inv.kind == "haul" and "Net haul!" or "Pair up?", text, {
+        {inv.kind == "race" and "Race!" or inv.kind == "haul" and "Let's go!" or "Yes", function() Screens.CloseOverlay(); ns.Net.Answer(true) end},
         {"No thanks", function() Screens.CloseOverlay(); ns.Net.Answer(false) end},
     }, petIcon(f))
 end
@@ -1865,7 +1989,7 @@ function Screens.Visit(f, kind)
     if not f.sheet or f.sheet == "" or f.sheet == "egg" or f.sheet == "dead" then return end
     v:SetSheet(f.sheet)
     v:SetHat(f.hat)
-    v:SetTint(f.sheet ~= "secret" and Sim.Tint(f.variant) or nil)
+    v:SetTint(f.sheet ~= "secret" and Sim.Tint(f.variant) or nil, f.sheet ~= "secret" and Sim.Mark(f.variant) or nil)
     v.speed = nil
     v.x, v.facing = W + 40, -1
     v:SetPose("idle", true)
@@ -1907,7 +2031,7 @@ function Screens.Race(f, mine, theirs)
     S.game = {key = "race"}
     v:SetSheet(f.sheet ~= "" and f.sheet or "warrior")
     v:SetHat(f.hat)
-    v:SetTint(v.sheet ~= "secret" and Sim.Tint(f.variant) or nil)
+    v:SetTint(v.sheet ~= "secret" and Sim.Tint(f.variant) or nil, v.sheet ~= "secret" and Sim.Mark(f.variant) or nil)
     -- They start at opposite edges and race to the flag in the middle, so
     -- the two runners never hide each other.
     local mid = W * 0.5
@@ -2066,6 +2190,7 @@ function Screens.Create()
     Screens.W, Screens.H, Screens.GROUND, Screens.PET_SIZE = W, H, GROUND, PET_SIZE
     buildWorld(screen)
     S.ov = buildOverlay(screen)
+    Screens.ApplyTextSize()
     Screens.SetBackground(ns.db.settings.bg or "shore")
     S.actor.x = W / 2
     local p = pet()

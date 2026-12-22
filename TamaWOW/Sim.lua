@@ -92,6 +92,33 @@ Sim.REAL_FOODS = {
     {key = "rarefish", name = "Rare fish",  kind = "meal", hunger = 1.5, happy = 1.5, weight = 1},
     {key = "realfood", name = "Food",       kind = "meal", hunger = 1,   weight = 1},
 }
+-- Tastes: every murloc secretly loves one of these and hates another.
+Sim.TASTE_FOODS = {"fish", "berry", "chowder", "crawdad", "kelp", "snail", "candy", "fizz"}
+
+-- Bond: grows with good care, shrinks with care mistakes (0-100).
+Sim.BOND_LEVELS = {
+    {at = 0,  name = "Shy"},
+    {at = 15, name = "Friendly"},   -- runs over and waves when you open the device
+    {at = 40, name = "Buddy"},      -- new idle tricks (spins and happy hops)
+    {at = 75, name = "Best friend"},-- hearts when you come back, follows your cursor
+}
+Sim.BOND_GAIN = {feed = 1, play = 1.5, clean = 0.5, medicine = 1.5, pat = 0.5, train = 0.75, scold = 0.5, treat = 0.5}
+function Sim.BondLevel(p)
+    local b, lvl = p.bond or 0, 1
+    for i, l in ipairs(Sim.BOND_LEVELS) do if b >= l.at then lvl = i end end
+    return lvl, Sim.BOND_LEVELS[lvl]
+end
+-- A care action: bond grows (more when the need was real) and others hear of it.
+function Sim.Care(p, kind, needed)
+    local before = Sim.BondLevel(p)
+    local gain = (Sim.BOND_GAIN[kind] or 0.5) * (needed and 1.5 or 1)
+    if p.stage == "baby" then gain = gain * 1.5 end
+    p.bond = math.min(100, (p.bond or 0) + gain)
+    local after = Sim.BondLevel(p)
+    Fire("CARE", p, kind, needed)
+    if after > before then Fire("BOND", p, after) end
+end
+
 Sim.FOOD = {}
 for _, list in ipairs({Sim.FOODS, Sim.HOLIDAY_FOODS, Sim.REAL_FOODS}) do
     for _, f in ipairs(list) do Sim.FOOD[f.key] = f end
@@ -120,13 +147,13 @@ Sim.VARIANTS = {
     sandy    = {name = "Sandy",    starter = true, tint = {1.00, 0.78, 0.38}, egg = 3},
     dusk     = {name = "Dusk",     starter = true, tint = {0.70, 0.45, 1.00}, egg = 4},
     -- specials, only from pairing two colours
-    sunset   = {name = "Sunset",   tint = {1.00, 0.58, 0.22}, from = {"coral", "sandy"}},
-    seafoam  = {name = "Seafoam",  tint = {0.45, 1.00, 0.85}, from = {"deepsea", "sandy"}},
-    orchid   = {name = "Orchid",   tint = {1.00, 0.45, 0.90}, from = {"coral", "deepsea"}},
-    midnight = {name = "Midnight", tint = {0.28, 0.32, 0.75}, from = {"deepsea", "dusk"}},
-    pearl    = {name = "Pearl",    tint = {1.00, 0.97, 0.92}, from = {"sandy", "dusk"}},
+    sunset   = {name = "Sunset",   tint = {1.00, 0.58, 0.22}, mark = {1.00, 0.92, 0.55, 0.55}, from = {"coral", "sandy"}},
+    seafoam  = {name = "Seafoam",  tint = {0.45, 1.00, 0.85}, mark = {1.00, 1.00, 1.00, 0.45}, from = {"deepsea", "sandy"}},
+    orchid   = {name = "Orchid",   tint = {1.00, 0.45, 0.90}, mark = {1.00, 0.85, 1.00, 0.5}, from = {"coral", "deepsea"}},
+    midnight = {name = "Midnight", tint = {0.28, 0.32, 0.75}, mark = {0.75, 0.85, 1.00, 0.9, true}, from = {"deepsea", "dusk"}},
+    pearl    = {name = "Pearl",    tint = {1.00, 0.97, 0.92}, mark = {1.00, 0.85, 0.95, 0.55, true}, from = {"sandy", "dusk"}},
     -- very rare: pair two specials
-    abyss    = {name = "Abyss",    tint = {0.32, 0.28, 0.42}, rare = true},
+    abyss    = {name = "Abyss",    tint = {0.32, 0.28, 0.42}, mark = {0.30, 1.00, 0.90, 0.85, true}, rare = true},
 }
 Sim.VARIANT_ORDER = {"reef", "coral", "deepsea", "sandy", "dusk", "sunset", "seafoam", "orchid", "midnight",
                      "pearl", "abyss"}
@@ -137,6 +164,7 @@ Sim.ABYSS_CHANCE = 0.5
 
 function Sim.Variant(p) return Sim.VARIANTS[p and p.variant or "reef"] or Sim.VARIANTS.reef end
 function Sim.Tint(key) local v = Sim.VARIANTS[key or "reef"]; return v and v.tint end
+function Sim.Mark(key) local v = Sim.VARIANTS[key or "reef"]; return v and v.mark end
 
 -- The special a pair of colours makes, if any.
 function Sim.SpecialOf(a, b)
@@ -215,6 +243,11 @@ local function hatch(p)
     p.hunger, p.happy = 2, 2
     p.poopIn = between(Sim.STAGES.baby.poop)
     Sim.RollShiny(p)
+    local likes = Sim.TASTE_FOODS[rand(#Sim.TASTE_FOODS)]
+    local hates
+    -- never the free basics, so the everyday meal is never a punishment
+    repeat hates = Sim.TASTE_FOODS[rand(3, #Sim.TASTE_FOODS)] until hates ~= likes
+    p.likes, p.hates, p.bond = likes, hates, p.bond or 0
     Fire("HATCH", p)
 end
 
@@ -388,6 +421,7 @@ function Sim.Tick(p, dt, online, canDie, busy, safe)
                 p.mistakes[kind] = p.mistakes[kind] + 1
                 p.total = p.total + 1
                 if k == "fake" then p.fake = nil end
+                p.bond = math.max(0, (p.bond or 0) - 6)
                 Fire("MISTAKE", p, k)
             end
         elseif p.calls[k] then
@@ -443,12 +477,26 @@ function Sim.Feed(p, key)
     if p.fake then p.refused = true; return false, "refuse" end
     local wanted = p.wish and p.wish.kind == "food" and p.wish.key == key
     if food.kind == "meal" and p.hunger >= Sim.MAX - 0.05 and not wanted then return false, "full" end
+    local needed = (food.kind == "meal" and p.hunger < 2) or (food.kind == "snack" and p.happy < 2)
     p.hunger = math.min(Sim.MAX, p.hunger + (food.hunger or 0))
     p.happy = math.min(Sim.MAX, p.happy + (food.happy or 0))
     addWeight(p, food.weight or 0)
     p.poopIn = math.min(p.poopIn, 90 + rand() * 120)
     if food.kind == "snack" and has(p, "sweetTooth") then p.happy = math.min(Sim.MAX, p.happy + 0.5) end
     local wished = Sim.GrantWish(p, "food", key)
+    -- secret tastes: a favourite cheers it up, a hated food spoils the mood
+    if key == p.likes then
+        p.happy = math.min(Sim.MAX, p.happy + 1)
+        local first = not p.knowLikes
+        p.knowLikes = true
+        Fire("TASTE", p, "love", key, first)
+    elseif key == p.hates then
+        p.happy = math.max(0, p.happy - 0.5)
+        local first = not p.knowHates
+        p.knowHates = true
+        Fire("TASTE", p, "hate", key, first)
+    end
+    Sim.Care(p, "feed", needed)
     if food.kind == "snack" then
         p.snacks = p.snacks + 1
         if p.snacks >= (has(p, "hardy") and 7 or 5) and p.sick == 0 then
@@ -486,6 +534,8 @@ function Sim.Train(p, key)
     p.tricks[key] = math.min(100, cur + gain)
     p.happy = math.min(Sim.MAX, p.happy + 0.25)
     addWeight(p, -1)
+    Sim.Care(p, "train")
+    if p.tricks[key] >= 100 then Fire("TRICK", p, key) end
     return true, p.tricks[key] >= 100 and "learned" or "progress"
 end
 
@@ -503,6 +553,7 @@ function Sim.CanPlay(p)
 end
 
 function Sim.Played(p, won, game)
+    Sim.Care(p, "play", p.happy < 2)
     if won then p.happy = math.min(Sim.MAX, p.happy + 1) end
     addWeight(p, -1)
     return game and Sim.GrantWish(p, "game", game) or false
@@ -511,6 +562,7 @@ end
 function Sim.Clean(p)
     local n = #p.poops
     p.poops, p.dirtyFor = {}, 0
+    if n > 0 and p.stage ~= "egg" and p.stage ~= "dead" then Sim.Care(p, "clean", n >= 2) end
     return n
 end
 
@@ -523,6 +575,7 @@ function Sim.Medicine(p)
     if p.stage == "egg" or p.stage == "dead" then return false, "none" end
     if p.sick <= 0 then return false, "healthy" end
     p.sick = p.sick - 1
+    Sim.Care(p, "medicine", true)
     if p.sick == 0 then p.sickFor = 0; return true, "cured" end
     return true, "more"
 end
@@ -537,6 +590,7 @@ function Sim.Scold(p)
     if p.fake or p.refused then
         p.fake, p.refused = nil, nil
         p.discipline = math.min(100, p.discipline + 25)
+        Sim.Care(p, "scold")
         return true
     end
     p.happy = math.max(0, p.happy - 1)
@@ -548,11 +602,13 @@ function Sim.Pat(p)
     if p.age - p.lastPat < 60 then return false end
     p.lastPat = p.age
     p.happy = math.min(Sim.MAX, p.happy + 0.25)
+    Sim.Care(p, "pat")
     return true
 end
 
 function Sim.Memorial(p)
     return {name = p.name or "?", form = Sim.Title(p),
             age = p.age, gen = p.gen, cause = p.cause, when = time and time() or 0,
-            sheet = p.lastSheet, traits = p.traits, variant = p.variant}
+            sheet = p.lastSheet, traits = p.traits, variant = p.variant, shiny = p.shiny,
+            bond = math.floor(p.bond or 0), diary = p.diary and #p.diary or 0}
 end

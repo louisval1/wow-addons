@@ -123,7 +123,34 @@ def pets():
         pack(load(name + "_b"), "pet_" + key + "_b", key, 8)
         for suffix in ("", "_b"):
             sheet = Image.open(os.path.join(OUT, "pet_" + key + suffix + ".tga")).convert("RGBA")
-            save(skin_layer(sheet, 44 if key == "bog" else 62), "pet_" + key + suffix + "_skin")
+            skin = skin_layer(sheet, 44 if key == "bog" else 62)
+            # tinted overlays look the same at half size and halve the download
+            save(skin.resize((512, 256), Image.LANCZOS), "pet_" + key + suffix + "_skin")
+            save(marks_layer(skin).resize((512, 256), Image.LANCZOS), "pet_" + key + suffix + "_marks")
+
+
+def marks_layer(skin):
+    """Speckles and fine stripes on the skin only, for the special colours
+    (Midnight stars, Pearl sheen, Abyssal glow): tinted in game."""
+    import numpy as np
+    w, h = skin.size
+    rng = np.random.default_rng(7)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    pat = np.zeros((h, w), np.float32)
+    # speckles: small soft dots
+    for _ in range(int(w * h / 900)):
+        cx, cy, r = rng.uniform(0, w), rng.uniform(0, h), rng.uniform(1.2, 3.2)
+        x0, x1, y0, y1 = int(max(0, cx - 5)), int(min(w, cx + 6)), int(max(0, cy - 5)), int(min(h, cy + 6))
+        d = np.sqrt((xx[y0:y1, x0:x1] - cx) ** 2 + (yy[y0:y1, x0:x1] - cy) ** 2)
+        pat[y0:y1, x0:x1] = np.maximum(pat[y0:y1, x0:x1], np.clip(1.4 - d / r, 0, 1))
+    # soft diagonal stripes
+    stripes = (np.sin((xx * 0.7 + yy) / 7.0) * 0.5 + 0.5) ** 6 * 0.55
+    pat = np.maximum(pat, stripes)
+    a = np.asarray(skin, np.float32)[..., 3] / 255
+    out = np.zeros((h, w, 4), np.float32)
+    out[..., 0] = out[..., 1] = out[..., 2] = 1
+    out[..., 3] = pat * a
+    return Image.fromarray((out * 255).clip(0, 255).astype("uint8"), "RGBA")
 
 
 def anchors():
@@ -259,18 +286,20 @@ def status_plate(shell):
 
 
 def device():
-    src = load("device")
-    logo_on(src)
-    # Codex's device art now has the status window painted in; status_plate()
-    # is kept as a fallback for shells without one.
-    im = Image.new("RGBA", (1024, 2048), (0, 0, 0, 0))
-    im.paste(src, (0, 0))
-    save(im, "device")
+    # Codex's device art has the status window painted in; status_plate() is
+    # kept as a fallback for shells without one. Skins share the same layout.
+    for name in ("device", "device_coral", "device_deep", "device_gold"):
+        src = load(name)
+        logo_on(src)
+        im = Image.new("RGBA", (1024, 2048), (0, 0, 0, 0))
+        im.paste(src, (0, 0))
+        save(im, name)
 
 
 def backgrounds():
     for key in ("shore", "reef", "lagoon", "hut", "westfall", "stranglethorn", "darkshore", "tanaris",
-                "dunmorogh", "barrens", "inn", "winterveil", "hallowsend"):
+                "dunmorogh", "barrens", "inn", "winterveil", "hallowsend",
+                "elwynn", "duskwood", "ashenvale", "durotar", "ungoro", "wetlands"):
         src = Image.open(os.path.join(SRC, "bg_" + key + ".png")).convert("RGB").resize((1024, 768), Image.LANCZOS)
         im = Image.new("RGB", (1024, 1024), (0, 0, 0))
         im.paste(src, (0, 0))
@@ -284,6 +313,11 @@ def sheets():
     save(load("eggs").resize((512, 512), Image.LANCZOS), "eggs")
     save(load("fx").resize((512, 512), Image.LANCZOS), "fx2")
     save(load("items2").resize((512, 512), Image.LANCZOS), "items2")
+    # dev7: treasure hunt and mailbox gifts, and the diary scrapbook
+    save(load("items3").resize((512, 512), Image.LANCZOS), "items3")
+    diary = Image.new("RGB", (1024, 1024), (0, 0, 0))
+    diary.paste(load("diary").convert("RGB").resize((1024, 768), Image.LANCZOS), (0, 0))
+    save(diary, "diary")
     # Skin layer for the egg cells (9-11), so eggs take the variant colours.
     items = load("items").resize((512, 512), Image.LANCZOS)
     sk = skin_layer(items)

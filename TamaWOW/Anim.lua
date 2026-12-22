@@ -118,8 +118,9 @@ function Anim.Actor(screen, size)
     self.b = screen:CreateTexture(nil, "ARTWORK", nil, 3)
     self.bs = screen:CreateTexture(nil, "ARTWORK", nil, 4)   -- tinted skin over b
     self.shadow = screen:CreateTexture(nil, "ARTWORK", nil, 0)
-    self.hat = screen:CreateTexture(nil, "ARTWORK", nil, 5)
-    self.as:Hide(); self.bs:Hide()
+    self.bm = screen:CreateTexture(nil, "ARTWORK", nil, 5)   -- markings of special colours
+    self.hat = screen:CreateTexture(nil, "ARTWORK", nil, 6)
+    self.as:Hide(); self.bs:Hide(); self.bm:Hide()
     self.hat:Hide()
     Art.Fx(self.shadow, "dot")
     self.shadow:SetVertexColor(0, 0, 0, 0.35)
@@ -146,9 +147,14 @@ function Actor:SetPose(pose, instant)
     self:Draw(true)
 end
 
--- Colour variant: a tint for the greyscale skin layer (nil = natural green).
-function Actor:SetTint(tint)
-    self.tint = tint
+-- Colour variant: a tint for the greyscale skin layer (nil = natural green)
+-- and optional markings {r, g, b, a, add} for the special colours.
+function Actor:SetTint(tint, mark)
+    self.tint, self.mark = tint, mark
+    if mark then
+        self.bm:SetVertexColor(mark[1], mark[2], mark[3], 1)
+        self.bm:SetBlendMode(mark[5] and "ADD" or "BLEND")
+    end
     if tint then
         self.as:SetVertexColor(tint[1], tint[2], tint[3])
         self.bs:SetVertexColor(tint[1], tint[2], tint[3])
@@ -189,13 +195,14 @@ function Actor:Draw(textures)
             Art.PetSkin(self.bs, self.sheet, shown, flip)
             if self.prev then Art.PetSkin(self.as, self.sheet, self.prev, flip) end
         end
+        if self.mark then Art.Pet(self.bm, self.sheet, shown, flip, "_marks") end
         self.shownPose, self.shownFlip = shown, flip
     end
     local s = self.size * self.scale
     local w, h = s * self.sx, s * self.sy
     local foot = Art.FOOT * h
     local bx, by = self.x, self.ground + self.y - foot
-    for _, t in ipairs({self.a, self.b, self.as, self.bs}) do
+    for _, t in ipairs({self.a, self.b, self.as, self.bs, self.bm}) do
         t:ClearAllPoints()
         t:SetSize(w, h)
         t:SetPoint("BOTTOM", self.screen, "BOTTOMLEFT", bx, by)
@@ -206,6 +213,11 @@ function Actor:Draw(textures)
     self.bs:SetShown(self.tint ~= nil and shown ~= "sick")
     self.as:SetShown(self.tint ~= nil and self.prev ~= nil and self.prev ~= "sick")
     self.bs:SetAlpha(self.fade)
+    self.bm:SetShown(self.mark ~= nil and shown ~= "sick")
+    if self.mark then
+        -- a slow shimmer
+        self.bm:SetAlpha(self.fade * self.mark[4] * (0.75 + 0.25 * math.sin(self.t * 1.7)))
+    end
     self.as:SetAlpha(self.prev and (1 - self.fade) or 0)
     self.a:SetShown(self.prev ~= nil and self.fade < 1)
     -- Shadow shrinks as the pet leaves the ground.
@@ -239,7 +251,7 @@ end
 function Actor:SetShown(v)
     self.hidden = not v
     self.a:SetShown(v); self.b:SetShown(v); self.shadow:SetShown(v)
-    if not v then self.hat:Hide(); self.as:Hide(); self.bs:Hide() end
+    if not v then self.hat:Hide(); self.as:Hide(); self.bs:Hide(); self.bm:Hide() end
 end
 
 -- Modes: idle, walk, hop (happy jumps), eat, sleep, shake, sad, float

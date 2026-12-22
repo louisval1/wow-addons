@@ -109,9 +109,11 @@ function Device.Create()
     end)
 
     local shell = f:CreateTexture(nil, "BACKGROUND")
-    shell:SetTexture(ns.MEDIA .. "device")
+    shell:SetTexture(ns.MEDIA .. ns.Art.DeviceFile(ns.db and ns.db.settings.skin))
     shell:SetTexCoord(0, 1, 0, 0.75)
     shell:SetAllPoints(f)
+
+    Device.shell = shell
 
     -- The TamaWOW name is painted onto the plate by tools/art.py (bent to its arch).
 
@@ -283,4 +285,10 @@ function Device.Update(dt, calling)
         b.cur = ns.Approach(b.cur or b.size, s, 18, dt)
         b.icon:SetSize(b.cur, b.cur)
     end
+end
+
+-- Device skins: the same shell layout in other colours (Shop, Settings).
+function Device.SetSkin(key)
+    ns.db.settings.skin = key
+    if Device.shell then Device.shell:SetTexture(ns.MEDIA .. ns.Art.DeviceFile(key)) end
 end
