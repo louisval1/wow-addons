@@ -339,6 +339,17 @@ do
     assert(UI.LeaveQuestion() == nil, "alone and idle: no question")
     v.closing, v.street, v.seats, v.players, sess.isHost = keep[1], keep[2], keep[3], keep[4], keep[5]
   end
+  -- the lobby pager button and the wheel both move through the list
+  local keepT = sess.tables
+  sess.tables = {}
+  for i = 1, 7 do sess.tables["Host" .. i] = { host = "Host" .. i, sb = 10, bb = 20, stack = 500, count = 2, maxSeats = 6 } end
+  UI.lobbyFirst = 0
+  UI.ScrollLobby("next"); assert(UI.lobbyFirst == 3, "next page: " .. UI.lobbyFirst)
+  UI.ScrollLobby("next"); assert(UI.lobbyFirst == 0, "wraps to the start")
+  UI.ScrollLobby(1); assert(UI.lobbyFirst == 1)
+  UI.ScrollLobby(-5); assert(UI.lobbyFirst == 0)
+  sess.tables = keepT
+  UI.ScrollLobby(0)
   -- the options page registers without error
   assert(UI.optionsPanel and UI.optionsPanel.name == "Hold'em")
   print("raise box, leave question, options page ok", type(shown))

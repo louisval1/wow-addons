@@ -1109,6 +1109,7 @@ function UI.AskLeave()
     if not c then
         c = CreateFrame("Frame", nil, UI.tablePanel, BACKDROP)
         c:SetPoint("CENTER", UI.felt, "CENTER", 0, 10)
+        c:SetFrameStrata("FULLSCREEN_DIALOG")      -- above cards and chips in flight
         c:SetFrameLevel(UI.frame:GetFrameLevel() + 140)
         c:EnableMouse(true)
         SetBackdrop(c, { 0.04, 0.04, 0.07, 0.97 }, "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", 14)
@@ -2739,8 +2740,12 @@ function UI.CreateLobby(f)
         local n = 0
         for _ in pairs(UI.session.tables) do n = n + 1 end
         local max = math.max(0, n - #UI.tableRows)
-        local to = UI.lobbyFirst + by
-        if by == "next" then to = (UI.lobbyFirst >= max) and 0 or math.min(max, UI.lobbyFirst + #UI.tableRows) end
+        local to
+        if by == "next" then
+            to = (UI.lobbyFirst >= max) and 0 or math.min(max, UI.lobbyFirst + #UI.tableRows)
+        else
+            to = UI.lobbyFirst + by
+        end
         UI.lobbyFirst = math.max(0, math.min(max, to))
         UI.RefreshLobby()
     end

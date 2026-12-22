@@ -2,6 +2,10 @@
 
 ## Unreleased (dev builds since 1.6.9)
 
+### 1.6.10-dev3
+- Fixed: the lobby's "more" button gave an error (the mouse wheel worked).
+- The "Leave the table?" panel now sits above cards and chips in flight.
+
 ### 1.6.10-dev2
 - Full tables no longer fall behind. After every action the host used to resend the whole table, which at five or six players took two or three messages while the game lets about one a second through. Now a hand's first update is full and the rest are short (bets, chips and whose turn), one message each. A table with anyone on 1.6.9 or older keeps the full updates, so mixed tables work as before.
 - The lobby lists every open table: the mouse wheel, or the "more" button under the list, moves through them four at a time.
