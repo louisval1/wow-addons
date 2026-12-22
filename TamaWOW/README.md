@@ -19,7 +19,7 @@ A murloc virtual pet for WoW: Forever (Classic, interface 16001), in the spirit 
 - **Album and achievements**: every form you raise and every souvenir home you find fills the album; silhouettes and hints show what's missing. 20 achievements pay shells.
 - **Friends**: guildmates and group members with TamaWOW show up in the Friends page. Wave (their murloc visits yours), send a candy gift, race your murlocs, or pair up two adults so your next eggs inherit traits from both.
 - **Adventure**: quests (+3) and bosses (+6) earn shells (40 a day), new zones +2, and six zones unlock a souvenir home. Resting in an inn makes boredom drain at half speed.
-- **Fair play**: in combat, in instances or while AFK nothing becomes a care mistake and no alerts interrupt you; one summary line comes when you're free.
+- **Fair play**: in dungeons and raids hunger and happiness don't drain at all. In combat, in instances or while AFK nothing becomes a care mistake and no alerts interrupt you; one summary line comes when you're free.
 - **The end**: adults grow old and return to the sea (30 to 66 hours of play as an adult, longer with good care). Neglect, hunger or illness for too long can end a life early. A memorial keeps every murloc you raised, and a new egg starts the next generation.
 - **Colours**: your murloc keeps its egg's colour. Pairing two colours can lay a special egg (Sunset, Seafoam, Orchid, Midnight, Pearl), special pairs can give the rare Abyssal, and 1 hatch in 50 is shiny. The Colours page shows them all.
 - **Life**: a bond that grows with care, a secret favourite and hated food, a diary that writes itself, murloc chatter, mailbox gifts and murloc tooltips on players.

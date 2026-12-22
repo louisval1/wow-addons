@@ -138,3 +138,11 @@ do
     for _, k in ipairs(Sim.VARIANT_ORDER) do assert(Sim.VARIANTS[k].name) end
     print("colours ok")
 end
+
+do
+    local q = Sim.New(1); run(q, Sim.EGG_TIME + 1); q.name = "Dungeon"
+    local h, j, n = q.hunger, q.happy, #q.poops
+    for _ = 1, 3600 do Sim.Tick(q, 1, true, true, false, true, true) end
+    assert(q.hunger == h and q.happy == j and #q.poops == n and q.total == 0, "frozen in instances")
+    print("instance ok")
+end

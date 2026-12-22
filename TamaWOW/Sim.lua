@@ -312,7 +312,9 @@ end
 -- canDie: settings.canDie. busy: a mini-game or menu is open (no naps then).
 -- safe: you are in combat, an instance or AFK: calls wait, nothing worsens
 -- into a care mistake, sickness or death until you are free again.
-function Sim.Tick(p, dt, online, canDie, busy, safe)
+-- hold: you're in a dungeon or raid, so hunger, happiness and messes wait
+-- for you (it still ages and naps).
+function Sim.Tick(p, dt, online, canDie, busy, safe, hold)
     if safe then online = false end
     p.tricks = p.tricks or {}
     p.traits = p.traits or {}
@@ -344,8 +346,8 @@ function Sim.Tick(p, dt, online, canDie, busy, safe)
         end
     end
 
-    -- Hunger and happiness drain.
-    local slow = p.asleep and 0.35 or 1
+    -- Hunger and happiness drain (not while you're in a dungeon or raid).
+    local slow = (hold and 0) or (p.asleep and 0.35 or 1)
     p.hunger = math.max(0, p.hunger - dt / st.hunger * slow * (has(p, "bigEater") and 0.85 or 1))
     local bored = (p.sick > 0 and 1.5 or 1) * Sim.mods.happyRate * (has(p, "cheerful") and 0.85 or 1)
         * (Sim.mods.rest and 0.5 or 1)
@@ -353,7 +355,7 @@ function Sim.Tick(p, dt, online, canDie, busy, safe)
     p.snacks = math.max(0, p.snacks - dt / 600)
 
     -- Poop.
-    if not p.asleep then
+    if not p.asleep and not hold then
         p.poopIn = p.poopIn - dt
         if p.poopIn <= 0 then
             p.poopIn = between(st.poop) * (has(p, "tidy") and 1.4 or 1)

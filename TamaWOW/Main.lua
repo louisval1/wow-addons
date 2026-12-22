@@ -16,7 +16,7 @@ local function tick(dt)
     acc = acc + dt
     while acc >= 1 do
         acc = acc - 1
-        Sim.Tick(db.pet, 1, true, db.settings.canDie, busy(), ns.Adventure.Busy() ~= nil)
+        Sim.Tick(db.pet, 1, true, db.settings.canDie, busy(), ns.Adventure.Busy() ~= nil, ns.Adventure.InInstance())
         db.lastSeen = time()
     end
 end

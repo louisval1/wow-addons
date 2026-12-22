@@ -20,6 +20,13 @@ function Adv.Busy()
     return nil
 end
 
+-- In a dungeon or raid: the pet's needs wait until you come out.
+function Adv.InInstance()
+    if not IsInInstance then return false end
+    local inside, kind = IsInInstance()
+    return inside and (kind == "party" or kind == "raid" or kind == "scenario") or false
+end
+
 function Adv.Earn(n, why)
     local d = ns.db.daily
     local day = date("%Y-%m-%d")

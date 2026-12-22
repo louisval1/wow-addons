@@ -1,5 +1,8 @@
 # TamaWOW changelog
 
+## 1.0.0-dev8 (2026-12-22)
+- In a dungeon or raid your murloc no longer gets hungry or bored and makes no mess: its hearts stay where they were until you come out. The status window says "Waiting for you outside".
+
 ## 1.0.0-dev7 (2026-12-22)
 - Special colours have markings: Sunset, Seafoam and Orchid get soft stripes and speckles, Midnight gets stars, Pearl a sheen, Abyssal a glow.
 - Bond level (Shy, Friendly, Buddy, Best friend) grows with care: friends run over and wave when you open the device, buddies show off little tricks, best friends bring hearts.

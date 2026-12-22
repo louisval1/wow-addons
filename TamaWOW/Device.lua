@@ -248,6 +248,7 @@ function Device.UpdateStatus()
         local need = Sim.Calling(p)[1]
         local mood
         if need then mood = MOOD[need]
+        elseif ns.Adventure.InInstance() then mood = "Waiting for you outside"
         elseif p.asleep then mood = "Sleeping... zzz"
         elseif p.wish then mood = "Has a wish! See the bubble"
         elseif p.hunger >= 3 and p.happy >= 3 then mood = "Happy as a clam"
