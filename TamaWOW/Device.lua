@@ -143,7 +143,7 @@ function Device.Create()
     -- happy hearts, age, weight, discipline and what the murloc is up to.
     local st = CreateFrame("Frame", nil, f)
     local r = Art.STATUS
-    st:SetSize(px(r[3] - r[1] - 30), px(r[4] - r[2] - 30))
+    st:SetSize(px(r[3] - r[1] - 24), px(r[4] - r[2] - 20))
     st:SetPoint("CENTER", f, "TOPLEFT", px((r[1] + r[3]) / 2), -px((r[2] + r[4]) / 2))
     st:EnableMouse(true)
     st:SetScript("OnMouseUp", function() ns.Screens.Icon("status") end)
@@ -160,22 +160,22 @@ function Device.Create()
     for row, key in ipairs({"feed", "play"}) do
         local icon = st:CreateTexture(nil, "ARTWORK")
         Art.Icon(icon, key)
-        icon:SetSize(17, 17)
-        local x = row == 1 and 6 or 98
-        icon:SetPoint("TOPLEFT", st, "TOPLEFT", x, -7)
+        icon:SetSize(16, 16)
+        local x = row == 1 and 8 or 100
+        icon:SetPoint("TOPLEFT", st, "TOPLEFT", x, -2)
         local hearts = {}
         for i = 1, 4 do
             local h = st:CreateTexture(nil, "ARTWORK")
-            h:SetSize(14, 14)
-            h:SetPoint("LEFT", icon, "RIGHT", 2 + (i - 1) * 15, 0)
+            h:SetSize(13, 13)
+            h:SetPoint("LEFT", icon, "RIGHT", 2 + (i - 1) * 14, 0)
             hearts[i] = h
         end
         st.rows[row] = {icon = icon, hearts = hearts}
     end
     st.line = label(10, 0.85, 0.92, 1)
-    st.line:SetPoint("TOP", st, "TOP", 0, -30)
+    st.line:SetPoint("TOP", st, "TOP", 0, -22)
     st.mood = label(11, 1, 0.84, 0.35)
-    st.mood:SetPoint("TOP", st.line, "BOTTOM", 0, -4)
+    st.mood:SetPoint("TOP", st, "TOP", 0, -21)
     st.mood:SetWidth(px(r[3] - r[1] - 40))
     st.mood:SetWordWrap(false)
     Device.status = st
@@ -224,7 +224,10 @@ function Device.UpdateStatus()
         local v = row == 1 and p.hunger or p.happy
         data.icon:SetShown(alive)
         for i, h in ipairs(data.hearts) do
-            Art.Icon(h, v >= i - 0.5 and "heart" or "heartEmpty")
+            -- empty hearts as dim full hearts: the outline-only picture
+            -- vanishes on the dark glass
+            Art.Icon(h, "heart")
+            if v >= i - 0.5 then h:SetVertexColor(1, 1, 1, 1) else h:SetVertexColor(0.32, 0.38, 0.5, 0.9) end
             h:SetShown(alive)
         end
     end
@@ -247,6 +250,12 @@ function Device.UpdateStatus()
         st.mood:SetText(mood)
         if need then st.mood:SetTextColor(1, 0.55, 0.45) else st.mood:SetTextColor(1, 0.84, 0.35) end
     end
+    -- One line under the hearts: the mood, taking turns every 5 seconds with
+    -- the numbers (a need always stays on screen).
+    local need = alive and ns.Sim.Calling(p)[1]
+    local numbers = not need and ((Device.t or 0) % 10) >= 5
+    st.line:SetShown(numbers)
+    st.mood:SetShown(not numbers)
 end
 
 function Device.Update(dt, calling)

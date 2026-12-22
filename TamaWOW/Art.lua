@@ -127,5 +127,5 @@ Art.DEVICE_W, Art.DEVICE_H = 1024, 1536
 Art.SCREEN = {138, 436, 886, 994}   -- left, top, right, bottom in device pixels
 Art.TOP_BAND = {152, 290, 872, 410}
 Art.BOTTOM_BAND = {152, 1020, 872, 1140}
-Art.STATUS = {282, 1182, 742, 1370}   -- status window painted by tools/art.py
+Art.STATUS = {285, 1204, 737, 1324}   -- inner rect of the status window in the shell art
 Art.PLATE = {300, 120, 724, 270}

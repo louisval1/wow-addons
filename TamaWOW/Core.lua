@@ -1,7 +1,7 @@
 -- TamaWOW: shared helpers, saved data and a tiny event bus.
 local ADDON, ns = ...
 ns.NAME = "TamaWOW"
-ns.VERSION = "1.0.0-dev3"
+ns.VERSION = "1.0.0-dev4"
 ns.MEDIA = "Interface\\AddOns\\TamaWOW\\Media\\"
 ns.SOUNDS = "Interface\\AddOns\\TamaWOW\\Sounds\\"
 

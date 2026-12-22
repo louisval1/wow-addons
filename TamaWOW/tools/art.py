@@ -120,37 +120,70 @@ LETTERS = (24, 185, 1512, 485)   # the word in logo.png, without the murloc
 PEEK = (60, 27, 335, 232)        # the little murloc peeking over the T
 
 
-def arch(x):
-    u = (x - (PLATE_X0 + PLATE_X1) / 2) / ((PLATE_X1 - PLATE_X0) / 2)
-    return MID_Y + SAG * u * u
+ARC_R = 700            # radius of the plate's arch, in device px
 
 
-def bend(im, left):
-    """Shift every column of im down so its middle follows the arch."""
-    w, h = im.size
-    out = Image.new("RGBA", (w, h + SAG + 4), (0, 0, 0, 0))
-    for x in range(w):
-        col = im.crop((x, 0, x + 1, h))
-        out.paste(col, (x, int(round(arch(left + x) - MID_Y))))
-    return out
+def bend_onto(shell, word, cx, mid_y):
+    """Wrap word around a circle (radius ARC_R, centre below the plate) so the
+    letters follow the arch and lean with it, like lettering on the plate."""
+    import numpy as np
+    src = np.asarray(word, np.float32)
+    h, w = src.shape[:2]
+    cy = mid_y + ARC_R
+    half = w / 2 / ARC_R                     # angle covered on each side
+    x0 = int(cx - ARC_R * np.sin(half)) - 4
+    x1 = int(cx + ARC_R * np.sin(half)) + 4
+    y0 = int(mid_y - h / 2) - 4
+    y1 = int(cy - (ARC_R - h / 2) * np.cos(half)) + 4
+    Y, X = np.mgrid[y0:y1, x0:x1].astype(np.float32) + 0.5
+    dx, dy = X - cx, cy - Y
+    u = ARC_R * np.arctan2(dx, dy) + w / 2 - 0.5
+    v = (ARC_R - np.hypot(dx, dy)) + h / 2 - 0.5
+    ok = (u >= 0) & (u <= w - 1) & (v >= 0) & (v <= h - 1)
+    u, v = np.clip(u, 0, w - 1.001), np.clip(v, 0, h - 1.001)
+    iu, iv = u.astype(int), v.astype(int)
+    fu, fv = (u - iu)[..., None], (v - iv)[..., None]
+    pix = (src[iv, iu] * (1 - fu) * (1 - fv) + src[iv, iu + 1] * fu * (1 - fv)
+           + src[iv + 1, iu] * (1 - fu) * fv + src[iv + 1, iu + 1] * fu * fv)
+    pix[~ok] = 0
+    shell.alpha_composite(Image.fromarray(pix.clip(0, 255).astype("uint8"), "RGBA"), (x0, y0))
+
+
+def on_arc(cx, mid_y, along, above):
+    """Point on the arch: along = arc length from the centre, above = height
+    over the middle line. Returns (x, y, angle in degrees)."""
+    import math
+    t = along / ARC_R
+    r = ARC_R + above
+    return cx + r * math.sin(t), mid_y + ARC_R - r * math.cos(t), math.degrees(t)
 
 
 def logo_on(shell):
-    # The word, bent along the plate and centred in its face. Rerun this if
-    # the logo art changes (the name is still temporary).
+    # The word, wrapped around the plate's arch and centred in its face.
+    # Rerun this if the logo art changes (the name is still temporary).
     src = load("logo")
     word = src.crop(LETTERS)
-    width = 372
+    width = 390
     height = round(word.size[1] * width / word.size[0])
     word = word.resize((width, height), Image.LANCZOS)
-    left = (PLATE_X0 + PLATE_X1) // 2 - width // 2
-    shell.alpha_composite(bend(word, left), (left, MID_Y - height // 2 + 2))
-    # The murloc keeps peeking over the top rim, above the T.
+    cx = (PLATE_X0 + PLATE_X1) / 2
+    bend_onto(shell, word, cx, MID_Y)
+    # The murloc keeps peeking over the T, tilted with the arch.
     peek = src.crop(PEEK)
+    # Below the top of the T keep only the fingers: the T itself comes from
+    # the bent word, so a straight copy here would show twice.
+    px = peek.load()
+    for yy in range(196 - PEEK[1], peek.size[1]):
+        for xx in range(peek.size[0]):
+            r, g, b, a = px[xx, yy]
+            finger = g > r + 8 and g >= b and r > 40
+            if not finger:
+                px[xx, yy] = (r, g, b, 0)
     pw = 70
     peek = peek.resize((pw, round(peek.size[1] * pw / peek.size[0])), Image.LANCZOS)
-    px_ = left + 4
-    shell.alpha_composite(peek, (px_, int(arch(px_ + pw / 2)) - height // 2 - peek.size[1] + 22))
+    x, y, deg = on_arc(cx, MID_Y, -width / 2 + 4 + pw / 2, height / 2 - 22)
+    peek = peek.rotate(deg, resample=Image.BICUBIC, expand=True)
+    shell.alpha_composite(peek, (int(x - peek.size[0] / 2), int(y - peek.size[1] * 0.90)))
 
 
 # The status window painted where the toy's three pearl buttons were:
@@ -197,7 +230,8 @@ def status_plate(shell):
 def device():
     src = load("device")
     logo_on(src)
-    status_plate(src)
+    # Codex's device art now has the status window painted in; status_plate()
+    # is kept as a fallback for shells without one.
     im = Image.new("RGBA", (1024, 2048), (0, 0, 0, 0))
     im.paste(src, (0, 0))
     save(im, "device")

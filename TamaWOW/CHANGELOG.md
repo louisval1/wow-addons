@@ -1,5 +1,9 @@
 # TamaWOW changelog
 
+## 1.0.0-dev4 (2026-12-21)
+- The name now wraps around the header's arch (letters lean with the curve) instead of only sagging.
+- Codex-painted status window in the shell (the scrollwork around it is back); the line under the hearts takes turns between the mood and age, weight and discipline.
+
 ## 1.0.0-dev3 (2026-12-21)
 - The TamaWOW name is painted onto the gold plate, bent to follow its arch and centred in it.
 - The A/B/C buttons are gone; a status window in their place shows hunger and happy hearts, age, weight, discipline and what your murloc needs. Click it for the status book.
