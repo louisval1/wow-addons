@@ -164,6 +164,30 @@ do
   assert(U.winnerKnown == true and not found.winLines and alice.log[#alice.log]:find(" wins %d") and U.showcase:IsShown(), "winner named once the cards are up")
   print("winner hold ok")
 end
+-- table cards turn in order even when a hand is checked through in a hurry
+do
+  local U = ns.UI
+  local seen, no, found = {}, nil, nil
+  local function watch()
+    local v = alice.view
+    if v and v.handNo ~= no then no, seen = v.handNo, {} end
+    for i, c in ipairs(U.board) do
+      if not seen[i] and type(c.shown) == "string" and c.shown ~= "back" then seen[i] = GetTime() end
+    end
+  end
+  for i = 1, 6000 do
+    advance(0.1); pump(); watch()
+    local o, bo = alice:MyOptions(), bob:MyOptions()
+    if o then alice:Act(o.check and "check" or "call") pump() elseif bo then bob:Act(bo.check and "check" or "call") pump() end
+    local h = alice.hand
+    if h and h.done and h.showdown and h.no == no and not found and i > 5 and next(seen) == nil then found = h.no break end
+  end
+  assert(found, "a hand reached its showdown before any table card had turned")
+  for _ = 1, 120 do advance(0.1); U.Refresh(); watch(); if alice.view.handNo ~= found then break end end
+  for i = 1, 5 do assert(seen[i], "table card " .. i .. " turned") end
+  for i = 2, 5 do assert(seen[i] >= seen[i - 1], "table card " .. i .. " turned before card " .. (i - 1)) end
+  print(("board order ok (%.2f %.2f %.2f %.2f %.2f)"):format(seen[1], seen[2], seen[3], seen[4], seen[5]))
+end
 -- show my cards: after a fold win the button appears for both players, and
 -- pressing it turns the cards over on the other side
 do

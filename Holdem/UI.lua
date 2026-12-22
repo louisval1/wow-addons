@@ -3196,7 +3196,9 @@ function UI.RefreshTable()
     end
     local boardCards = Cards.Split(boardStr)
     local newIdx, now = 0, GetTime()
-    local boardAt = math.max(0, (anim.boardAt or 0) - now)
+    -- Never ahead of table cards that are still on their way: when a street
+    -- is checked through quickly, the next card waits for the last one to turn.
+    local boardAt = math.max(0, (anim.boardAt or 0) - now, (anim.boardFree or 0) - now)
     -- The hand is over but the result hasn't arrived yet (it follows within
     -- a moment): leave the table cards as they are until we know whether
     -- this is an all-in run-out.
@@ -3247,7 +3249,9 @@ function UI.RefreshTable()
                         Fly(UI.felt, "card", DECK_XY[1], DECK_XY[2], (i - 3) * 62, -8,
                             { dur = T.boardFly, arc = 12, delay = land - T.boardFly, launch = "card_deal" })
                     end
-                    c:FlipTo(boardCards[i], land, T.boardWait + newIdx * (T.boardGap - 0.24))
+                    local hold = T.boardWait + newIdx * (T.boardGap - 0.24)
+                    c:FlipTo(boardCards[i], land, hold)
+                    anim.boardFree = now + land + hold + 0.3 - T.boardFly
                     newIdx = newIdx + 1
                 end
             else

@@ -16,6 +16,7 @@
 - New: Omaha. Pick "Omaha" in the Game row when you host. Everyone gets four cards, a hand is exactly two of them plus three table cards, and betting is pot-limit (the biggest raise is the size of the pot). Seats, the winner reveal, win chances, hand history, tournaments, practice players and the sealed-deck check all work with four cards. The table title and the lobby list say when a table is Omaha.
 - Practice tables play faster: computer players think for a shorter time and the pause between hands is the short one.
 - The winner panel sits a little lower so it no longer covers the top seat's WINNER tag.
+- Fixed: when a hand was checked through very quickly, the third flop card could turn over after the turn and river. Table cards now always turn in order.
 
 ## 1.6.8 (production, 2026-12-21)
 
