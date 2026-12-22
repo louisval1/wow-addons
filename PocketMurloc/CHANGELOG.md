@@ -1,5 +1,11 @@
 # Pocket Murloc changelog
 
+## 1.0.0 (2026-12-22): first release
+- First public release on CurseForge.
+- New addon icon in the AddOns list: your murloc peeking out of a pocket.
+- Everything from the playtest builds below: five starter eggs, eleven colours, six adult forms, mini-games, tricks, wishes, traits, friends, pairing, homes, hats, furniture, device skins, diary, weekly quests and treasure hunts.
+- Coming from a TamaWOW playtest build? See the dev12 notes below to keep your murloc.
+
 ## 1.0.0-dev12 (2026-12-22): new name, Pocket Murloc
 - The addon is now called Pocket Murloc, with Codex's new logo bent onto the device's gold plate (all four device skins).
 - The addon folder is now PocketMurloc. Delete the old TamaWOW folder when you install this one.

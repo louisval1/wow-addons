@@ -1,8 +1,9 @@
 ## Interface: 16001
 ## Title: Pocket Murloc
 ## Notes: Hatch, raise and care for your own little murloc. Type /murloc.
-## Version: 1.0.0-dev12
+## Version: 1.0.0
 ## Author: Tsuda
+## IconTexture: Interface\AddOns\PocketMurloc\Media\icon
 ## SavedVariables: PocketMurlocDB
 ## SavedVariablesPerCharacter: PocketMurlocCharDB
 Core.lua
