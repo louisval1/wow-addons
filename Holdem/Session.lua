@@ -134,6 +134,8 @@ function Session:ResetTable()
     self.closing = nil       -- { champ=, at= } once the game is won and the table is about to close
     self.timeouts = {}       -- host: turns each player has missed in a row
     self.versionSeen = {}    -- host: players already told about a version gap
+    self.clientVer = {}      -- host: the Hold'em version of each player and watcher
+    self.fullOnly, self.hostBase, self.baseU, self.resyncAt = nil, nil, nil, nil
     self.scope = "group"     -- "group" or "guild"
     self.me = self.env.net.Me()   -- the host may tell us how it spells our name
 end
@@ -375,7 +377,7 @@ function Session:ArmWatchdog()
         end
         if stalled then
             self.pinged = now
-            self:SendToHost("N")
+            self:SendToHost(join("N", self.env.version))
         end
     end
     self.env.after(Session.WATCHDOG_EVERY, check)
@@ -816,6 +818,91 @@ function Session:RestoreTable(save, takeover)
     return true
 end
 
+-- Short table updates -------------------------------------------------------
+-- A full "U" names every seat twice and repeats the table's settings, so at
+-- a full table it takes two or three messages, and the game lets about one a
+-- second through. After the first full update of a hand, players on 1.6.10
+-- get a short "u" with only what moves (bets, chips, turn); their addon
+-- fills in the rest from the last full one.
+Session.SLIM_FROM = "1.6.10-dev2"
+local SLIM_FIELDS = { 7, 8, 9, 10, 11, 12, 13, 16, 24 }     -- street ... event, pots
+local SLIM_SKIP = { [14] = true, [15] = true }
+for _, i in ipairs(SLIM_FIELDS) do SLIM_SKIP[i] = true end
+local LAST_CODE = { fold = "f", check = "k", call = "c", bet = "b", raise = "r", allin = "a" }
+local LAST_NAME = {}
+for k, c in pairs(LAST_CODE) do LAST_NAME[c] = k end
+Session.U_FIELDS = 26
+
+local function seatParts(str)
+    local out = {}
+    if str == "" then return out end
+    for _, one in ipairs(split(str, ";")) do out[#out + 1] = split(one, ":") end
+    return out
+end
+
+function Session:CanSlim()
+    if self.fullOnly or self.practice or not self.env.version then return false end
+    for _, s in ipairs(self.engine.seats) do
+        if not s.bot and not self:IsMe(s.name) then
+            local v = self.clientVer[s.name]
+            if not v or (Session.CompareVersions(v, Session.SLIM_FROM) or -1) < 0 then return false end
+        end
+    end
+    return true
+end
+
+-- The short form of a full update, or nil when it doesn't sit on the last
+-- full one that went out (a new hand, a seat or a setting changed).
+function Session:SlimState(f)
+    local b = self.hostBase
+    if not b then return nil end
+    for i = 1, Session.U_FIELDS do
+        if not SLIM_SKIP[i] and (f[i] or "") ~= (b[i] or "") then return nil end
+    end
+    local seats, bs = seatParts(f[14] or ""), seatParts(b[14] or "")
+    local players, bp = seatParts(f[15] or ""), seatParts(b[15] or "")
+    if #seats ~= #bs or #players ~= #bp then return nil end
+    local chips, acts = {}, {}
+    for i, s in ipairs(seats) do
+        local o = bs[i]
+        if s[1] ~= o[1] or s[3] ~= o[3] or s[4] ~= o[4] or s[5] ~= o[5] then return nil end
+        chips[i] = s[2]
+    end
+    for i, p in ipairs(players) do
+        if p[1] ~= bp[i][1] then return nil end
+        local total = (p[5] == p[2]) and "" or p[5]          -- same as the bet on the first street
+        acts[i] = (p[2] == "0" and "" or p[2]) .. ":" .. (p[3] or "") .. ":" .. (LAST_CODE[p[4]] or p[4] or "") .. ":" .. (total or "")
+    end
+    return join("u", f[2], f[7], f[8], f[9], f[10], f[11], f[12], f[13],
+        table.concat(chips, ","), table.concat(acts, ";"), f[16], f[24])
+end
+
+-- A player's side: the full update a short one stands for.
+function Session:Unslim(u)
+    local b = self.baseU
+    if not b or b[2] ~= u[2] then return nil end
+    local bs, bp = seatParts(b[14] or ""), seatParts(b[15] or "")
+    local chips = (u[10] or "") ~= "" and split(u[10], ",") or {}
+    local acts = (u[11] or "") ~= "" and split(u[11], ";") or {}
+    if #chips ~= #bs or #acts ~= #bp then return nil end
+    local f = {}
+    for i = 1, Session.U_FIELDS do f[i] = b[i] or "" end
+    f[7], f[8], f[9], f[10], f[11], f[12], f[13] = u[3], u[4], u[5], u[6], u[7], u[8], u[9]
+    f[16], f[24] = u[12] or "", u[13] or ""
+    local seats, players = {}, {}
+    for i, s in ipairs(bs) do
+        seats[i] = table.concat({ s[1], chips[i], s[3] or "", s[4] or "", s[5] or "" }, ":")
+    end
+    for i, p in ipairs(bp) do
+        local a = split(acts[i], ":")
+        local bet = (a[1] == "" or not a[1]) and "0" or a[1]
+        local total = (a[4] == "" or not a[4]) and bet or a[4]
+        players[i] = table.concat({ p[1], bet, a[2] or "", LAST_NAME[a[3]] or a[3] or "", total }, ":")
+    end
+    f[14], f[15] = table.concat(seats, ";"), table.concat(players, ";")
+    return f
+end
+
 function Session:BroadcastState(event)
     local h = self.engine.hand
     if h and h.street >= 0 and h.street < Engine.DONE then
@@ -825,7 +912,15 @@ function Session:BroadcastState(event)
         self.deadline = nil
     end
     self:SaveTable()
-    self:HostBroadcast(self:EncodeState(event))
+    local full = self:EncodeState(event)
+    local f = split(full, SEP)
+    local slim = self:CanSlim() and self:SlimState(f) or nil
+    if slim then
+        self:HostBroadcast(slim)
+    else
+        self.hostBase = f
+        self:HostBroadcast(full)
+    end
 end
 
 function Session:StartTurnTimer()
@@ -1105,6 +1200,7 @@ function Session:OnHostMessage(body, sender)
         -- Tell the player how the host spells their name: that is their seat.
         self:HostSendTo(sender, join("W", sender, self.env.version or ""))
         self:CheckVersion(sender, f[2])
+        self.clientVer[sender] = f[2]
         if seated then
             -- A seated player rejoining (usually after /reload): resend their hand.
             local h = e.hand
@@ -1132,6 +1228,7 @@ function Session:OnHostMessage(body, sender)
             self:HostSendTo(sender, join("M", err))
             return
         end
+        self.clientVer[sender] = f[2]
         local h = e.hand
         local wait = (h and h.street < Engine.DONE) and " and will be dealt in next hand" or ""
         -- Someone sat down while the table was counting down to close:
@@ -1192,6 +1289,15 @@ function Session:OnHostMessage(body, sender)
     elseif kind == "N" then
         -- Someone watching: send them the table as it stands.
         if not self:Reachable(sender) or self:IsMe(sender) then return end
+        -- one answer every couple of seconds each is plenty
+        local now = self.env.now()
+        self.pingAt = self.pingAt or {}
+        if now - (self.pingAt[sender] or -100) < 2 then return end
+        self.pingAt[sender] = now
+        self.clientVer[sender] = f[2]
+        if not e:FindSeat(sender) and (Session.CompareVersions(f[2], Session.SLIM_FROM) or -1) < 0 then
+            self.fullOnly = true        -- an older addon is watching: it only reads full updates
+        end
         local h = e.hand
         if h and h.street >= 0 and h.street < Engine.DONE then
             local order = {}
@@ -1385,7 +1491,7 @@ function Session:Watch(host)
     self.scope = t and t.scope or self.scope or "group"
     self.host, self.pendingHost, self.spectating = host, nil, true
     self:Log("You are watching " .. host .. "'s table.")
-    self:SendToHost("N")
+    self:SendToHost(join("N", self.env.version))
     self:Changed("table")
     return true
 end
@@ -1541,7 +1647,7 @@ function Session:OnPlayerMessage(body, sender)
             self.migrating, self.pinged, self.hand = nil, nil, nil
             self.host = sender
             self:Log(sender .. " is hosting the table now.")
-            self:SendToHost("N")
+            self:SendToHost(join("N", self.env.version))
             self:Changed("table")
             return
         end
@@ -1557,12 +1663,27 @@ function Session:OnPlayerMessage(body, sender)
         self.hand = nil
         self.pinged = nil
         self:Log(sender .. " is hosting the table now.")
+        self:SendToHost(join("N", self.env.version))
         self:Changed("table")
         return
     end
 
     local myHost = self.host or self.pendingHost
     if not self:Same(sender, myHost) then return end
+
+    if kind == "u" then
+        -- a short update: rebuilt from the last full one, or asked for again
+        local full = self:Unslim(f)
+        if not full then
+            local now = self.env.now()
+            if not self.isHost and now - (self.resyncAt or -100) >= 3 then
+                self.resyncAt = now
+                self:SendToHost(join("N", self.env.version))
+            end
+            return
+        end
+        f, kind = full, "U"
+    end
 
     if kind == "W" then
         if f[2] and f[2] ~= "" then self.me = f[2] end
@@ -1588,6 +1709,7 @@ function Session:OnPlayerMessage(body, sender)
         if self.muckPref and not self.isHost then self:SendToHost("G^1") end
         self:Changed("table")
     elseif kind == "U" then
+        self.baseU = f
         local v = decodeState(f)
         local seated = false
         for _, s in ipairs(v.seats) do if s.name == self.me then seated = true end end

@@ -304,4 +304,43 @@ do
   U.EmotePage(2); U.EmotePage(3); U.StartThrow(17); U.UpdateThrowTargets(); U.StopThrow()
   print("emote ui ok")
 end
+do
+  -- the raise box in big blinds
+  local UI = ns.UI
+  local was = UI.raiseInBB
+  UI.raiseInBB = 20
+  UI.SetRaise(250)
+  local shown = UI.raiseBox:GetText()
+  if type(shown) == "string" then
+    assert(shown == "12.5", "250 chips at 20 a blind reads 12.5: " .. shown)
+    assert(UI.RaiseChips() == 250)
+    UI.SetRaise(400); assert(UI.raiseBox:GetText() == "20" and UI.RaiseChips() == 400)
+  end
+  UI.raiseInBB = nil
+  UI.SetRaise(250)
+  if type(shown) == "string" then assert(UI.raiseBox:GetText() == "250" and UI.RaiseChips() == 250) end
+  UI.raiseInBB = was
+  -- leaving asks first when there is something to lose, and not otherwise
+  local sess = UI.session
+  if sess.host and sess.view then
+    -- as it stands, then as a host with company in the middle of a hand
+    local v = sess.view
+    local keep = { v.closing, v.street, v.seats, v.players, sess.isHost }
+    v.closing, v.street, sess.isHost = nil, 1, true
+    v.seats = { { name = sess.me, chips = 500 }, { name = "Bob", chips = 500 } }
+    v.players = { { name = sess.me, bet = 20 }, { name = "Bob", bet = 20 } }
+    local title, text, yes = UI.LeaveQuestion()
+    assert(title == "Leave the table?" and yes == "Leave" and text:find("in this hand") and text:find("next player becomes the host"), tostring(text))
+    UI.AskLeave()
+    assert(UI.confirm and UI.confirm:IsShown() and sess.host, "asked, still seated")
+    UI.confirm:Hide()
+    v.seats = { { name = sess.me, chips = 500 } }
+    v.street = -1
+    assert(UI.LeaveQuestion() == nil, "alone and idle: no question")
+    v.closing, v.street, v.seats, v.players, sess.isHost = keep[1], keep[2], keep[3], keep[4], keep[5]
+  end
+  -- the options page registers without error
+  assert(UI.optionsPanel and UI.optionsPanel.name == "Hold'em")
+  print("raise box, leave question, options page ok", type(shown))
+end
 print("ANIM CHECK OK")

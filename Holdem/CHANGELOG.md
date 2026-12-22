@@ -2,6 +2,15 @@
 
 ## Unreleased (dev builds since 1.6.9)
 
+### 1.6.10-dev2
+- Full tables no longer fall behind. After every action the host used to resend the whole table, which at five or six players took two or three messages while the game lets about one a second through. Now a hand's first update is full and the rest are short (bets, chips and whose turn), one message each. A table with anyone on 1.6.9 or older keeps the full updates, so mixed tables work as before.
+- The lobby lists every open table: the mouse wheel, or the "more" button under the list, moves through them four at a time.
+- The window no longer pops up on your turn while you are in combat. You get a chat line and a sound, and the window opens when combat ends if it is still your turn.
+- With "amounts in big blinds" on, the raise box shows and takes big blinds too (12.5 means 12.5 BB).
+- Leave and Close table ask first when there is something to lose: a hand you are in, a running tournament, or a table you host for others. /holdem leave still leaves at once.
+- Hold'em has a page in the game's own options under AddOns, with buttons for the window, the settings and your record.
+- The lifetime record is now kept per character. The record you had goes to the first character you log in with; other characters start fresh. The guild leaderboard shows each character's own record.
+
 ### 1.6.10-dev1 (review pass)
 - Fixed: a table could stop dealing. If two or more seated players could not play (sitting out, or out of chips) and others then joined, sat back in or bought back in, no new hand started until the host pressed Deal. A hand now starts about two seconds after two players are able to play.
 - Omaha tables turn away players whose Hold'em is older than 1.6.9, with a message telling them to update. An older addon would show only two of the four cards and fail the deck check.

@@ -1,4 +1,4 @@
-Hold'em 1.6.10-dev1 for World of Warcraft: Forever
+Hold'em 1.6.10-dev2 for World of Warcraft: Forever
 ============================================
 
 No-Limit Texas Hold'em and pot-limit Omaha with friends in your party,

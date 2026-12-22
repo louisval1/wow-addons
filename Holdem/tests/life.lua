@@ -43,6 +43,16 @@ local top = Life.Top(board, "tourneyWins", 10, 1000)
 assert(#top == 2 and top[1].name == "Ann" and top[2].name == "Bo")
 top = Life.Top(board, "won", 10, 1000); assert(top[1].name == "Bo")
 Life.Prune(board, 1000); assert(board.Old == nil and board.Ann)
+do
+  -- one record per character; the old shared record goes to the first one in
+  local db = { life = { hands = 12, won = 5, ach = { first = 1 } } }
+  local a = Life.ForCharacter(db, "Tsuda Torreto-Forever")
+  assert(a.hands == 12 and a.ach.first == 1 and db.life == nil, "old record moved to this character")
+  local b = Life.ForCharacter(db, "Alt-Forever")
+  assert(b.hands == 0 and b ~= a and next(b.ach) == nil, "an alt starts fresh")
+  b.hands = 3
+  assert(Life.ForCharacter(db, "Tsuda Torreto-Forever") == a and a.hands == 12 and Life.ForCharacter(db, "Alt-Forever").hands == 3)
+end
 print("life ok")
 
 -- two guild mates: the record travels with a played hand and on request

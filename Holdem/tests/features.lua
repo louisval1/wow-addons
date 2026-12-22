@@ -1056,6 +1056,69 @@ do
   run(70)
   c:OnMessage("I^Host", "Cat"); b:OnMessage("I^Host", "Cat"); pump()
   assert(b.isHost and b.host == "Bob", "the settled host keeps the table")
+  -- short table updates: same picture as the full ones, in one message
+  reset()
+  local names = { "Thrain Stonebeard", "Sylvar Moonwhisper", "Grukka Bloodfist", "Zanjira Shadowtusk", "Lunaria Starfall", "Dorgrim Ironhand" }
+  local all = {}
+  for i, n in ipairs(names) do all[i] = mk(n) end
+  h = all[1]
+  local short, long, longest = 0, 0, 0
+  local ob = h.env.net.Broadcast
+  h.env.net.Broadcast = function(msg)
+    if msg:sub(1, 1) == "u" then short = short + 1 longest = math.max(longest, #msg) elseif msg:sub(1, 1) == "U" then long = long + 1 end
+    return ob(msg)
+  end
+  h:OpenTable{ sb = 10, bb = 20, stack = 100000, turnTime = 30, pace = "fast" }; pump()
+  for i = 2, 6 do all[i]:Join(names[1]); pump() end
+  local function same()
+    local hv = h.view
+    for i = 2, #all do
+      local v = all[i].view
+      if v then
+      assert(v.pot == hv.pot and v.toAct == hv.toAct and v.street == hv.street and v.board == hv.board and v.currentBet == hv.currentBet, "same table")
+      assert(#v.seats == #hv.seats and #v.players == #hv.players)
+      for k, seat in ipairs(hv.seats) do assert(v.seats[k].name == seat.name and v.seats[k].chips == seat.chips and v.seats[k].away == seat.away, "same seats") end
+      for k, pl in ipairs(hv.players) do
+        local q = v.players[k]
+        assert(q.name == pl.name and q.bet == pl.bet and q.folded == pl.folded and q.allin == pl.allin and q.last == pl.last and q.total == pl.total, "same players")
+      end
+      end
+    end
+  end
+  local function play(steps)
+    for step = 1, steps do
+      T.tick(0.5)
+      for _, s2 in ipairs(all) do
+        local o = s2.host and s2:MyOptions()
+        if o then
+          local r = math.random()
+          if r < 0.2 then s2:Act("fold") elseif r < 0.8 or not o.canRaise then s2:Act(o.check and "check" or "call") else s2:Act("raise", o.minTo) end
+          pump(); same()
+        end
+      end
+    end
+  end
+  play(400)
+  assert(h.engine.handNo > 5 and short > 50, "short updates in use: " .. short)
+  assert(longest <= 249, "a short update fits one message even with long names: " .. longest)
+  assert(long <= h.engine.handNo * 4 + 12, "full updates only now and then: " .. long .. " for " .. h.engine.handNo .. " hands")
+  -- a player who lost the thread asks again and catches up
+  all[3].baseU = nil
+  play(40); same()
+  assert(all[3].baseU, "caught up")
+  -- sitting out, mid-hand, comes through
+  all[4]:SetAway(true); pump(); play(6); same()
+  -- an older addon at the table: everyone gets full updates again
+  local old9 = mk("Oldie", "1.6.9"); all[#all + 1] = old9
+  all[6]:Leave(); pump(); table.remove(all, 6)
+  old9:Join(names[1]); pump()
+  short = 0
+  play(120); same()
+  assert(short == 0, "no short updates while an older addon is seated")
+  old9:Leave(); pump(); table.remove(all)
+  play(120); same()
+  assert(short > 0, "short updates return when they leave")
+  print("short updates ok", long, short, longest)
   print("1.6.10 review fixes ok")
   reset()
 end

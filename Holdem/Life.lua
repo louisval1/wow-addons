@@ -108,6 +108,19 @@ end
 ---------------------------------------------------------------------------
 
 -- "hands^won^biggest^tourneyWins^tourneys^bestCat^achievements"
+-- Each character keeps its own record. `db` is the saved-variables table;
+-- the single account-wide record from before 1.6.10 goes to the first
+-- character that logs in.
+function Life.ForCharacter(db, key)
+    if type(db.lives) ~= "table" then db.lives = {} end
+    if type(db.lives[key]) ~= "table" then
+        if type(db.life) == "table" and next(db.lives) == nil then db.lives[key] = db.life end
+    end
+    db.lives[key] = Life.Init(db.lives[key])
+    db.life = nil
+    return db.lives[key]
+end
+
 function Life.Encode(db)
     return table.concat({ db.hands, db.won, db.biggest, db.tourneyWins, db.tourneys, db.bestCat, Life.AchCount(db) }, "^")
 end

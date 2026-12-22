@@ -34,7 +34,9 @@ local function OnLoad()
         if HoldemDB[k] == nil then HoldemDB[k] = v end
     end
 
-    HoldemDB.life = ns.Life.Init(HoldemDB.life)
+    -- the lifetime record belongs to this character
+    local who = (UnitName and UnitName("player") or "?") .. "-" .. ((GetRealmName and GetRealmName()) or "")
+    local life = ns.Life.ForCharacter(HoldemDB, who)
     HoldemDB.guildBoard = HoldemDB.guildBoard or {}
     ns.Life.Prune(HoldemDB.guildBoard, time())
     local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
@@ -48,7 +50,7 @@ local function OnLoad()
         save = function(t) HoldemDB.hostSave = t end,
         now = GetTime,
         after = function(sec, fn) C_Timer.After(sec, fn) end,
-        life = HoldemDB.life,
+        life = life,
         board = HoldemDB.guildBoard,
         highlights = function() return HoldemDB.highlights end,
         holdWinLog = true,      -- the table window says when "X wins" may be written
@@ -64,7 +66,17 @@ local function OnLoad()
                 UI.Sound("notify")
             end
             if what == "state" and s.view and s.view.toAct == s.me and UI.frame and not UI.frame:IsShown() then
-                UI.frame:Show()      -- it's your turn: pop the table up
+                if InCombatLockdown and InCombatLockdown() then
+                    -- Never over a fight: a chat line now, the window when combat ends.
+                    local key = (s.view.handNo or 0) .. ":" .. (s.view.street or 0) .. ":" .. (s.view.currentBet or 0)
+                    if ns.turnTold ~= key then
+                        ns.turnTold = key
+                        Print("It's your turn at the table. The window stays closed while you're in combat; |cffffd100/holdem|r opens it.")
+                        UI.Sound("notify")
+                    end
+                else
+                    UI.frame:Show()      -- it's your turn: pop the table up
+                end
             end
             if what == "history" then UI.OnHistory() end
             if what == "notice" and data then Print(data) end
@@ -131,9 +143,17 @@ events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("GROUP_ROSTER_UPDATE")
 events:RegisterEvent("GUILD_ROSTER_UPDATE")
 events:RegisterEvent("UNIT_CONNECTION")
+events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
         OnLoad()
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        -- out of combat: if it is still my turn, the table comes up now
+        local s = ns.session
+        if s and s.view and s.view.toAct == s.me and ns.UI.frame and not ns.UI.frame:IsShown() then
+            ns.UI.frame:Show()
+            ns.UI.Refresh()
+        end
     elseif event == "GUILD_ROSTER_UPDATE" then
         Net.RefreshGuild()
         RosterChanged()

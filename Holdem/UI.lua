@@ -473,6 +473,7 @@ function UI.Create(session, db)
     UI.ApplyTheme(db.theme or "tavern")
     UI.SetScale(db.scale or 1)
     UI.CreateMinimapButton()
+    pcall(UI.RegisterOptions)
 
     f:SetScript("OnUpdate", function(_, elapsed)
         UI.tick = (UI.tick or 0) + elapsed
@@ -884,7 +885,7 @@ UI.BOARD_ROWS = 10
 function UI.RefreshProfile()
     local c = UI.profile
     if not c or not c:IsShown() then return end
-    local Life, sess, life = ns.Life, UI.session, UI.db.life
+    local Life, sess, life = ns.Life, UI.session, UI.session.env.life
     local mine = c.page ~= "guild"
     c.tabMine:SetSelected(mine)
     c.tabGuild:SetSelected(not mine)
@@ -944,7 +945,7 @@ function UI.ToggleProfile(show)
         SetBackdrop(c, { 0.04, 0.04, 0.07, 1 }, "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", 16)
         local title = LobbyText(c, 19, 1, 0.82, 0.35, HEADING_FONT)
         title:SetPoint("TOP", 0, -14)
-        title:SetText("Player record")
+        title:SetText((UnitName and UnitName("player") or "Player") .. "'s record")
         local close = CreateFrame("Button", nil, c, "UIPanelCloseButton")
         close:SetPoint("TOPRIGHT", 0, 0)
         c.tabMine = PlaqueButton(c, "My record", 170, 30, 13, nil, function() c.page = "mine" UI.RefreshProfile() end)
@@ -984,7 +985,7 @@ function UI.ToggleProfile(show)
             b.tex:SetAllPoints()
             SetBadge(b.tex, i)
             b:SetScript("OnEnter", function(self)
-                local got = UI.db.life.ach[a.id]
+                local got = UI.session.env.life.ach[a.id]
                 GameTooltip:SetOwner(self, "ANCHOR_TOP")
                 GameTooltip:AddLine(a.name)
                 GameTooltip:AddLine(a.text, 1, 1, 1, true)
@@ -1061,6 +1062,77 @@ function UI.ToggleProfile(show)
         if UI.settings then UI.settings:Hide() end
         UI.RefreshProfile()
     end
+end
+
+-- Leaving costs something more often than not (a hand, a tournament seat,
+-- everyone's table), so one click asks first. Nothing to lose: no question.
+function UI.LeaveQuestion()
+    local sess = UI.session
+    local v = sess and sess.view
+    if not sess or not sess.host or not v or sess.spectating then return nil end
+    local others, mine = 0, nil
+    for _, seat in ipairs(v.seats) do
+        if seat.name == sess.me then mine = seat
+        elseif not (sess.bots and sess.bots[seat.name]) then others = others + 1 end
+    end
+    local inHand = false
+    if v.street and v.street >= 0 and v.street < Engine.DONE then
+        for _, p in ipairs(v.players or {}) do
+            if p.name == sess.me and not p.folded then inHand = true end
+        end
+    end
+    local close = sess.isHost and (others == 0 or v.closing)
+    local lines = {}
+    if v.tourney and (v.handNo or 0) > 0 and mine and (mine.chips or 0) > 0 and others > 0 then
+        lines[#lines + 1] = "The tournament is running. If you leave, you are out and can't come back in."
+    end
+    if inHand and others > 0 then
+        lines[#lines + 1] = "You are in this hand. Leaving folds your cards and gives up the chips you have bet."
+    end
+    if sess.isHost and others > 0 and not v.closing then
+        lines[#lines + 1] = "You host this table. It carries on without you: the next player becomes the host."
+    elseif close and sess.practice and inHand then
+        lines[#lines + 1] = "The practice game ends."
+    end
+    if #lines == 0 then return nil end
+    return (close and "Close the table?" or "Leave the table?"), table.concat(lines, "\n\n"), (close and "Close table" or "Leave"), #lines
+end
+
+function UI.AskLeave()
+    local title, text, yes, n = UI.LeaveQuestion()
+    if not title then
+        UI.session:Leave()
+        UI.Refresh()
+        return
+    end
+    local c = UI.confirm
+    if not c then
+        c = CreateFrame("Frame", nil, UI.tablePanel, BACKDROP)
+        c:SetPoint("CENTER", UI.felt, "CENTER", 0, 10)
+        c:SetFrameLevel(UI.frame:GetFrameLevel() + 140)
+        c:EnableMouse(true)
+        SetBackdrop(c, { 0.04, 0.04, 0.07, 0.97 }, "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", 14)
+        c.title = LobbyText(c, 19, 1, 0.84, 0.3, HEADING_FONT)
+        c.title:SetPoint("TOP", 0, -18)
+        c.text = LobbyText(c, 13, 0.92, 0.9, 0.84)
+        c.text:SetPoint("TOP", 0, -50)
+        c.text:SetWidth(330)
+        c.text:SetJustifyH("CENTER")
+        c.yes = PlaqueButton(c, "Leave", 150, 34, 14, nil, function()
+            c:Hide()
+            UI.session:Leave()
+            UI.Refresh()
+        end)
+        c.yes:SetPoint("BOTTOMRIGHT", c, "BOTTOM", -6, 16)
+        c.no = PlaqueButton(c, "Stay", 150, 34, 14, nil, function() c:Hide() end)
+        c.no:SetPoint("BOTTOMLEFT", c, "BOTTOM", 6, 16)
+        UI.confirm = c
+    end
+    c.title:SetText(title)
+    c.text:SetText(text)
+    c.yes:SetText(yes)
+    c:SetSize(390, 122 + n * 34 + (n - 1) * 14)
+    c:Show()
 end
 
 -- An achievement was just unlocked: its badge slides in at the top of the
@@ -2322,6 +2394,58 @@ function UI.ShowThrow(from, to, id)
     end, 0, nil, "out")
 end
 
+-- A Hold'em page in the game's own options (Options > AddOns), where
+-- people look for an addon's settings. It leads to the addon's windows.
+function UI.RegisterOptions()
+    if UI.optionsPanel then return end
+    local p = CreateFrame("Frame", "HoldemOptionsPanel")
+    p.name = "Hold'em"
+    UI.optionsPanel = p
+    local title = p:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", 16, -16)
+    title:SetText("Hold'em" .. (ns.version and ("  |cff9d9d9d" .. ns.version .. "|r") or ""))
+    local sub = p:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -10)
+    sub:SetWidth(560)
+    sub:SetJustifyH("LEFT")
+    sub:SetText("Texas Hold'em and Omaha with friends in your party, raid or guild, or against computer players. Chips are pretend: no gold is ever moved.")
+    local function open(what)
+        if SettingsPanel and SettingsPanel:IsShown() and not (InCombatLockdown and InCombatLockdown()) then
+            pcall(HideUIPanel, SettingsPanel)
+        elseif InterfaceOptionsFrame and InterfaceOptionsFrame:IsShown() and not (InCombatLockdown and InCombatLockdown()) then
+            pcall(HideUIPanel, InterfaceOptionsFrame)
+        end
+        UI.frame:Show()
+        UI.Refresh()
+        if what == "settings" then UI.ToggleSettings(true) elseif what == "record" then UI.ToggleProfile(true) end
+    end
+    local last
+    for i, b in ipairs{ { "Open Hold'em", nil }, { "Settings", "settings" }, { "My record", "record" } } do
+        local btn = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+        btn:SetSize(170, 26)
+        if last then btn:SetPoint("LEFT", last, "RIGHT", 10, 0) else btn:SetPoint("TOPLEFT", sub, "BOTTOMLEFT", 0, -18) end
+        btn:SetText(b[1])
+        btn:SetScript("OnClick", function() open(b[2]) end)
+        last = btn
+        if i == 1 then p.first = btn end
+    end
+    local help = p:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    help:SetPoint("TOPLEFT", p.first, "BOTTOMLEFT", 0, -22)
+    help:SetWidth(560)
+    help:SetJustifyH("LEFT")
+    help:SetSpacing(4)
+    help:SetText("|cffffd100/holdem|r opens the window, and so does the minimap button.\n"
+        .. "|cffffd100/holdem help|r lists every command.\n\n"
+        .. "Sound, window size, key shortcuts, the four-colour deck, amounts in big blinds, emotes and chat notices are all under Settings.")
+    if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
+        local cat = Settings.RegisterCanvasLayoutCategory(p, "Hold'em")
+        Settings.RegisterAddOnCategory(cat)
+        UI.optionsCategory = cat
+    elseif InterfaceOptions_AddCategory then
+        InterfaceOptions_AddCategory(p)
+    end
+end
+
 function UI.CreateMinimapButton()
     if not Minimap or UI.minimapBtn then return end
     local b = CreateFrame("Button", "HoldemMinimapButton", Minimap)
@@ -2605,9 +2729,30 @@ function UI.CreateLobby(f)
         d:SetTexture(LOBBY .. "divider.blp")
         d:SetSize(450, 28)
         d:SetPoint("CENTER", row, "BOTTOM", 0, -2)
+        row.divider = d
         row:Hide()
         UI.tableRows[i] = row
     end
+    -- More than four tables: the wheel (or the button) moves through the list.
+    UI.lobbyFirst = 0
+    function UI.ScrollLobby(by)
+        local n = 0
+        for _ in pairs(UI.session.tables) do n = n + 1 end
+        local max = math.max(0, n - #UI.tableRows)
+        local to = UI.lobbyFirst + by
+        if by == "next" then to = (UI.lobbyFirst >= max) and 0 or math.min(max, UI.lobbyFirst + #UI.tableRows) end
+        UI.lobbyFirst = math.max(0, math.min(max, to))
+        UI.RefreshLobby()
+    end
+    local wheel = CreateFrame("Frame", nil, l)
+    wheel:SetSize(480, 340)
+    At(wheel, 606, 304)
+    wheel:SetFrameLevel(l:GetFrameLevel() + 1)
+    wheel:EnableMouseWheel(true)
+    wheel:SetScript("OnMouseWheel", function(_, delta) UI.ScrollLobby(delta > 0 and -1 or 1) end)
+    UI.moreTables = PlaqueButton(l, "More tables", 210, 22, 11, nil, function() UI.ScrollLobby("next") end)
+    At(UI.moreTables, 606, 480)
+    UI.moreTables:Hide()
     UI.noTables = LobbyText(l, 15, 0.85, 0.85, 0.8)
     UI.noTables:SetText("No tables found yet.\n\nAsk a friend in your group or guild to open one,\nor open your own.")
     UI.noTables:SetWidth(420)
@@ -2630,8 +2775,15 @@ function UI.RefreshLobby()
     local list = {}
     for _, t in pairs(s.tables) do list[#list + 1] = t end
     table.sort(list, function(a, b) return a.host < b.host end)
+    UI.lobbyFirst = math.max(0, math.min(UI.lobbyFirst or 0, #list - #UI.tableRows))
+    local first = UI.lobbyFirst
+    UI.moreTables:SetShown(#list > #UI.tableRows)
+    UI.tableRows[#UI.tableRows].divider:SetShown(#list <= #UI.tableRows)   -- the pager sits there
+    if #list > #UI.tableRows then
+        UI.moreTables:SetText(("Tables %d to %d of %d  ·  more"):format(first + 1, math.min(#list, first + #UI.tableRows), #list))
+    end
     for i, row in ipairs(UI.tableRows) do
-        local t = list[i]
+        local t = list[i + first]
         if t then
             row.host = t.host
             row.name:SetText(t.host .. "'s table")
@@ -2946,12 +3098,43 @@ function UI.CreateTable(f)
         return math.max(o.minTo, math.min(o.maxTo, math.floor(v)))
     end
     UI.raiseBox = GoldBox(bar, 76, 30)
+    -- The box reads and shows what the table shows: chips, or big blinds
+    -- when the player picked "amounts in big blinds".
+    local function bbMode()
+        local bb = UI.bbNow
+        return UI.db.showBB and bb and bb > 0 and bb or nil
+    end
+    function UI.RaiseChips()
+        local t = tonumber((UI.raiseBox:GetText() or ""):gsub(",", ".") .. "")
+        if not t or t ~= t then return nil end
+        local bb = UI.raiseInBB
+        if bb then return math.floor(t * bb + 0.5) end
+        return math.floor(t)
+    end
+    function UI.SetRaise(chips)
+        local bb = UI.raiseInBB
+        if bb then
+            local txt = ("%.2f"):format(chips / bb):gsub("0+$", ""):gsub("%.$", "")
+            UI.raiseBox:SetText(txt)
+        else
+            UI.raiseBox:SetText(tostring(chips))
+        end
+    end
+    function UI.RaiseMode()
+        local bb = bbMode()
+        if bb == UI.raiseInBB then return end
+        local chips = UI.RaiseChips()
+        UI.raiseInBB = bb
+        UI.raiseBox:SetNumeric(not bb)
+        UI.raiseBox:SetMaxLetters(bb and 6 or 7)
+        if chips then UI.SetRaise(chips) end
+    end
     UI.raiseBox:SetPoint("TOPRIGHT", -46, -24)
     UI.raiseBox:SetScript("OnTextChanged", function() UI.UpdateRaiseLabel() end)
     local function preset(label, w, fn)
         return ActionButton(bar, label, w, 24, 0.32, 0.32, 0.36, function()
             local o = s():MyOptions()
-            if o then UI.raiseBox:SetText(tostring(clampRaise(o, fn(o)))) end
+            if o then UI.SetRaise(clampRaise(o, fn(o))) end
         end)
     end
     local function potTo(o, frac)
@@ -2974,15 +3157,15 @@ function UI.CreateTable(f)
         local step = math.max(1, (s().view and s().view.sb) or 1)
         local amt = math.floor(v / step + 0.5) * step
         if v >= o.maxTo - (o.maxTo - o.minTo) * 0.015 then amt = o.maxTo end
-        UI.raiseBox:SetText(tostring(clampRaise(o, amt)))
+        UI.SetRaise(clampRaise(o, amt))
     end)
     UI.betSlider:SetPoint("RIGHT", UI.minBtn, "LEFT", -16, 0)
     UI.betSlider:EnableMouseWheel(true)
     UI.betSlider:SetScript("OnMouseWheel", function(_, d)
         local o = s():MyOptions()
         if not o then return end
-        local cur = tonumber(UI.raiseBox:GetText()) or o.minTo
-        UI.raiseBox:SetText(tostring(clampRaise(o, cur + d * ((s().view and s().view.bb) or 1))))
+        local cur = UI.RaiseChips() or o.minTo
+        UI.SetRaise(clampRaise(o, cur + d * ((s().view and s().view.bb) or 1)))
     end)
 
     UI.foldBtn = ActionButton(bar, "FOLD", 120, 46, 0.78, 0.2, 0.2, function() s():Act("fold") end, "red")
@@ -2995,7 +3178,7 @@ function UI.CreateTable(f)
     UI.raiseBtn = ActionButton(bar, "RAISE", 180, 46, 0.92, 0.52, 0.12, function()
         local o = s():MyOptions()
         if not o then return end
-        s():Act("raise", clampRaise(o, tonumber(UI.raiseBox:GetText()) or o.minTo))
+        s():Act("raise", clampRaise(o, UI.RaiseChips() or o.minTo))
     end, "orange")
     UI.raiseBtn:SetPoint("LEFT", UI.callBtn, "RIGHT", 10, 0)
     UI.actionWidgets = { UI.foldBtn, UI.callBtn, UI.raiseBtn, UI.raiseBox, UI.minBtn, UI.halfBtn, UI.potBtn, UI.allinBtn, UI.betSlider }
@@ -3021,7 +3204,7 @@ function UI.CreateTable(f)
         else sess:StartHand(true) end
         UI.Refresh()
     end)
-    UI.leaveBtn = PlaqueButton(t, "Leave", 118, 30, 13, "leave", function() s():Leave() UI.Refresh() end)
+    UI.leaveBtn = PlaqueButton(t, "Leave", 118, 30, 13, "leave", function() UI.AskLeave() end)
     UI.leaveBtn:SetPoint("TOPRIGHT", t, "TOPRIGHT", -40, -9)
     UI.dealBtn:SetPoint("RIGHT", UI.leaveBtn, "LEFT", -4, 0)
     -- Rebuy only shows when you're out of chips, so it takes the place of
@@ -3158,7 +3341,7 @@ end
 function UI.UpdateRaiseLabel()
     local o = UI.session and UI.session:MyOptions()
     if not o then return end
-    local amt = tonumber(UI.raiseBox:GetText()) or o.minTo
+    local amt = UI.RaiseChips() or o.minTo
     amt = math.max(o.minTo, math.min(o.maxTo, amt))
     if UI.betSlider then UI.betSlider:Follow(amt) end
     if amt >= o.maxTo and not o.potLimit then
@@ -3451,6 +3634,7 @@ function UI.RefreshTable()
 
     if v.theme and v.theme ~= UI.themeId then UI.ApplyTheme(v.theme, true) end
     UI.bbNow = v.bb
+    UI.RaiseMode()
 
     local inHand = v.street and v.street >= 0
     local done = inHand and v.street >= Engine.DONE
@@ -3731,7 +3915,7 @@ function UI.RefreshTable()
         if UI.lastPrompt ~= key then
             UI.lastPrompt = key
             UI.betSlider:SetMinMaxValues(o.minTo, math.max(o.minTo, o.maxTo))
-            UI.raiseBox:SetText(tostring(o.minTo))
+            UI.SetRaise(o.minTo)
             if not UI.RunAutoAction(o, v) then Sound("your_turn") end
         end
         UI.UpdateRaiseLabel()
@@ -3922,6 +4106,7 @@ function UI.ForgetTable()
     if UI.HideBanner then UI.HideBanner() end
     if UI.HideShowcase then UI.HideShowcase() end
     if UI.StopCelebration then UI.StopCelebration() end
+    if UI.confirm then UI.confirm:Hide() end
 end
 
 function UI.Refresh()
