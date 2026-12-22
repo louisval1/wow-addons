@@ -107,6 +107,19 @@ function Device.Create()
         local used = key == "ESCAPE" and ns.Screens.Escape()
         self:SetPropagateKeyboardInput(not used)
     end)
+    -- Never leave keys swallowed: back to pass-through as soon as the key is
+    -- up, and right before combat locks the setting.
+    f:SetScript("OnKeyUp", function(self)
+        if self.SetPropagateKeyboardInput and not (InCombatLockdown and InCombatLockdown()) then
+            self:SetPropagateKeyboardInput(true)
+        end
+    end)
+    f:RegisterEvent("PLAYER_REGEN_DISABLED")
+    f:SetScript("OnEvent", function(self, event)
+        if event == "PLAYER_REGEN_DISABLED" and self.SetPropagateKeyboardInput then
+            pcall(self.SetPropagateKeyboardInput, self, true)
+        end
+    end)
 
     local shell = f:CreateTexture(nil, "BACKGROUND")
     shell:SetTexture(ns.MEDIA .. ns.Art.DeviceFile(ns.db and ns.db.settings.skin))
@@ -238,7 +251,7 @@ function Device.UpdateStatus()
     end
     if p.stage == "egg" then
         st.line:SetText("Generation " .. (p.gen or 1))
-        st.mood:SetText("An egg! Hatching in " .. ns.FormatTime(p.eggT or 0))
+        st.mood:SetText(p.picking and "Pick an egg to look after" or ("An egg! Hatching in " .. ns.FormatTime(p.eggT or 0)))
     elseif p.stage == "dead" then
         st.line:SetText((p.name or "Your murloc") .. ", " .. ns.FormatAge(p.age))
         st.mood:SetText("Resting in the sea")

@@ -117,7 +117,7 @@ function World.React(kind)
     if not p or not Sim.Awake(p) then return end
     ns.Log("react", kind)
     if kind == "rareloot" then p.happy = math.min(Sim.MAX, p.happy + 0.5) end
-    if kind == "died" then p.happy = math.max(0, p.happy - 0.5) end
+    if kind == "died" and not ns.Adventure.InInstance() then p.happy = math.max(0, p.happy - 0.5) end
     if not canReact() then return end
     local S, a = ns.Screens.S, ns.Screens.S.actor
     local x, y = a.x, ns.Screens.GROUND + 120
@@ -201,6 +201,8 @@ function World.Update(dt)
     local W = ns.Screens.W
     -- weather particles
     st.p = (st.p or 0) - dt
+    local home = ns.Art.BG[ns.db.settings.bg or "shore"]
+    if home and home.underwater then st.p = 1 end
     if st.p <= 0 then
         local kind
         if World.SNOW[st.zone or 0] then kind = "snow"

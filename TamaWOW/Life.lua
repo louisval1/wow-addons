@@ -117,20 +117,17 @@ local function buildSay()
     local screen = S().screen
     local f = CreateFrame("Frame", nil, screen)
     f:SetFrameLevel(screen:GetFrameLevel() + 7)
+    -- the painted bubble (fx cell 13) stretched round the words; its tail
+    -- points down-left at the murloc
     f.bg = f:CreateTexture(nil, "BACKGROUND")
-    f.bg:SetColorTexture(0.04, 0.08, 0.14, 0.82)
-    f.bg:SetAllPoints(f)
-    f.edge = {}
-    for i, side in ipairs({"TOP", "BOTTOM", "LEFT", "RIGHT"}) do
-        local e = f:CreateTexture(nil, "BORDER")
-        e:SetColorTexture(0.95, 0.78, 0.35, 0.9)
-        if i <= 2 then e:SetHeight(1); e:SetPoint(side .. "LEFT"); e:SetPoint(side .. "RIGHT")
-        else e:SetWidth(1); e:SetPoint("TOP" .. side); e:SetPoint("BOTTOM" .. side) end
-        f.edge[i] = e
-    end
-    f.mrgl = ns.Screens.Text(f, 11, "OVERLAY", 1, 1, 1)
+    ns.Art.Fx2(f.bg, "speech")
+    f.bg:SetPoint("TOPLEFT", f, "TOPLEFT", -12, 12)
+    f.bg:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 12, -16)
+    f.mrgl = ns.Screens.Text(f, 11, "OVERLAY", 0.22, 0.12, 0.06)
+    f.mrgl:SetFont(STANDARD_TEXT_FONT, 11, ""); f.mrgl:SetShadowOffset(0, 0)
     f.mrgl:SetPoint("TOP", f, "TOP", 0, -4)
-    f.tr = ns.Screens.Text(f, 9, "OVERLAY", 0.65, 0.85, 1)
+    f.tr = ns.Screens.Text(f, 9, "OVERLAY", 0.25, 0.3, 0.45)
+    f.tr:SetFont(STANDARD_TEXT_FONT, 9, ""); f.tr:SetShadowOffset(0, 0)
     f.tr:SetPoint("TOP", f.mrgl, "BOTTOM", 0, -2)
     f:Hide()
     S().say = f
@@ -283,7 +280,13 @@ ev:RegisterEvent("MAIL_SHOW")
 ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 ev:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
-        if GameTooltip and GameTooltip.HookScript then GameTooltip:HookScript("OnTooltipSetUnit", onTooltipUnit) end
+        if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
+            TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tip)
+                if tip == GameTooltip then onTooltipUnit(tip) end
+            end)
+        elseif GameTooltip and GameTooltip.HookScript and (not GameTooltip.HasScript or GameTooltip:HasScript("OnTooltipSetUnit")) then
+            GameTooltip:HookScript("OnTooltipSetUnit", onTooltipUnit)
+        end
         return
     end
     if not ns.db then return end

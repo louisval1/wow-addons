@@ -132,7 +132,7 @@ end
 
 Art.BACKGROUNDS = {
     {key = "shore",  name = "Sunny Shore"},
-    {key = "reef",   name = "Coral Cove",     cost = 40},
+    {key = "reef",   name = "Coral Cove",     cost = 40, underwater = true},
     {key = "lagoon", name = "Moonlit Lagoon", cost = 60},
     {key = "hut",    name = "Cosy Hut",       cost = 50},
     -- Souvenirs: unlocked by visiting the zone (classic map ids).
@@ -153,6 +153,9 @@ Art.BACKGROUNDS = {
     {key = "winterveil", name = "Winter Veil Hall", how = "Visit during Winter Veil (Dec 15 - Jan 2)"},
     {key = "hallowsend", name = "Hallow's End Night", how = "Visit during Hallow's End (Oct 18 - Nov 1)"},
 }
+
+Art.BG = {}
+for _, bg in ipairs(Art.BACKGROUNDS) do Art.BG[bg.key] = bg end
 
 -- The device picture is 1024 x 1536, packed at the top of a 1024 x 2048 file.
 Art.DEVICE_W, Art.DEVICE_H = 1024, 1536

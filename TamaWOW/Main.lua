@@ -72,6 +72,13 @@ local function init()
         db.pet.picking = true -- choose a starter egg first
         db.lastSeen = time()
     end
+    -- murlocs hatched before tastes and the collection existed
+    local p0 = db.pet
+    if p0.stage ~= "egg" and p0.stage ~= "dead" and not p0.likes then
+        p0.likes = Sim.TASTE_FOODS[math.random(#Sim.TASTE_FOODS)]
+        repeat p0.hates = Sim.TASTE_FOODS[math.random(3, #Sim.TASTE_FOODS)] until p0.hates ~= p0.likes
+    end
+    if p0.stage == "adult" and p0.form then db.collection[p0.form .. ":" .. (p0.variant or "reef")] = true end
     Sim.mods.happyRate = db.owned.duck and 0.8 or 1
     catchUp()
     db.lastSeen = time()

@@ -457,7 +457,7 @@ function Games.Start(key, opts)
     local p = ns.db.pet
     if not Sim.CanPlay(p) then return end
     if S().game then Games.Stop() end
-    Screens.CloseOverlay()
+    Screens.HideOverlay()
     cur = {key = key, round = 0, results = {}, t = 0, score = 0}
     if opts then cur.partner, cur.id = opts.partner, opts.id end
     S().game = cur

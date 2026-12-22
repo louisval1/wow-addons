@@ -313,6 +313,8 @@ def sheets():
     save(load("eggs").resize((512, 512), Image.LANCZOS), "eggs")
     save(load("fx").resize((512, 512), Image.LANCZOS), "fx2")
     save(load("items2").resize((512, 512), Image.LANCZOS), "items2")
+    # dev9: the home button (one icon)
+    save(clean_alpha(load("home").resize((64, 64), Image.LANCZOS)), "home")
     # dev7: treasure hunt and mailbox gifts, and the diary scrapbook
     save(load("items3").resize((512, 512), Image.LANCZOS), "items3")
     diary = Image.new("RGB", (1024, 1024), (0, 0, 0))

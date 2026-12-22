@@ -29,11 +29,23 @@ Screens.Text = text
 local function nameOf(p) return p.name or "Your murloc" end
 
 ---------------------------------------------------------------- toast
-local function toast(msg, secs)
+local function toast(msg, secs, force)
+    local p = ns.db and ns.db.pet
+    if p and p.picking and not force then
+        S.toastLater = S.toastLater or {}
+        if #S.toastLater < 3 then S.toastLater[#S.toastLater + 1] = {msg, secs} end
+        return
+    end
     local t = S.toast
+    t.text:SetWidth(0)
     t.text:SetText(msg)
-    local w = math.min(W - 16, t.text:GetStringWidth() + 26)
-    t:SetWidth(w)
+    local full = t.text:GetStringWidth()
+    if full + 26 <= W - 16 then
+        t:SetSize(full + 26, 22)
+    else
+        t.text:SetWidth(W - 40)
+        t:SetSize(W - 16, 48)
+    end
     t.left = secs or 2.6
     t.a = t.a or 0
 end
@@ -41,6 +53,11 @@ Screens.Toast = toast
 
 local function updateToast(dt)
     local t = S.toast
+    if S.toastLater and (t.left or 0) <= 0 and not (ns.db.pet and ns.db.pet.picking) then
+        local nxt = table.remove(S.toastLater, 1)
+        if nxt then toast(nxt[1], nxt[2]) end
+        if #S.toastLater == 0 then S.toastLater = nil end
+    end
     local target = (t.left or 0) > 0 and 1 or 0
     if t.left then t.left = t.left - dt end
     t.a = ns.Approach(t.a or 0, target, 10, dt)
@@ -183,12 +200,14 @@ local function buildOverlay(screen)
 
     -- Info page: two columns of text
     ov.info = {}
-    for i = 1, 12 do
+    for i = 1, 11 do
         local l = text(ov, 11, "OVERLAY", 0.75, 0.85, 0.95)
         l:SetPoint("TOPLEFT", ov, "TOPLEFT", 22, -37 - (i - 1) * 16)
         l:SetJustifyH("LEFT")
         local v = text(ov, 11, "OVERLAY", 1, 1, 1)
         v:SetPoint("TOPRIGHT", ov, "TOPRIGHT", -22, -37 - (i - 1) * 16)
+        v:SetPoint("LEFT", l, "RIGHT", 8, 0)
+        v:SetWordWrap(false)
         v:SetJustifyH("RIGHT")
         ov.info[i] = {l, v}
     end
@@ -223,6 +242,13 @@ local function resetOverlay()
     if ov.tree then ov.tree:Hide() end
     for _, f in pairs(ov.custom or {}) do f:Hide() end
     ov.edit:Hide(); ov.edit:ClearFocus()
+end
+
+-- Closes the menu without going back to where it came from (games starting).
+function Screens.HideOverlay()
+    if not S.ov:IsShown() then return end
+    resetOverlay()
+    S.ov:Hide()
 end
 
 function Screens.CloseOverlay()
@@ -492,6 +518,7 @@ local function buildWorld(screen)
     t.bg:SetAllPoints(t)
     t.text = text(t, 12, "OVERLAY")
     t.text:SetPoint("CENTER", 0, 1)
+    t.text:SetWordWrap(true)
     t:Hide()
     S.toast = t
 end
@@ -818,8 +845,45 @@ local function updateStink(p, dt)
     end
 end
 
+---------------------------------------------------------------- home
+-- A shell-hut button on the panel's corner whenever a menu or a game is up:
+-- one click goes straight back to the murloc, however deep you are.
+function Screens.CanGoHome()
+    local p = pet()
+    if S.game then return S.game.key ~= "race" end
+    if not S.ov or not S.ov:IsShown() then return false end
+    if p.stage == "dead" or S.ov.edit:IsShown() then return false end
+    return true
+end
+
+function Screens.GoHome()
+    if not Screens.CanGoHome() then return end
+    if S.game then ns.Games.Stop() end
+    Screens.HideOverlay()
+    sound("tap")
+end
+
+function Screens.BuildHome(screen)
+    local b = CreateFrame("Button", nil, screen)
+    b:SetSize(30, 30)
+    b:SetPoint("CENTER", screen, "BOTTOMLEFT", 17, 17)
+    b:SetFrameLevel(screen:GetFrameLevel() + 40)
+    b.tex = b:CreateTexture(nil, "ARTWORK")
+    b.tex:SetTexture(ns.MEDIA .. "home")
+    b.tex:SetAllPoints(b)
+    b:SetScript("OnClick", Screens.GoHome)
+    b:SetScript("OnEnter", function(self)
+        self.tex:SetVertexColor(1.3, 1.2, 1)
+        ns.Device.Tooltip(self, "Home", "Close everything and go back to your murloc.")
+    end)
+    b:SetScript("OnLeave", function(self) self.tex:SetVertexColor(1, 1, 1); GameTooltip:Hide() end)
+    b:Hide()
+    S.home = b
+end
+
 function Screens.Update(dt)
     if not S.screen then return end
+    if S.home then S.home:SetShown(Screens.CanGoHome()) end
     S.clock = (S.clock or 0) + dt
     if S.ov.fade then
         S.ov.fade = S.ov.fade + dt / 0.16
@@ -1184,8 +1248,7 @@ function Screens.PaintStatus()
             or (st and ("sleepy in " .. ns.FormatTime(math.max(0, st.awake - p.awakeFor)))) or "-"
         local lines = {
             {"Name", p.name or "-"},
-            {"Stage", Sim.Title(p)},
-            {"Generation", tostring(p.gen)},
+            {"Stage", Sim.Title(p) .. "  (generation " .. p.gen .. ")"},
             {"Age", ns.FormatAge(p.age)},
             {p.stage == "adult" and "Life stage" or "Grows up in", grow or "-"},
             {"Nap", nap},
@@ -1198,8 +1261,9 @@ function Screens.PaintStatus()
                 .. ", hates " .. (p.knowHates and Sim.FOOD[p.hates].name or "???"))},
         }
         for i, pair in ipairs(ov.info) do
-            pair[1]:SetText(lines[i][1]); pair[2]:SetText(lines[i][2])
-            pair[1]:Show(); pair[2]:Show()
+            local l = lines[i]
+            pair[1]:SetText(l and l[1] or ""); pair[2]:SetText(l and l[2] or "")
+            pair[1]:SetShown(l ~= nil); pair[2]:SetShown(l ~= nil)
         end
     elseif Screens.PAGES[ov.page] == "Tree" then
         Screens.PaintTree()
@@ -1879,10 +1943,10 @@ function Screens.NewEgg()
         -- the pair lays a spare too: hatch it later or gift it to a friend
         db.eggs = db.eggs or {}
         if #db.eggs < 6 then db.eggs[#db.eggs + 1] = variant end
-        toast((special and "A special " or "A ") .. v.name .. " egg washed ashore! A spare went in your egg basket.", 4.5)
+        toast((special and "A special " or "A ") .. v.name .. " egg washed ashore! A spare is in your egg basket.", 4.5, true)
         if special then sound("fanfare") end
     else
-        toast("New eggs washed ashore! Choose one.", 3)
+        toast("New eggs washed ashore! Choose one.", 3, true)
     end
 end
 
@@ -2190,6 +2254,7 @@ function Screens.Create()
     Screens.W, Screens.H, Screens.GROUND, Screens.PET_SIZE = W, H, GROUND, PET_SIZE
     buildWorld(screen)
     S.ov = buildOverlay(screen)
+    Screens.BuildHome(screen)
     Screens.ApplyTextSize()
     Screens.SetBackground(ns.db.settings.bg or "shore")
     S.actor.x = W / 2

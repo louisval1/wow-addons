@@ -1,5 +1,20 @@
 # TamaWOW changelog
 
+## 1.0.0-dev9 (2026-12-22): quality pass
+- New home button (a little shell hut) on the bottom-left corner of every menu, card and mini-game: one click closes everything and goes back to your murloc.
+- The Escape key no longer risks swallowing movement keys: keys pass through again as soon as Escape is let go, and whenever combat starts.
+- Murloc tooltips use the newer tooltip hook where the client has it, so they can't throw an error on newer clients.
+- Starting a Net Haul from a friend's card no longer bounces you back into the Friends page over the game.
+- Dying in a dungeon or raid no longer makes your murloc sad (it was the last thing still draining there).
+- Murlocs from before dev7 get their secret food likes and dislikes, and a grown-up one counts in the Collection.
+- Long messages wrap to two lines instead of running off the screen.
+- No pop-ups on the egg picker any more (they wait until you've picked), and the status window says "Pick an egg to look after" there.
+- Info page: generation moved next to the stage, so the last row no longer sits on the frame.
+- No snow or rain under the sea in Coral Cove.
+- Murloc chatter uses the painted speech bubble.
+- The weekly bonus egg is always a special colour (the starter colours are free anyway).
+- Tests: random play now plays mini-games too, and a 40-day run with real logouts raised four generations without a problem.
+
 ## 1.0.0-dev8 (2026-12-22)
 - In a dungeon or raid your murloc no longer gets hungry or bored and makes no mess: its hearts stay where they were until you come out. The status window says "Waiting for you outside".
 

@@ -59,9 +59,27 @@ for i = 1, steps do
         if S.ov.custom and S.ov.custom.treasure and S.ov.custom.treasure.dig:IsVisible() then mock.click(S.ov.custom.treasure.dig) end
     elseif r < 0.77 and S.picker and S.picker:IsVisible() then
         mock.click(S.picker.eggs[math.random(#S.picker.eggs)])
-    elseif r < 0.76 and S.ov.edit:IsVisible() then
+    elseif r < 0.775 and S.ov.edit:IsVisible() then
         S.ov.edit:SetText(({"", "Blub", "|cffff0000x", "Averyveryverylongmurlocname"})[math.random(4)])
         ns.Screens.ConfirmName()
+    elseif r < 0.785 then
+        -- mini-games: start one, then poke at whatever is on screen in it
+        if math.random() < 0.3 or not S.game then
+            local g = ns.Games.LIST[math.random(#ns.Games.LIST)]
+            if math.random() < 0.15 then ns.Games.Start("haul", {partner = "Gloop-Realm", id = math.random(99999)})
+            else ns.Games.Start(g.key) end
+        end
+        for _ = 1, math.random(5, 40) do
+            if not S.game then break end
+            local c = math.random(3)
+            if c == 1 then ns.Screens.Button(({"A", "B", "C"})[math.random(3)])
+            elseif c == 2 then
+                for _, w in ipairs(mock.all) do
+                    if w.kind == "Button" and w.scripts.OnMouseDown and w:IsVisible() and math.random() < 0.2 then w.scripts.OnMouseDown(w) end
+                end
+            else S.actor.x = math.random(20, ns.Screens.W - 20) end
+            mock.advance(math.random() * 0.6, 0.05)
+        end
     else
         mock.advance(math.random() * (math.random() < 0.1 and 600 or 3), 0.1)
     end

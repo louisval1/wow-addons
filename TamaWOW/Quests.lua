@@ -146,13 +146,11 @@ end
 
 ---------------------------------------------------------------- egg basket
 Quests.BASKET_MAX = 6
+-- The weekly bonus egg is always a special colour (starters are free anyway).
 function Quests.RandomEgg()
-    if math.random() < 0.2 then
-        local specials = {}
-        for _, k in ipairs(Sim.VARIANT_ORDER) do if Sim.VARIANTS[k].from then specials[#specials + 1] = k end end
-        return specials[math.random(#specials)]
-    end
-    return Sim.STARTERS[math.random(2, #Sim.STARTERS)]
+    local specials = {}
+    for _, k in ipairs(Sim.VARIANT_ORDER) do if Sim.VARIANTS[k].from then specials[#specials + 1] = k end end
+    return specials[math.random(#specials)]
 end
 function Quests.AddEgg(key)
     local db = ns.db
@@ -204,7 +202,7 @@ local function questRows()
     end
     local left = (w.id + 1) * 604800 + 4 * 86400 - time()
     table.insert(rows, {
-        label = w.bonus and "All done this week!" or "All three: +" .. Quests.BONUS .. " and a spare egg",
+        label = w.bonus and "All done this week!" or "All three: +" .. Quests.BONUS .. " and a special egg",
         sub = "New quests in " .. (left > 86400 and (math.floor(left / 86400) .. " days") or ns.FormatTime(left)),
         icon = function(t) Art.Item(t, "egg") end, pick = function() end,
     })
@@ -216,7 +214,7 @@ local function questRows()
         sub = #names > 0 and table.concat(names, ", ") or "Spare eggs from pairing and quests go here",
         icon = function(t) Art.Item(t, "egg2") end,
         pick = function()
-            ns.Screens.Toast(#db.eggs > 0 and "Choose them for your next egg, or gift one from a friend's card." or "No spare eggs yet.", 3.5)
+            ns.Screens.Toast(#db.eggs > 0 and "Special eggs join the choice for your next egg. Gift any egg from a friend's card." or "No spare eggs yet.", 4)
         end,
     })
     return rows

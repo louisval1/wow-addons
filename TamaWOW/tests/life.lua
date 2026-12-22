@@ -185,6 +185,41 @@ page("Diary"); shot("11-diary")
 page("Help"); shot("12-help")
 Screens.CloseOverlay()
 
+-- Escape swallows only itself: keys pass through again once it's up, and
+-- entering combat never leaves movement keys blocked
+page("Help")
+TamaWOWFrame.scripts.OnKeyDown(TamaWOWFrame, "ESCAPE")
+assert(TamaWOWFrame.propagate == false and not S.ov:IsShown())
+TamaWOWFrame.scripts.OnKeyUp(TamaWOWFrame, "ESCAPE")
+assert(TamaWOWFrame.propagate == true)
+page("Help")
+TamaWOWFrame.scripts.OnKeyDown(TamaWOWFrame, "ESCAPE")
+mock.fire("PLAYER_REGEN_DISABLED")
+assert(TamaWOWFrame.propagate == true)
+
+-- Home button: shown on menus and games, one click back to the murloc
+mock.advance(0.2, 0.1)
+assert(not S.home:IsShown(), "no home button at home")
+page("Diary")
+mock.advance(0.1, 0.1)
+assert(S.home:IsShown())
+mock.click(S.home)
+mock.advance(0.1, 0.1)
+assert(not S.ov:IsShown() and not S.home:IsShown(), "home closes the book")
+p.happy, p.hunger, p.awakeFor, p.sick = 3, 4, 0, 0
+ns.Games.Start("bubbles")
+mock.advance(0.1, 0.1)
+assert(S.game and S.home:IsShown())
+mock.click(S.home)
+assert(not S.game and not S.ov:IsShown(), "home quits a game without a menu")
+
+-- Dying in a raid costs no happiness
+mock.instance = true
+local hp0 = p.happy
+mock.fire("PLAYER_DEAD")
+assert(p.happy == hp0)
+mock.instance = false
+
 -- Bigger text
 db.settings.bigText = true; Screens.ApplyTextSize()
 Screens.OpenSettings(); adv(0.3); shot("13-settings-big")
