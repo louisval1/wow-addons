@@ -1,31 +1,31 @@
 # Hold'em changelog
 
-## Unreleased (dev builds since 1.6.9)
+## 1.6.10 (production, 2026-12-22)
 
-### 1.6.10-dev3
-- Fixed: the lobby's "more" button gave an error (the mouse wheel worked).
-- The "Leave the table?" panel now sits above cards and chips in flight.
+**New**
 
-### 1.6.10-dev2
-- Full tables no longer fall behind. After every action the host used to resend the whole table, which at five or six players took two or three messages while the game lets about one a second through. Now a hand's first update is full and the rest are short (bets, chips and whose turn), one message each. A table with anyone on 1.6.9 or older keeps the full updates, so mixed tables work as before.
-- The lobby lists every open table: the mouse wheel, or the "more" button under the list, moves through them four at a time.
-- The window no longer pops up on your turn while you are in combat. You get a chat line and a sound, and the window opens when combat ends if it is still your turn.
-- With "amounts in big blinds" on, the raise box shows and takes big blinds too (12.5 means 12.5 BB).
-- Leave and Close table ask first when there is something to lose: a hand you are in, a running tournament, or a table you host for others. /holdem leave still leaves at once.
-- Hold'em has a page in the game's own options under AddOns, with buttons for the window, the settings and your record.
-- The lifetime record is now kept per character. The record you had goes to the first character you log in with; other characters start fresh. The guild leaderboard shows each character's own record.
+- **"Are you sure?" on Leave and Close table.** The game asks first when you would lose something: a hand you are in, your seat in a running tournament, or a table you host for others. It tells you what happens to your chips and the table. `/holdem leave` still leaves at once.
+- **A Hold'em page in the game's options**, under AddOns, with buttons for the window, the settings and your record.
+- **A record per character.** Lifetime stats and achievements are now kept for each character instead of shared by the account. The record you had goes to the first character you log in with, so log in on your main first. The guild top 10 shows each character's own record.
+- **The lobby lists every open table.** Use the mouse wheel or the "more" button under the list to move through them four at a time.
 
-### 1.6.10-dev1 (review pass)
-- Fixed: a table could stop dealing. If two or more seated players could not play (sitting out, or out of chips) and others then joined, sat back in or bought back in, no new hand started until the host pressed Deal. A hand now starts about two seconds after two players are able to play.
-- Omaha tables turn away players whose Hold'em is older than 1.6.9, with a message telling them to update. An older addon would show only two of the four cards and fail the deck check.
-- At a table hosted on 1.6.8 or older, the new emotes and throws now say once that they don't work there, instead of doing nothing.
-- A table hosted on 1.6.8 or older closes when its host leaves, as it always did, instead of a newer player trying to carry it on without the information a new host needs.
-- Fixed: an achievement ("Royal flush", "High roller" and the others) popped up as soon as a hand was decided, before the cards were shown, which could give the winner away. It now waits with the "wins" line.
-- Fixed: after leaving one table and joining another, the new table's first hand could show the winner before its cards were turned, the old table's winner panel could stay on screen, and a ticked Check/Fold could carry over.
-- Fixed: a tampered addon could send a raise that was not a number and ruin every stack at the table. Such a bet is refused.
-- Fixed: after a host hand-over had settled, an earlier-seated player's addon could still claim the table. A claim only counts in the first minute after the old host went.
-- README brought up to date (Omaha, practice, host hand-over).
-- Guild leaderboard: answers to a request are spread over a few seconds so a large guild doesn't answer all at once.
+**Smoother play**
+
+- **Full tables no longer fall behind.** The host used to resend the whole table after every action, which at five or six players was more than the game lets through. Updates are now short, about 31 messages a hand at six players instead of about 80. This applies once everyone at the table has 1.6.10; a table with anyone on an older version works as before.
+- **No pop-up in combat.** On your turn during a fight you get a chat line and a sound, and the window opens when combat ends if it is still your turn.
+- **Raise box in big blinds.** With "amounts in big blinds" on, the raise box shows and takes big blinds too (12.5 means 12.5 BB).
+
+**Fixes**
+
+- A table could stop dealing: if two or more seated players could not play (sitting out, or out of chips) and others then joined, sat back in or bought back in, no hand started until the host pressed Deal.
+- Achievements popped up as soon as a hand was decided, before the cards were shown, which could give the winner away. They now wait for the cards.
+- After leaving one table and joining another, the new table's first hand could show the winner early, the old winner panel could stay on screen, and a ticked Check/Fold could carry over.
+- A tampered addon could send a raise that was not a number and ruin every stack at the table. Such a bet is refused.
+- After a host hand-over had settled, another player's addon could still claim the table. A claim now only counts in the first minute after the old host went.
+- Omaha tables turn away players whose Hold'em is older than 1.6.9, with a message to update. They would have seen only two of their four cards.
+- At a table hosted on 1.6.8 or older, the new emotes and throws now say that they don't work there instead of doing nothing, and such a table closes when its host leaves, as it always did.
+- Guild leaderboard answers are spread over a few seconds, so a large guild doesn't answer all at once.
+- The README was out of date (Omaha, practice mode, host hand-over).
 
 ## 1.6.9 (production, 2026-12-21)
 
