@@ -254,6 +254,40 @@ function W.Item(parent, x, y, size, kind)
     return f
 end
 
+-- How long an ability is around, for its rank line.
+function W.Kept(d) return d.once and ", one use" or d.last and ", lasting" or "" end
+-- The words an ability uses, explained beside it: {what to look for, name, meaning}.
+local WORDS = {
+    {"once", "One use", "Gone for the rest of the fight once used. It is back for the next fight."},
+    {"last", "Lasting", "Stays in play and works until the fight is over."},
+    {"hold", "Stays in hand", "It is not discarded when your turn ends."},
+    {"x", "Cost X", "Uses all the Energy you have left, at least 1."},
+    {"Guard", "Guard", "Stops that much damage until your next turn. It does not stop Poison."},
+    {"Bleed", "Bleed", "Damage each turn, half as much again when the monster attacks. Falls by 1 each turn."},
+    {"Burn", "Burn", "Fire damage each turn. Falls by 1 each turn."},
+    {"Poison", "Poison", "Nature damage each turn. Falls by 1 each turn, but not while the monster is weakened."},
+    {"Chill", "Chill", "At 2 the monster freezes and loses its move. Champions and bosses need 3."},
+    {"[Ss]tun", "Stun", "The monster loses its next move, then can't be stunned or chilled for 2 turns."},
+    {"[Ww]eaken", "Weakened", "Its hits do a quarter less."},
+    {"[Mm]ark", "Marked", "Every hit on it does that much more, for the whole fight."},
+    {"[Ii]dol", "Idol", "Stands beside you for the whole fight and acts each turn."},
+    {"Power", "Power", "Added to every hit. Twice for an ability that costs 2 and hits one monster, half for many small hits."},
+}
+local FLAG = {once = true, last = true, hold = true, x = true} -- the rest is looked for in the text
+function W.Explain(card)
+    local d, any = ns.Data.CARDS[card.id], false
+    if not d then return end
+    GameTooltip:SetOwner(card, "ANCHOR_TOP", 0, 40)
+    for _, x in ipairs(WORDS) do
+        if d[x[1]] or not FLAG[x[1]] and d.text:find(x[1]) then
+            any = true
+            GameTooltip:AddLine(x[2])
+            GameTooltip:AddLine(x[3], 1, 1, 1, true)
+        end
+    end
+    if any then GameTooltip:Show() else GameTooltip:Hide() end
+end
+
 W.CARD_W, W.CARD_H = 198, 286
 function W.Card(parent)
     local c = CreateFrame("Button", nil, parent)
@@ -285,7 +319,9 @@ function W.Card(parent)
         self.cost:SetText(d.x and "X" or ns.Engine.Price(id, rank))
         self.kind:SetShown(d.school ~= nil)
         if d.school then W.SetIcon(self.kind, d.school) end
-        self.rank:SetText(note or "Rank " .. rank .. (d.once and ", one use" or d.last and ", lasting" or ""))
+        local last = (note or "Rank " .. rank) .. W.Kept(d)
+        W.Font(self.rank, #last > 22 and 11 or #last > 20 and 12 or 14, "")
+        self.rank:SetText(last)
         local e = d.school and ns.Data.SCHOOLS[d.school].color or {0.5, 0.58, 0.7}
         self.edge:SetColorTexture(e[1], e[2], e[3], 1)
         self.name:SetTextColor(unpack((rank or 1) == 3 and W.RANK3 or rank == 2 and W.RANK2 or W.CREAM))

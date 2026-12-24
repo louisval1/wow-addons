@@ -76,6 +76,7 @@ function M.Create()
     M.CreateHelp(stage)
     M.CreateBoxes(stage)
     w:SetScript("OnKeyDown", M.Key)
+    w:EnableKeyboard(false) -- when first opened in combat it has to start without
     M.Keys(true)
 
     local drag = W.Frame(stage, 210, 0, 1080, 18, 90)
@@ -91,19 +92,20 @@ function M.Create()
         local b = W.Button(bar, label, x, 0, 44, 44, fn, true)
         b.enter = function(self)
             GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
-            GameTooltip:AddLine(tip)
+            GameTooltip:AddLine(type(tip) == "function" and tip() or tip)
             GameTooltip:Show()
         end
         b.leave = function() GameTooltip:Hide() end
         return b
     end
     local s = ns.db.settings
-    M.speedB = small("", 0, "Animation speed", function(b)
+    local function onOff(v) return v and "on" or "off" end
+    M.speedB = small("", 0, function() return "Animation speed: " .. s.speed end, function(b)
         s.speed = s.speed % 3 + 1
-        M.Labels()
+        M.Labels(); b:enter()
     end)
-    M.soundB = small("", 47, "Sound on or off", function() s.sound = not s.sound; M.Labels() end)
-    M.calmB = small("", 94, "Less motion and no flashes, on or off", function() s.calm = not s.calm; M.Labels() end)
+    M.soundB = small("", 47, function() return "Sound: " .. onOff(s.sound) end, function(b) s.sound = not s.sound; M.Labels(); b:enter() end)
+    M.calmB = small("", 94, function() return "Less motion and no flashes: " .. onOff(s.calm) end, function(b) s.calm = not s.calm; M.Labels(); b:enter() end)
     small("?", 141, "How to play", function() M.help:SetShown(not M.help:IsShown()) end)
     small("X", 188, "Close. Your run is saved.", function() M.Toggle() end)
     M.Labels()
@@ -137,6 +139,7 @@ function M.Repair(run)
     for _, col in ipairs(run.map or {}) do
         for _, node in ipairs(col) do for _, id in ipairs(node.foes or {}) do ok = ok and D.FOES[id] ~= nil end end
     end
+    if run.sold and run.sold.id then run.sold = {run.sold} end
     if run.state == "fight" and not (ok and run.b and run.b.later and run.b.feat) then run.state, run.b = "road", nil end -- back to the road before it
     if not ok then E.MakeMap(run) end
     if run.state == "road" then E.MakeRoads(run) end
@@ -202,24 +205,25 @@ function M.PickCard(kind, fn)
             local rank = run.ranks[id]
             c:Set(id, rank, E.Text(id, rank, nil, st))
             c:Hot(false)
-            c.under:SetText(kind == "train" and table.concat(E.Grows(id, rank, st), ", ") or n[id] == 1 and "Your only one" or "You have " .. n[id])
+            c.under:SetText(kind == "train" and table.concat(E.Grows(id, rank, st), "\n") or n[id] == 1 and "Your only one" or "You have " .. n[id])
         end
     end
     p:Show()
+end
+-- Darkens the page and keeps clicks off it.
+local function veil(stage, level)
+    local f = W.Frame(stage, 0, 0, W.WIDTH, W.HEIGHT, level)
+    f:EnableMouse(true)
+    W.Solid(f, 0, 0, W.WIDTH, W.HEIGHT, 0, 0, 0, 0.62)
+    f:Hide()
+    return f
 end
 function M.CreateBoxes(stage)
     local shield = W.Frame(stage, 0, 0, W.WIDTH, W.HEIGHT, 97)
     shield:EnableMouse(true)
     shield:Hide()
     M.shield = shield
-    local function veil(level) -- darkens the page and keeps clicks off it
-        local f = W.Frame(stage, 0, 0, W.WIDTH, W.HEIGHT, level)
-        f:EnableMouse(true)
-        W.Solid(f, 0, 0, W.WIDTH, W.HEIGHT, 0, 0, 0, 0.62)
-        f:Hide()
-        return f
-    end
-    local p = veil(80)
+    local p = veil(stage, 80)
     M.picker = p
     local r = W.Frame(p, 148, 90, 1240, 850, 81)
     W.Panel(r, 34)
@@ -230,9 +234,9 @@ function M.CreateBoxes(stage)
         local c = W.Card(r)
         c:SetFrameLevel(84)
         c:SetPoint("TOPLEFT", r, "TOPLEFT", 65 + (i - 1) % 5 * 228, -(136 + math.floor((i - 1) / 5) * 326))
-        c.under = W.Text(r, 16, W.GREEN, 50 + (i - 1) % 5 * 228, 424 + math.floor((i - 1) / 5) * 326, 228, 28, "CENTER", "")
-        c:SetScript("OnEnter", function(self) self:Hot(true) end)
-        c:SetScript("OnLeave", function(self) self:Hot(false) end)
+        c.under = W.Text(r, 14, W.GREEN, 50 + (i - 1) % 5 * 228, 422 + math.floor((i - 1) / 5) * 326, 228, 36, "CENTER", "")
+        c:SetScript("OnEnter", function(self) self:Hot(true); W.Explain(self) end)
+        c:SetScript("OnLeave", function(self) self:Hot(false); GameTooltip:Hide() end)
         c:SetScript("OnClick", function(self)
             ns.Sound("click")
             local id, fn = self.id, p.fn
@@ -245,7 +249,7 @@ function M.CreateBoxes(stage)
     p.more = W.Button(r, "", 60, 784, 220, 48, function() p.page = p.page + 1; M.PickCard(p.kind, p.fn) end)
     W.Button(r, "Cancel", 510, 780, 220, 54, function() p:Hide() end)
 
-    local b = veil(90)
+    local b = veil(stage, 90)
     M.box = b
     local q = W.Frame(b, 468, 350, 600, 300, 91)
     W.Panel(q, 32)
@@ -262,12 +266,13 @@ function M.Key(w, key)
     if InCombatLockdown() then return end
     local used = true
     if key == "ESCAPE" then
-        if M.box:IsShown() then M.box:Hide()
+        if M.report and M.report:IsShown() then M.report:Hide()
+        elseif M.box:IsShown() then M.box:Hide()
         elseif M.picker:IsShown() then M.picker:Hide()
         elseif M.help:IsShown() then M.help:Hide()
         elseif M.note:IsShown() then M.note:Hide()
         else used = false end
-    elseif not F.b or not F.frame:IsShown() or M.box:IsShown() or M.help:IsShown() or M.shield:IsShown() or IsModifierKeyDown() then used = false
+    elseif not F.b or not F.frame:IsShown() or M.box:IsShown() or M.help:IsShown() or M.report and M.report:IsShown() or M.shield:IsShown() or IsModifierKeyDown() then used = false
     elseif key:match("^[1-8]$") then F.PlaySlot(tonumber(key))
     elseif key == "9" then F.Act(1)
     elseif key == "0" then F.Act(2)
@@ -292,6 +297,8 @@ local function lower(p, h)
     low:SetTexCoord(0, 1, 1, 0)
     low:SetVertexColor(0.05, 0.08, 0.2)
 end
+-- A price, or how much gold is missing for it.
+local function price(run, c, what) return run.gold >= c and (what or "") .. c .. " gold" or "Need " .. c - run.gold .. " more" end
 local function itemLines(it) return table.concat(E.ItemText(it), "\n") end
 local function tint(c, text) return string.format("|cff%02x%02x%02x%s|r", c[1] * 255, c[2] * 255, c[3] * 255, text) end
 local function itemName(it) return tint(D.QUALITY[it.q].color, E.ItemName(it)) end
@@ -804,8 +811,8 @@ function M.CreateLoot(stage)
         c:SetScale(1.4)
         c:SetPoint("TOPLEFT", p, "TOPLEFT", (492 + (k - 1) * 346) / 1.4, -242 / 1.4)
         c:SetFrameLevel(12)
-        c:SetScript("OnEnter", function(self) self:Hot(true) end)
-        c:SetScript("OnLeave", function(self) self:Hot(false) end)
+        c:SetScript("OnEnter", function(self) self:Hot(true); W.Explain(self) end)
+        c:SetScript("OnLeave", function(self) self:Hot(false); GameTooltip:Hide() end)
         c:SetScript("OnClick", function() M.Pick("cards", k) end)
         p.cards[k] = c
     end
@@ -844,7 +851,7 @@ function M.ShowLoot()
         if id then
             local have = run.ranks[id]
             local rank = E.NewRank(run, id)
-            c:Set(id, rank, E.Text(id, rank, nil, st), have and (rank > have and "Raises yours to Rank " .. rank or "Yours is Rank " .. have) or rank > 1 and "New, at Rank " .. rank or "New ability")
+            c:Set(id, rank, E.Text(id, rank, nil, st), have and (rank > have and "Yours to Rank " .. rank or "Yours: Rank " .. have) or rank > 1 and "New, at Rank " .. rank or "New ability")
             c:Hot(false)
         end
     end
@@ -891,9 +898,9 @@ function M.CreateCamp(stage)
         s.stats = W.Text(s, 16, W.CREAM, 18, 92, 190, 102, "LEFT", "")
         s.stats:SetJustifyV("TOP")
         s.forge = W.Button(s, "", 16, 198, 192, 42, function()
-            if E.Forge(ns.db.run, slot) then ns.Log("forge", E.ItemName(ns.db.run.gear[slot])); ns.Sound("block"); M.ShowCamp() end
+            if E.Forge(ns.db.run, slot) then ns.Log("forge", E.ItemName(ns.db.run.gear[slot])); ns.Sound("block"); M.Hold(0.35); M.ShowCamp() end
         end)
-        W.Font(s.forge.label, 18)
+        W.Font(s.forge.label, 16)
         p.slots[slot] = s
     end
     p.stats = {}
@@ -920,6 +927,7 @@ function M.CreateCamp(stage)
             if button == "RightButton" and IsShiftKeyDown() then ns.Log("sell", E.ItemName(it)); E.Sell(run, i); ns.Sound("pick")
             else E.Equip(run, i); ns.Sound("block") end
             GameTooltip:Hide()
+            M.Hold(0.35) -- the next piece slides under the mouse
             M.ShowCamp()
         end)
         b:SetScript("OnEnter", function(self)
@@ -936,10 +944,10 @@ function M.CreateCamp(stage)
     end
     p.bagHelp = W.Text(g, 14, W.DIM, 14, 152, 196, 44, "CENTER", "")
     p.bagHelp:SetText("Click: wear\nShift + right-click: sell")
-    p.buyback = W.Button(g, "", 16, 198, 192, 42, function() if E.BuyBack(ns.db.run) then ns.Sound("pick"); M.ShowCamp() end end)
+    p.buyback = W.Button(g, "", 16, 198, 192, 42, function() if E.BuyBack(ns.db.run) then ns.Sound("pick"); M.Hold(0.35); M.ShowCamp() end end)
     W.Font(p.buyback.label, 16)
     p.buyback.enter = function(self)
-        local it = ns.db.run.sold
+        local it = E.Sold(ns.db.run)
         if not it then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:AddLine(itemName(it))
@@ -964,7 +972,7 @@ function M.CreateCamp(stage)
         r.now:SetJustifyV("TOP")
         r.next = W.Text(r, 16, W.GREEN, 8, 80, 232, 42, "LEFT", "")
         r.train = W.Button(r, "", 222, 75, 150, 38, function()
-            if E.Train(ns.db.run, r.id) then ns.Log("train", r.id, ns.db.run.ranks[r.id]); ns.Sound("pick"); M.ShowCamp() end
+            if E.Train(ns.db.run, r.id) then ns.Log("train", r.id, ns.db.run.ranks[r.id]); ns.Sound("pick"); M.Hold(0.35); M.ShowCamp() end
         end)
         W.Font(r.train.label, 17)
         p.rows[i] = r
@@ -989,12 +997,13 @@ function M.ShowCamp()
         s.stats:SetText(it and (table.concat(E.ItemText(it, true), "\n"):gsub("Resistance", "resist")) or "")
         local c = it and E.ForgeCost(it)
         s.forge:SetShown(it ~= nil)
-        s.forge:Label(c and "Forge +" .. it.up + 1 .. ": " .. c .. " gold" or "Fully forged")
+        s.forge:Label(c and price(run, c, "Forge +" .. it.up + 1 .. ": ") or "Fully forged")
         s.forge:Enable2(c and run.gold >= c or false)
     end
-    p.buyback:SetShown(run.sold ~= nil)
-    p.buyback:Label(run.sold and "Buy back: " .. E.Worth(run.sold) .. " gold" or "")
-    p.buyback:Enable2(run.sold and run.gold >= E.Worth(run.sold) and #run.bag < E.BAG or false)
+    local sold = E.Sold(run)
+    p.buyback:SetShown(sold ~= nil)
+    p.buyback:Label(sold and "Buy back: " .. E.Worth(sold) .. " gold" or "")
+    p.buyback:Enable2(sold and run.gold >= E.Worth(sold) and #run.bag < E.BAG or false)
     p.bagTitle:SetText("Bag  " .. #run.bag .. "/" .. E.BAG)
     for i, b in ipairs(p.bag) do b:Set(run.bag[i]) end
     local st = E.Stats(run)
@@ -1022,7 +1031,7 @@ function M.ShowCamp()
                 r.pic:SetSize(pw, big and 104 or 56)
                 W.Font(r.now, big and 17 or 14, "")
                 at(r.name, pw + 14, 4, 204, 26)
-                at(r.now, pw + 14, big and 56 or 28, 378 - pw - 20, big and 80 or 50)
+                at(r.now, pw + 14, big and 53 or 28, 378 - pw - 20, big and 80 or 50)
                 at(r.rank, big and pw + 14 or 318, big and 30 or 5, big and 200 or 54, 24)
                 r.rank:SetJustifyH(big and "LEFT" or "RIGHT")
                 at(r.next, 10, rh - 46, 206, 42)
@@ -1032,14 +1041,15 @@ function M.ShowCamp()
             W.CardArt(r.pic, id)
             r.name:SetText(d.name .. (n[id] > 1 and " x" .. n[id] or ""))
             r.name:SetTextColor(unpack(rank == 3 and W.RANK3 or rank == 2 and W.RANK2 or W.CREAM))
-            r.rank:SetText((r.big and "Rank " or "") .. rank .. "/3")
-            local now = E.Text(id, rank, nil, st)
-            W.Font(r.now, big and (#now > 62 and 14 or 17) or #now > 66 and 12 or 14, "")
+            r.rank:SetText((r.big and "Rank " or "") .. rank .. "/3" .. (r.big and W.Kept(d) or ""))
+            local now = E.Text(id, rank, nil, st) .. (not r.big and (d.once and " One use." or d.last and " Lasting." or "") or "")
+            local long = #now:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+            W.Font(r.now, big and (long > 60 and 13 or 17) or long > 78 and 11 or long > 52 and 12 or 14, "")
             r.now:SetText(now)
             local c = E.TrainCost(run, id)
             r.next:SetText(c and table.concat(E.Grows(id, rank, st), "\n") or "Highest rank")
             r.train:SetShown(c ~= nil)
-            r.train:Label(c and "Train: " .. c .. " gold" or "")
+            r.train:Label(c and price(run, c, "Train: ") or "")
             r.train:Enable2(c and run.gold >= c or false)
         end
     end
@@ -1058,7 +1068,7 @@ function M.CreateShop(stage)
     W.Text(p.text, 19, W.CREAM, 330, 32, 900, 34, "LEFT"):SetText("Click a price to buy.")
     p.items, p.cards, p.tags = {}, {}, {}
     local function buy(kind, i)
-        if E.Buy(ns.db.run, kind, i) then ns.Log("buy", kind); ns.Sound("pick"); M.ShowShop() end
+        if E.Buy(ns.db.run, kind, i) then ns.Log("buy", kind); ns.Sound("pick"); M.Hold(0.35); M.ShowShop() end
     end
     for k = 1, 3 do
         p.items[k] = itemPanel(p, 40 + (k - 1) * 340, 96)
@@ -1069,9 +1079,8 @@ function M.CreateShop(stage)
         local c = W.Card(p)
         c:SetPoint("TOPLEFT", p, "TOPLEFT", 1080 + (k - 1) * 222, -110)
         c:SetFrameLevel(12)
-        c:SetScript("OnEnter", function(self) self:Hot(true) end)
-        c:SetScript("OnLeave", function(self) self:Hot(false) end)
-        c:EnableMouse(false)
+        c:SetScript("OnEnter", function(self) self:Hot(true); W.Explain(self) end)
+        c:SetScript("OnLeave", function(self) self:Hot(false); GameTooltip:Hide() end)
         p.cards[k] = c
         p.tags["c" .. k] = W.Button(p, "", 1080 + (k - 1) * 222, 412, 198, 52, function() buy("card", k) end)
         p.tags["c" .. k]:SetFrameLevel(12)
@@ -1104,7 +1113,7 @@ function M.ShowShop()
         local it = s.items[k]
         p.items[k]:Fill(run, it)
         local b = p.tags["i" .. k]
-        b:Label(it and it.price .. " gold" or "Sold")
+        b:Label(it and price(run, it.price) or "Sold")
         b:Enable2(it and run.gold >= it.price or false)
     end
     for k = 1, 2 do
@@ -1114,17 +1123,17 @@ function M.ShowShop()
         if id then
             local have = run.ranks[id]
             local rank = E.NewRank(run, id)
-            c:Set(id, rank, E.Text(id, rank, nil, st), have and (rank > have and "Raises yours to Rank " .. rank or "Yours is Rank " .. have) or rank > 1 and "New, at Rank " .. rank or "New ability")
+            c:Set(id, rank, E.Text(id, rank, nil, st), have and (rank > have and "Yours to Rank " .. rank or "Yours: Rank " .. have) or rank > 1 and "New, at Rank " .. rank or "New ability")
             c:Hot(false)
         end
-        b:Label(id and E.CARD_PRICE .. " gold" or "Sold")
+        b:Label(id and price(run, E.CARD_PRICE) or "Sold")
         b:Enable2(id and run.gold >= E.CARD_PRICE or false)
     end
-    local function ware(k, text, price, sold, can)
+    local function ware(k, text, cost, sold, can)
         local f = p.wares[k]
         f.text:SetText(text)
-        f.buy:Label(sold or price .. " gold")
-        f.buy:Enable2(not sold and can ~= false and run.gold >= price)
+        f.buy:Label(sold or price(run, cost))
+        f.buy:Enable2(not sold and can ~= false and run.gold >= cost)
     end
     ware("heal", "Heal " .. math.min(run.max - run.hp, math.ceil(run.max * 0.25)) .. " health now. You have " .. run.hp .. " of " .. run.max .. ".", E.HEAL_PRICE, s.healed and "Used" or run.hp >= run.max and "Full health")
     local oil = s.oil or run.oil
@@ -1261,9 +1270,9 @@ local TIPS = {
     {"forge", "Get stronger", "Between fights, spend gold under Hero and gear: train abilities and forge gear. Different abilities used in one turn fill the Special meter."},
 }
 function M.CreateHelp(stage)
-    local h = W.Frame(stage, 308, 130, 920, 740, 95)
+    M.help = veil(stage, 94)
+    local h = W.Frame(M.help, 308, 130, 920, 740, 95)
     h:EnableMouse(true)
-    M.help = h
     W.Panel(h, 34)
     W.Title(h, 42, W.GOLD, 30, 30, 860, 54):SetText("How to play")
     for i, t in ipairs(TIPS) do
@@ -1273,29 +1282,29 @@ function M.CreateHelp(stage)
         local b = W.Text(h, 18, W.CREAM, 146, y + 30, 736, 82, "LEFT", "")
         b:SetJustifyV("TOP"); b:SetText(t[3])
     end
-    W.Text(h, 17, W.DIM, 40, 584, 840, 54, "CENTER", ""):SetText("Keys in a fight: 1 to 8 use a card, 9 and 0 your special moves, Tab aims at the next monster, Space ends your turn. Click the scene to hurry things along.")
-    W.Button(h, "Got it", 350, 652, 220, 62, function() h:Hide() end)
-    h:Hide()
+    W.Text(h, 17, W.DIM, 40, 584, 840, 54, "CENTER", ""):SetText("Keys in a fight: 1 to 8 use a card, 9 and 0 your special moves, Tab aims at the next monster, Space ends your turn. Your character does not move or jump with them while a fight is open.")
+    W.Button(h, "Got it", 350, 652, 220, 62, function() M.help:Hide() end)
 
-    local n = W.Frame(stage, 408, 320, 720, 380, 95) -- see M.Note
+    local v = veil(stage, 94)
+    local n = W.Frame(v, 408, 320, 720, 380, 95) -- see M.Note
     n:EnableMouse(true)
     W.Panel(n, 32)
     n.title = W.Title(n, 32, W.GOLD, 30, 28, 660, 48)
     n.text = W.Text(n, 20, W.CREAM, 40, 84, 640, 200, "CENTER", "")
     if n.text.SetSpacing then n.text:SetSpacing(6) end
-    W.Button(n, "Close", 250, 298, 220, 58, function() n:Hide() end)
-    n:Hide()
-    M.note = n
+    W.Button(n, "Close", 250, 298, 220, 58, function() v:Hide() end)
+    M.note, v.title, v.text = v, n.title, n.text
 end
 
 function M.Report()
     if not M.report then
-        local p = W.Frame(M.stage, 338, 200, 860, 600, 97)
+        local v = veil(M.stage, 95)
+        local p = W.Frame(v, 338, 200, 860, 600, 96)
         p:EnableMouse(true)
         W.Solid(p, 8, 8, 844, 584, 0.03, 0.08, 0.09, 1, "BACKGROUND")
         W.Panel(p, 34, "BORDER")
         W.Text(p, 30, W.GOLD, 30, 22, 800, 40):SetText("Playtest report")
-        W.Text(p, 18, W.CREAM, 30, 64, 800, 26, "CENTER", ""):SetText("Press Ctrl+C to copy it, then paste it to Tsuda.")
+        W.Text(p, 18, W.CREAM, 30, 64, 800, 26, "CENTER", ""):SetText("Press Ctrl+C to copy it, then send it to whoever gave you this build.")
         local box = CreateFrame("EditBox", nil, p)
         box:SetSize(790, 390)
         box:SetPoint("TOPLEFT", p, "TOPLEFT", 36, -104)
@@ -1303,10 +1312,10 @@ function M.Report()
         box:SetAutoFocus(false)
         box:SetFont(STANDARD_TEXT_FONT, 14, "")
         box:SetClipsChildren(true)
-        box:SetScript("OnEscapePressed", function() p:Hide() end)
-        p.box = box
-        W.Button(p, "Close", 330, 516, 200, 56, function() p:Hide() end)
-        M.report = p
+        box:SetScript("OnEscapePressed", function() v:Hide() end)
+        v.box = box
+        W.Button(p, "Close", 330, 516, 200, 56, function() v:Hide() end)
+        M.report = v
     end
     local log, t = ns.db.log, {"Project X " .. ns.VERSION}
     for i = math.max(1, #log - 24), #log do t[#t + 1] = log[i] end
@@ -1323,8 +1332,8 @@ function M.Update(dt)
         M.held = M.held - dt
         if M.held <= 0 then M.shield:Hide() end
     end
-    local pulse = 0.6 + 0.35 * math.sin(M.clock * 3)
-    for _, p in ipairs(M.scenic) do if p:IsShown() then p.scene:Tick(dt) end end
+    local pulse = ns.db.settings.calm and 0.8 or 0.6 + 0.35 * math.sin(M.clock * 3)
+    for _, p in ipairs(M.scenic) do if p:IsShown() then p.scene:Tick(ns.db.settings.calm and 0 or dt) end end
     if M.camp:IsShown() then M.camp.fig:Tick(dt)
     elseif M.loot:IsShown() then M.loot.fig:Tick(dt)
     elseif M.event:IsShown() then M.event.fig:Tick(dt)

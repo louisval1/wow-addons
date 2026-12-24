@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.6.0-dev7
+
+Two independent reviews, a game designer's and an interface designer's, and everything they found.
+
+Safer and clearer
+- Hurrying the monsters along with clicks or the space bar can no longer play a card or end your next turn. Ending a turn that would kill you, or one in which you did nothing, asks first.
+- Giving up, forgetting an ability and training at camp ask first. Double clicks no longer buy, sell or train twice. Sold gear can be bought back, up to eight pieces.
+- Your own health bar shows what you are about to lose, Poison included. Pointing at a card shows what it will do to every bar.
+- Pointing at a monster explains its next two moves and everything on it. Pointing at a card explains the words on it.
+- Cards always say if they are one use or lasting, also as a reward and at the merchant. Prices you can't pay say how much is missing.
+- Four short tips in the first fight, a new How to play page, and keys: 1 to 8, 9 and 0, Tab and Space.
+- The M button turns off flashes, shaking, sliding pictures and moving backgrounds.
+
+New
+- Three new bosses: Ossavel, the Bell Wyrm, waits at the summit. The Kiln Widow and Old Stilts share the other two boss stops with Skarn and Threejaw.
+- At half health every boss changes its plan. The last one has three ways to do so.
+- Feats: four abilities of each hero are earned by what you do in a fight.
+- Rests let you heal, train an ability or forget one. The merchant sells bandages and weapon oil.
+
+Rules
+- Many abilities, traits and places have new names, and several abilities work differently, so that the game is its own.
+- A dodge lasts until your next turn. Gone and Leaf Cover cost 2.
+- The big one-use attacks cost 2 Energy and are worth it. Free-Energy cards give a little less.
+- A stunned monster loses its move instead of making it a turn later. Two Long Grudges add up.
+- Bleed hurts half as much again when the monster attacks. Poison does not fall while the monster is weakened.
+- Stone Heart gives Guard with every special move, and War Drum fills the Special meter.
+- The first boss is tougher. From turn 10 on monsters gain Power, so no fight goes on for ever.
+
 ## 0.6.0-dev6
 
 The whole game in the new, rougher and richer fantasy look.

@@ -6,7 +6,7 @@ local hero = arg[2] or "krugga"
 local ns = mock.load(".")
 local M, F, E, D = ns.Screens, ns.Fight, ns.Engine, ns.Data
 local function shot(n) mock.dump(M.stage, out .. "/" .. n .. ".txt") end
-local function settle() for _ = 1, 900 do mock.advance(0.05); if not F.Busy() then return end end error("never settles") end
+local function settle() for _ = 1, 900 do mock.advance(0.05); if not F.Busy() then mock.advance(0.6, 0.05); return end end error("never settles") end
 SlashCmdList.PROJECTX("")
 mock.advance(0.6); M.help:Show(); shot("01-help"); M.help:Hide()
 shot("02-heroes")
@@ -91,6 +91,16 @@ assert(ns.db.run.b.e[1].hp == hp and not F.Busy())
 mock.fire("PLAYER_REGEN_DISABLED"); assert(not M.window:IsShown())
 mock.fire("PLAYER_REGEN_ENABLED"); assert(M.window:IsShown())
 io.write("save, reopen and combat hiding ok\n")
+-- hammering the space bar plays one monster turn out, never the next turn as well; an idle turn asks first
+do
+    local b = ns.db.run.b
+    b.played = 0; local turn = b.turn
+    F.EndTurn(); assert(b.turn == turn and F.sure, "an idle turn has to ask"); mock.advance(0.5, 0.05); F.EndTurn()
+    assert(b.turn == turn + 1)
+    for _ = 1, 40 do mock.advance(0.25, 0.05); M.Key(M.window, "SPACE") end
+    assert(b.turn == turn + 1 and not F.Busy(), "hurrying ended another turn")
+    mock.advance(1, 0.05); M.Key(M.window, "1"); assert(b.played == 1 or not E.CanPlay(b, 1)); settle()
+end
 -- the fullest screens: a champion with every effect, eight cards, and a turn that would kill
 run = ns.db.run
 F.Close(); run.b = nil; run.step, run.path = 7, {}
@@ -108,5 +118,6 @@ if F.deadly then
     mock.advance(0.6); F.EndTurn(); assert(b.over == "lost"); settle()
 end
 run.state, run.b, run.gold = "road", nil, 90; run.hp = 20; M.inCamp = true; M.Refresh(); shot("96-camp")
+M.PickCard("train", function() end); shot("97-pick"); M.picker:Hide()
 for _, key in ipairs({"ESCAPE", "1", "TAB", "SPACE"}) do M.Key(M.window, key) end
 io.write("full screens ok\n")

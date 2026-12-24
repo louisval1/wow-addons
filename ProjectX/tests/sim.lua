@@ -1,5 +1,6 @@
 -- Plays many runs with three kinds of player and checks the rules hold.
---   lua5.1 tests/sim.lua [runs] [seed] [war] [tally]     HERO=selwyn HOW=good pick one
+--   lua5.1 tests/sim.lua [runs] [seed] [war] [tally]     HERO=selwyn HOW=good pick one,
+--   FORCE=vanish,vanish puts abilities into the first deck
 local ns = {}
 for _, f in ipairs{"Data.lua", "Engine.lua"} do assert(loadfile(f))("ProjectX", ns) end
 local E, D = ns.Engine, ns.Data
@@ -75,7 +76,7 @@ end, smart = true}
 
 players.novice = {fight = players.simple.fight, idle = true} -- the same, but never spends any gold on upgrades
 
-local ITEMW = {power = 6, armor = 4, health = 0.7, fire = 1.5, frost = 1.2, nature = 1, shadow = 1, fang = 2, heart = 0.8, drum = 4, tooth = 1.5, thorn = 2, feather = 2}
+local ITEMW = {power = 6, armor = 4, health = 0.7, fire = 1.5, frost = 1.2, nature = 1, shadow = 1, fang = 2, heart = 0.8, drum = 1.5, tooth = 1.5, thorn = 2, feather = 2}
 local function itemValue(it) local s = 0; for k, v in pairs(E.ItemStats(it)) do s = s + v * ITEMW[k] end return s end
 local function camp(run, smart)
     if not smart then
@@ -114,6 +115,7 @@ local function play(hero, how, seed, war)
         for i in ipairs(run.map[s]) do assert(into[i], "a stop with no way in") end
     end
     E.Begin(run)
+    for id in (os.getenv("FORCE") or ""):gmatch("%a+") do run.deck[#run.deck + 1] = id; run.ranks[id] = 1 end
     local guard = 0
     while run.state ~= "won" and run.state ~= "lost" do
         guard = guard + 1; assert(guard < 300, "stuck run")
