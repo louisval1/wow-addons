@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0-dev1
+
+Gear you can see, and livelier fights.
+
+- Heroes wear what they carry: helm, chest, boots, second weapon and trinket show in every pose, in any mix.
+- New eight-frame attacks for every hero and enemy. They charge at their target, strike and leap back, and abilities that hit several times swing several times.
+- Painted slashes, impacts, elements, shields and auras. Blows freeze the action for a moment, fast moves leave a trail, and the view follows a charge.
+- Heroes brace when they guard, shout when they power up and cheer when they win. Beaten enemies are thrown back.
+- Hero and gear opens by itself after a fight whenever your gold can buy an upgrade.
+- You regain a fifth of your health on the way to each boss.
+- The same group of enemies no longer comes twice in a row, and two goblins can now attack together.
+
 ## 0.3.0-dev2
 
 - All nine enemies are redesigned and animated again: scarred, savage raiders and beasts in torn hide and bone.

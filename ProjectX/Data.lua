@@ -202,7 +202,7 @@ D.FOES = {
 D.STEPS = 10
 D.PLACES = {"Red Canyon", "Red Canyon", "Red Canyon", "Red Canyon", "Skarn's Gate", "Iron Keep", "Iron Keep", "Iron Keep", "Iron Keep", "The Shattered Summit"}
 D.GROUPS = {
-    {{"gnoll", "gnoll"}, {"spinner"}, {"goblin", "gnoll"}},
+    {{"gnoll", "gnoll"}, {"spinner"}, {"goblin", "gnoll"}, {"goblin", "goblin"}},
     {{"wight", "hexer"}, {"goblin", "hexer"}, {"wight", "goblin"}, {"spinner", "hexer"}, {"gnoll", "gnoll", "goblin"}},
 }
 D.ELITES = {"golem", "ogre"}

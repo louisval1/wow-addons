@@ -61,7 +61,7 @@ while run.state ~= "won" and run.state ~= "lost" do
         for _, slot in ipairs(D.SLOTS) do E.Forge(run, slot) end
         for _, id in ipairs(E.Known(run)) do E.Train(run, id) end
         if run.step == 2 or run.step == 7 or run.step == 10 then run.gold = run.gold + 40; M.Refresh(); mock.advance(0.2); shot("7" .. run.step .. "-camp") end
-        mock.press("Back")
+        mock.press(M.toSpend and "Choose your road" or "Back")
         local r = 1
         for i, x in ipairs(run.roads) do if x.kind == "merchant" and not seen.shop then r = i; seen.shop = true end end
         for i, x in ipairs(run.roads) do if x.kind == "rest" and run.hp < run.max * 0.6 then r = i end end

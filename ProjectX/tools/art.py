@@ -2,7 +2,7 @@
 #   python3 tools/art.py [step ...]     sprites cards gear scenes chrome (default: all)
 # Then: python3 tools/blp.py Media && find Media -name '*.tga' ! -name icon.tga -delete
 # Art that hasn't been painted yet becomes a plain stand-in and is listed.
-import os, sys
+import multiprocessing, os, sys
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw
 from scipy import ndimage as nd
@@ -17,7 +17,14 @@ HEADS = {"gnoll": (128, 208, 140), "goblin": (146, 212, 135), "spinner": (140, 3
          "golem": (122, 140, 125), "ogre": (174, 172, 130), "skarn": (204, 118, 185), "wyrm": (84, 226, 145)}
 
 # wide frames were painted a little to the right to fit their cell: frame -> source pixels to move back
-SLID = {"goblin": {6: 9}, "hexer": {6: 19}, "ogre": {5: 10}, "wyrm": {5: 1, 6: 4}}
+SLID = {("fig", "goblin"): {6: 9}, ("fig", "hexer"): {6: 19}, ("fig", "ogre"): {5: 10}, ("fig", "wyrm"): {5: 1, 6: 4},
+        ("atk", "krugga"): {4: -13, 5: -31}, ("atk", "ogre"): {5: -2}, ("atk", "gnoll"): {5: 22}, ("atk", "skarn"): {5: 14}, ("atk", "hexer"): {5: 13},
+        ("atk", "golem"): {5: 11}, ("atk", "wyrm"): {5: 9}, ("atk", "goblin"): {5: 3}, ("atk", "spinner"): {3: 1}, ("atk", "tazji"): {2: 1, 5: 11}}
+# attack sheets are painted smaller, so that the lunges fit: how much
+REACH = {"krugga": .81, "gnoll": .73, "golem": .76, "skarn": .78, "ogre": .81, "goblin": .85, "spinner": .85, "wight": .85, "hexer": .85, "wyrm": .85,
+         "selwyn": .77, "tazji": .85}
+PAINTED_FOOT = 470 # the line the feet stand on in a painted cell
+SECOND = {"krugga": "maul", "selwyn": "orb", "tazji": "claws"} # the weapon each hero does not start with
 # where the ground lies in each scene, brought to the same height in all fights
 GROUND = {"bg-canyon": 765, "bg-keep": 765, "bg-boss": 765}
 
@@ -62,47 +69,202 @@ def drop_specks(rgba):
     return rgba
 
 
-def frames(name):
-    im = source("anim-" + name)
-    if not im:
-        im = Image.new("RGBA", (300, 420))
-        ImageDraw.Draw(im).rounded_rectangle([40, 0, 260, 419], 90, fill=(90, 100, 115, 255))
-        return [im] * 8
-    a = unkey(im)
+def cells(name):
+    """The eight painted frames of a sheet, cut out of their key colour."""
+    a = unkey(source(name))
     ch, cw = a.shape[0] // 2, a.shape[1] // 4
-    return [Image.fromarray(drop_specks(a[r * ch:(r + 1) * ch, c * cw:(c + 1) * cw].copy())) for r in range(2) for c in range(4)]
+    return [drop_specks(a[r * ch:(r + 1) * ch, c * cw:(c + 1) * cw].copy()) for r in range(2) for c in range(4)]
+
+
+def box(a):
+    ys, xs = np.where(a[..., 3] > 30)
+    return xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+
+
+def place(name, kind, fr, scale=None):
+    """How a sheet's cells land in the 512 cells: size and the painted x that goes in the middle, frame by frame."""
+    slid = SLID.get((kind, name), {})
+    boxes = [box(f) for f in fr]
+    tall = PAINTED_FOOT - boxes[0][1]
+    still = boxes[0] if kind == "fig" else boxes[7] # the pose that stands as the figure does at rest
+    mids = [(still[0] + still[2]) / 2 + slid.get(i, 0) for i in range(8)]
+    want = scale / REACH[name] if scale else TALL / tall
+    k = want
+    for m, bx in zip(mids, boxes):
+        k = min(k, 252 / max(m - bx[0], bx[2] - m), 484 / max(1, PAINTED_FOOT - bx[1]))
+    return k, want / k, mids, tall
+
+
+def lay(a, k, mid):
+    """One painted cell drawn into a 512 cell, feet on the line."""
+    im = Image.fromarray(a.astype(np.uint8))
+    x, y = CELL / 2 - mid * k, FOOT - PAINTED_FOOT * k
+    # premultiplied, so no dark or coloured fringe comes in from the empty parts
+    p = np.asarray(im).astype(np.float32); p[..., :3] *= p[..., 3:] / 255
+    out = [np.asarray(Image.fromarray(p[..., c]).transform((CELL, CELL), Image.AFFINE, (1 / k, 0, -x / k, 0, 1 / k, -y / k), Image.BICUBIC)) for c in range(4)]
+    al = np.clip(out[3], 0, 255)
+    rgb = [np.where(al > 1, np.clip(c, 0, 255) * 255 / np.maximum(al, 1), 0) for c in out[:3]]
+    return np.dstack(rgb + [al]).clip(0, 255).astype(np.uint8)
+
+
+def atlas(fr, k, mids):
+    sheet = np.zeros((CELL * 2, CELL * 4, 4), np.uint8)
+    for i, f in enumerate(fr):
+        r, c = i // 4, i % 4
+        sheet[r * CELL:(r + 1) * CELL, c * CELL:(c + 1) * CELL] = lay(f, k, mids[i])
+    return Image.fromarray(sheet)
+
+
+def changed(base, new, least):
+    """What an edited sheet changed: the pixels of the new piece, cell by cell, without stray redraws."""
+    out = []
+    for a, b in zip(base, new):
+        pa, pb = [x[..., :3].astype(np.float32) * x[..., 3:] / 255 for x in (a, b)]
+        d = np.full(a.shape[:2], 999.)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                d = np.minimum(d, nd.uniform_filter(np.abs(np.roll(pa, (dy, dx), (0, 1)) - pb).sum(-1), 3))
+        m = nd.binary_closing(nd.binary_opening(d > 70), iterations=3)
+        holes, n = nd.label(~m)
+        size = nd.sum(~m, holes, range(1, n + 1))
+        m |= np.isin(holes, np.where(size < 260)[0] + 1)
+        lab, n = nd.label(nd.binary_dilation(m, iterations=1))
+        size = nd.sum(lab > 0, lab, range(1, n + 1))
+        lab[np.isin(lab, np.where(size < least)[0] + 1)] = 0
+        # where the new piece is a little smaller, the old one's rim is turned into outline instead of peeping out
+        rim = (lab > 0) & (a[..., 3] > 60) & (b[..., 3] < 60) & nd.binary_dilation(b[..., 3] > 120, iterations=4)
+        b = b.copy(); b[rim] = (24, 18, 34, 255)
+        out.append((lab, b))
+    return out
+
+
+def piece(lab, b, keep=None):
+    m = lab > 0 if keep is None else np.isin(lab, keep)
+    p = b.copy()
+    p[..., 3] = (p[..., 3] * nd.gaussian_filter(m.astype(np.float32), .7)).clip(0, 255) # a soft cut inside the figure
+    p[~nd.binary_dilation(m, iterations=1), 3] = 0
+    return p
+
+
+def pack(cuts, name):
+    """Trims sixteen 512 cells and packs them; returns the Lua numbers: place in the picture, size, place in the cell."""
+    got = []
+    for i, c in enumerate(cuts):
+        if c is None or not (c[..., 3] > 20).any(): continue
+        x0, y0, x1, y1 = box(c)
+        x0, y0, x1, y1 = max(0, x0 - 2), max(0, y0 - 2), min(CELL, x1 + 2), min(CELL, y1 + 2)
+        got.append((i, x0, y0, x1 - x0, y1 - y0, c[y0:y1, x0:x1]))
+    got.sort(key=lambda g: -g[4])
+    for W, H in ((512, 512), (1024, 512), (1024, 1024), (2048, 1024), (2048, 2048)):
+        x = y = row = 0
+        spots = {}
+        for i, _, _, w, h, _ in got:
+            if x + w > W: x, y, row = 0, y + row + 2, 0
+            if y + h > H or w > W: break
+            spots[i] = (x, y); x += w + 2; row = max(row, h)
+        else: break
+    sheet = np.zeros((H, W, 4), np.uint8)
+    lua = {}
+    for i, ox, oy, w, h, pic in got:
+        x, y = spots[i]
+        sheet[y:y + h, x:x + w] = pic
+        lua[i] = (x, y, w, h, ox, oy)
+    save(Image.fromarray(sheet), name)
+    body = ", ".join("[%d] = {%d, %d, %d, %d, %d, %d}" % ((i + 1,) + lua[i]) for i in sorted(lua))
+    return 'tex = "%s", w = %d, h = %d, %s' % (name, W, H, body)
 
 
 def sprites():
-    for name in FIGS:
-        fr = frames(name)
-        boxes = [f.getbbox() for f in fr]
-        for i, dx in SLID.get(name, {}).items():
-            fr[i] = ImageChops.offset(fr[i], -dx, 0) if boxes[i][0] >= dx else fr[i]
-            boxes[i] = fr[i].getbbox()
-        tall = boxes[0][3] - boxes[0][1]
-        scale = TALL / tall
-        mid = (boxes[0][0] + boxes[0][2]) / 2
-        # shrink if any frame would leave its cell
-        for f, bx in zip(fr, boxes):
-            scale = min(scale, 250 / max(mid - bx[0], bx[2] - mid), 484 / (bx[3] - bx[1]))
-        sheet = Image.new("RGBA", (CELL * 4, CELL * 2))
-        for i, (f, bx) in enumerate(zip(fr, boxes)):
-            g = f.crop(bx)
-            g = g.resize((max(1, round(g.width * scale)), max(1, round(g.height * scale))), Image.LANCZOS)
-            x = round(CELL / 2 + (bx[0] - mid) * scale)
-            sheet.paste(g, (i % 4 * CELL + x, i // 4 * CELL + FOOT - g.height))
-        save(sheet, "fig_" + name)
-        print(name, "figure is", round(tall * scale), "of 512")
-        s = fr[0].crop(boxes[0])
-        fx, fy, size = .5, .15, .36
-        r = s.height * size / 2
-        cx, cy = s.width * fx, s.height * fy
-        if name in HEADS: cx, cy, r = HEADS[name][0] - boxes[0][0], HEADS[name][1] - boxes[0][1], HEADS[name][2] / 2
-        face = s.crop((int(cx - r), int(cy - r), int(cx + r), int(cy + r))).resize((256, 256), Image.LANCZOS)
-        back = Image.new("RGBA", (256, 256), (92, 176, 236, 255) if name in HEROES else (128, 40, 74, 255))
-        back.alpha_composite(face)
-        save(coin(back, name not in HEROES), "face_" + name)
+    with multiprocessing.Pool(4) as pool: done = dict(zip(FIGS, pool.map(figure, FIGS)))
+    fill, big, worn = ({n: done[n][k] for n in FIGS if done[n][k] is not None} for k in range(3))
+    write(fill, big, worn)
+
+
+def figure(name):
+    fa, fb = cells("anim-" + name), cells("atk-" + name)
+    ka, _, ma, tall = place(name, "fig", fa)
+    kb, big, mb, _ = place(name, "atk", fb, ka)
+    save(atlas(fa, ka, ma), "fig_" + name)
+    save(atlas(fb, kb, mb), "atk_" + name)
+    portrait(name, fa[0])
+    return tall * ka, big, wear(name, fa, fb, (ka, ma), (kb, mb), cells("trinkets")) if name in HEROES else None
+
+
+def write(fill, big, worn):
+    with open(os.path.join(HERE, "../Art.lua"), "w") as f:
+        f.write("-- Written by tools/art.py: how the painted figures and the gear cut for them fit together.\nlocal ADDON, ns = ...\n")
+        f.write("-- how tall each first frame is in its 512 cell, and how much larger the attack sheet is drawn\n")
+        f.write("ns.FILL = {%s}\n" % ", ".join("%s = %d" % (n, round(v)) for n, v in fill.items()))
+        f.write("ns.BIG = {%s}\n" % ", ".join("%s = %.4f" % (n, v) for n, v in big.items()))
+        f.write("-- each piece, frame by frame: place in its picture, size, place in the figure's cell\nns.WORN = {\n")
+        for n in HEROES:
+            f.write("    %s = {\n" % n + "".join("        %s = {%s},\n" % kv for kv in worn[n].items()) + "    },\n")
+        f.write("}\n")
+
+
+def wear(name, fa, fb, a, b, charms):
+    """Cuts every piece of gear out of the sheets that show the hero wearing it."""
+    out, chests = {}, []
+    def both(sheet, least, split=None):
+        res = []
+        for base, (k, mids), part in ((fa, a, "a"), (fb, b, "b")):
+            if not os.path.exists(f"{SRC}/{sheet}-{part}.png"): return None
+            for i, (lab, pic) in enumerate(changed(base, cells(f"{sheet}-{part}"), least)):
+                keep = split(lab, box(base[i])) if split else None
+                res.append(lay(piece(lab, pic, keep), k, mids[i]))
+        return res
+    def low(lab, bx): # boots lie in the bottom of the figure
+        return [i + 1 for i, s in enumerate(nd.find_objects(lab)) if s and s[0].stop > bx[3] - (bx[3] - bx[1]) * .22]
+    def high(lab, bx):
+        return [i + 1 for i, s in enumerate(nd.find_objects(lab)) if s and s[0].stop <= bx[3] - (bx[3] - bx[1]) * .22 and (lab[s] == i + 1).sum() > 900]
+    for kind in ("fire", "frost", "nature", "shadow"):
+        for item, sheet, split in (("helm_" + kind, "hb", high), ("boots_" + ("iron" if kind == "fire" else kind), "hb", low), ("chest_" + kind, "c", None)):
+            cuts = both(f"gear-{name}-{kind}-{sheet}", 250, split)
+            if not cuts: continue
+            if split is None: chests.append(cuts)
+            out[item] = pack(cuts, f"worn_{name}_{item}")
+    cuts = both("wpn-" + name, 250)
+    if cuts:
+        item = SECOND[name]
+        out["weapon"] = 'id = "%s", ' % item + pack(cuts, f"worn_{name}_{item}")
+        for part, base, (k, mids) in (("a", fa, a), ("b", fb, b)):
+            save(atlas(cells(f"wpn-{name}-{part}"), k, mids), ("fig_" if part == "a" else "atk_") + name + "_" + item)
+    if chests: # a charm hangs from the belt, where the chest piece ends
+        belt = []
+        for i in range(16):
+            m = np.mean([c[i][..., 3] > 60 for c in chests], 0) > .5
+            ys, xs = np.where(m)
+            low_ = np.percentile(ys, 96); row = xs[ys > low_ - 26]
+            belt.append((int(np.median(row)), int(low_)))
+        for n, item in enumerate(("fang", "heart", "drum", "tooth", "thorn", "feather")):
+            x0, y0, x1, y1 = box(charms[n])
+            pic = Image.fromarray(charms[n][y0:y1, x0:x1]); size = 66
+            pic = pic.resize((round(pic.width * size / pic.height), size), Image.LANCZOS)
+            sheet = Image.new("RGBA", (128, 128)); sheet.paste(pic, (0, 0)); save(sheet, "charm_" + item)
+            out[item] = 'tex = "charm_%s", w = 128, h = 128, ' % item + ", ".join("[%d] = {0, 0, %d, %d, %d, %d}" % (i + 1, pic.width, size, bx - pic.width // 2, by - 8) for i, (bx, by) in enumerate(belt))
+    return out
+
+
+def portrait(name, a):
+    x0, y0, x1, y1 = box(a)
+    s = Image.fromarray(a)
+    cx, cy, r = HEADS.get(name) or ((x0 + x1) / 2, y0 + (y1 - y0) * .15, (y1 - y0) * .36)
+    r = r / 2
+    face = s.crop((int(cx - r), int(cy - r), int(cx + r), int(cy + r))).resize((256, 256), Image.LANCZOS)
+    back = Image.new("RGBA", (256, 256), (92, 176, 236, 255) if name in HEROES else (128, 40, 74, 255))
+    back.alpha_composite(face)
+    save(coin(back, name not in HEROES), "face_" + name)
+
+
+def effects():
+    for name in ("slash", "impact", "fire", "frost", "nature", "shadow", "guard", "power"):
+        im = source("fx-" + name).convert("RGB")
+        out = Image.new("RGB", (1024, 512))
+        for i in range(8):
+            c = im.crop((i % 4 * 384, i // 4 * 512 + 64, i % 4 * 384 + 384, i // 4 * 512 + 448))
+            out.paste(c.resize((256, 256), Image.LANCZOS), (i % 4 * 256, i // 4 * 256))
+        a = np.asarray(out); a = np.maximum(a.astype(np.int16) - 6, 0).astype(np.uint8) # true black stays unseen
+        save(Image.fromarray(np.dstack([a, np.full(a.shape[:2], 255, np.uint8)])), "fx_" + name)
 
 
 def coin(pic, foe=False):
@@ -268,5 +430,5 @@ def chrome():
 
 
 if __name__ == "__main__":
-    for step in sys.argv[1:] or ["sprites", "cards", "gear", "scenes", "chrome"]:
+    for step in sys.argv[1:] or ["sprites", "effects", "cards", "gear", "scenes", "chrome"]:
         globals()[step]()

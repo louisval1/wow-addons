@@ -65,6 +65,8 @@ players.simple = {fight = function(b) -- guards when it would hurt, else hits th
     return o[1]
 end, smart = true}
 
+players.novice = {fight = players.simple.fight, idle = true} -- the same, but never spends any gold on upgrades
+
 local ITEMW = {power = 6, armor = 4, health = 0.7, fire = 1.5, frost = 1.2, nature = 1, shadow = 1, fang = 2, heart = 0.8, drum = 4, tooth = 1.5, thorn = 2, feather = 2}
 local function itemValue(it) local s = 0; for k, v in pairs(E.ItemStats(it)) do s = s + v * ITEMW[k] end return s end
 local function camp(run, smart)
@@ -97,7 +99,7 @@ local function play(hero, how, seed, war)
     while run.state ~= "won" and run.state ~= "lost" do
         guard = guard + 1; assert(guard < 200, "stuck run")
         if run.state == "road" then
-            camp(run, p.smart)
+            if not p.idle then camp(run, p.smart) end
             local r = math.random(#run.roads)
             if p.smart then
                 r = 1 + (#run.roads > 1 and run.step % 2 or 0)
@@ -136,7 +138,7 @@ local function play(hero, how, seed, war)
     return run
 end
 
-for _, how in ipairs{"random", "simple", "good"} do
+for _, how in ipairs{"random", "novice", "simple", "good"} do
     for _, hero in ipairs(D.HERO_ORDER) do
         local n = how == "good" and math.ceil(N / 3) or N
         local wins, turns, died, slain = 0, 0, {}, 0

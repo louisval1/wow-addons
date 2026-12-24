@@ -30,7 +30,7 @@ while ended.won + ended.lost < stop do
         if r == 1 then mock.click(M.camp.slots[D.SLOTS[math.random(5)]].forge)
         elseif r == 2 then local x = M.camp.rows[math.random(12)]; if x:IsShown() then mock.click(x.train) end
         elseif r == 3 then local x = M.camp.bag[math.random(8)]; x.scripts.OnEnter(x); x.scripts.OnClick(x, math.random(2) == 1 and "LeftButton" or "RightButton")
-        else mock.press("Back") end
+        else mock.press(M.toSpend and "Choose your road" or "Back") end
     elseif st == "loot" then M.Pick(math.random(2) == 1 and "cards" or "items", math.random(0, 3))
     elseif st == "shop" then
         local r = math.random(5)

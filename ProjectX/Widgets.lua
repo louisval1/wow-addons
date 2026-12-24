@@ -211,88 +211,200 @@ function W.Card(parent)
 end
 
 ---------------------------------------------------------------------------
--- Painted figures: eight frames (idle 1-3, hurt, wind-up, swing, hit, recover)
+-- Painted figures, two sheets of eight frames in 512 cells.
+--   fig: 0-2 idle, 3 hurt, 4 guard, 5 gather, 6 release, 7 victory (enemies: 4 wind-up, 5 swing, 6 hit, 7 recover)
+--   atk: 8 ready, 9 wind-up, 10 full wind-up, 11 swing, 12 through, 13 impact, 14 follow-through, 15 recover
+-- Worn gear lies over them, piece by piece, as cut by tools/art.py.
 ---------------------------------------------------------------------------
 W.TALL = {krugga = 370, selwyn = 385, tazji = 360, gnoll = 300, spinner = 225, goblin = 230, wight = 345, hexer = 345, golem = 385, ogre = 400, skarn = 440, wyrm = 450}
--- how tall each first frame is in its 512 cell, as tools/art.py prints it
-local FILL = {spinner = 318, goblin = 382, ogre = 387, wyrm = 372}
 local FOOT = 490 / 512
 local IDLE = {0, 1, 2, 1}
+local WORN = {"boots", "chest", "trinket", "helm", "weapon"} -- drawn in this order
 
 function W.Figure(parent)
-    local f = {x = 0, y = 0, dx = 0, dy = 0, t = 0, alpha = 1, want = 1, flash = 0, shake = 0}
+    local f = {x = 0, y = 0, dx = 0, dy = 0, t = 0, alpha = 1, want = 1, flash = 0, shake = 0, squash = 0, trail = 0, gear = {}}
+    f.level = parent:GetFrameLevel()
     f.shadow = W.Tex(parent, "shadow", 0, 0, 200, 40, "BACKGROUND")
     f.shadow:SetVertexColor(0, 0, 0, 0.6)
-    f.tex = W.Tex(parent, nil, 0, 0, 100, 100, "ARTWORK")
-    f.lit = W.Tex(parent, nil, 0, 0, 100, 100, "OVERLAY", true) -- the same frame again, added, as a flash
-    f.lit:Hide()
+    f.ghosts = {}
+    for i = 1, 3 do -- what a fast move leaves behind
+        f.ghosts[i] = W.Tex(parent, nil, 0, 0, 100, 100, "BORDER", true)
+        f.ghosts[i]:SetVertexColor(0.45, 0.65, 1)
+        f.ghosts[i]:Hide()
+    end
+    local function pair(k) -- a texture, and the same again added to it as a flash
+        local p = {W.Tex(parent, nil, 0, 0, 100, 100, "ARTWORK"), W.Tex(parent, nil, 0, 0, 100, 100, "OVERLAY", true)}
+        for _, t in ipairs(p) do t:SetDrawLayer(t == p[1] and "ARTWORK" or "OVERLAY", k); t:Hide() end
+        return p
+    end
+    f.sheets = {pair(0), pair(0)}
+    f.pieces = {}
+    for i, slot in ipairs(WORN) do f.pieces[slot] = pair(i) end
 
     function f:Set(id, x, y, side, k)
         self.id, self.x, self.y, self.side = id, x, y, side
-        self.size = W.TALL[id] / (FILL[id] or 400) * 512 * (k or 1)
+        self.size = W.TALL[id] / ns.FILL[id] * 512 * (k or 1)
         self.t = (x * 0.013) % 3
-        self.pose, self.dx, self.dy, self.shake, self.flash = nil, 0, 0, 0, 0
-        for _, t in ipairs({self.tex, self.lit}) do t:SetTexture(ns.PATH .. "fig_" .. id) end
+        self.pose, self.dx, self.dy, self.shake, self.flash, self.squash, self.trail = nil, 0, 0, 0, 0, 0, 0
+        self.gear, self.look = {}, id
+        self:Sheets()
         self.shadow:SetSize(self.size * 0.55, self.size * 0.09)
+        for _, g in ipairs(self.ghosts) do g:Hide() end
+        self:Tick(0)
+    end
+    function f:Sheets()
+        for i, kind in ipairs({"fig_", "atk_"}) do
+            for _, t in ipairs(self.sheets[i]) do t:SetTexture(ns.PATH .. kind .. self.look) end
+        end
+        self.frame = nil
+    end
+    -- Puts the hero's gear on the figure. gear = {slot = item}, as the run keeps it.
+    function f:Wear(gear)
+        local cut = ns.WORN[self.id]
+        if not cut then return end
+        local second = gear.weapon and cut.weapon and cut.weapon.id == gear.weapon.id
+        self.look = second and self.id .. "_" .. gear.weapon.id or self.id
+        self.gear = {}
+        for _, slot in ipairs(WORN) do
+            local it = gear[slot]
+            local c = it and (slot == "weapon" and second and cut.weapon or cut[it.id])
+            self.gear[slot] = c
+            if c then for _, t in ipairs(self.pieces[slot]) do t:SetTexture(ns.PATH .. c.tex) end end
+        end
+        self:Sheets()
         self:Tick(0)
     end
     function f:Show(v)
         self.on = v
-        self.tex:SetShown(v); self.shadow:SetShown(v)
-        if not v then self.lit:Hide() end
+        self.shadow:SetShown(v)
+        self.frame = nil
+        if v then self:Tick(0); return end
+        for _, p in ipairs(self.sheets) do p[1]:Hide(); p[2]:Hide() end
+        for _, p in pairs(self.pieces) do p[1]:Hide(); p[2]:Hide() end
+        for _, g in ipairs(self.ghosts) do g:Hide() end
     end
-    -- list of {frame, seconds, forward offset}
-    function f:Play(list) self.pose = {list = list, i = 1, t = 0} end
-    function f:Attack(speed)
+    -- list of {frame, seconds, forward offset, height, how fast it gets there}
+    function f:Play(list, kind) self.pose = {list = list, i = 1, t = 0, kind = kind} end
+    -- Runs up to the target, strikes 0.3 seconds in, and leaps back.
+    function f:Attack(speed, reach)
+        local k, r = 1 / (speed or 1), reach or 90
+        self:Play({{8, 0.06 * k, -14}, {9, 0.07 * k, -30}, {10, 0.08 * k, -38, 0, 14}, {11, 0.05 * k, r * 0.75, 12, 40}, {12, 0.04 * k, r, 4, 60},
+            {13, 0.24 * k, r + 14, 0, 30}, {14, 0.1 * k, r, 0, 12}, {15, 0.16 * k, r * 0.35, 46, 13}, {0, 0.1 * k, 0, 0, 16}}, "attack")
+        self.reach, self.pace = r, k
+    end
+    -- One more blow while still at the target.
+    function f:Again()
+        local p, r, k = self.pose, self.reach, self.pace
+        if not p or p.kind ~= "attack" then return self:Attack(k and 1 / k, r) end
+        if p.i < 6 or p.i == 6 and p.t < 0.1 * k then return end -- the first blow is still landing
+        self:Play({{11, 0.05 * k, r - 40, 10, 40}, {12, 0.04 * k, r, 0, 60}, {13, 0.24 * k, r + 14, 0, 30}, {14, 0.1 * k, r, 0, 12},
+            {15, 0.16 * k, r * 0.35, 46, 13}, {0, 0.1 * k, 0, 0, 16}}, "attack")
+        p = self.pose
+    end
+    function f:Cast(speed, guard)
         local k = 1 / (speed or 1)
-        self:Play({{4, 0.22 * k, -14}, {5, 0.09 * k, 70}, {6, 0.24 * k, 95}, {7, 0.2 * k, 30}})
+        if not ns.WORN[self.id] then self:Play({{9, 0.12 * k, -10, 4}, {10, 0.18 * k, -16, 14}, {13, 0.3 * k, 34, 0, 26}, {15, 0.14 * k, 0}})
+        elseif guard then self:Play({{4, 0.6 * k, -10, 0, 24}}); self.squash = 0.6
+        else self:Play({{5, 0.2 * k, -12, 10}, {6, 0.36 * k, 26, 0, 26}}) end
     end
-    function f:Cast(speed)
-        local k = 1 / (speed or 1)
-        self:Play({{4, 0.3 * k, 0, 10}, {7, 0.25 * k, 0, 4}})
+    function f:Hurt(speed, hard)
+        self.flash, self.shake, self.squash = 1, 1, 0.7
+        if self.pose and self.pose.kind == "attack" then return end
+        self:Play({{3, (hard and 0.42 or 0.3) / (speed or 1), hard and -64 or -34, hard and 14 or 0, 30}})
     end
-    function f:Hurt(speed)
-        self.flash, self.shake = 1, 1
-        self:Play({{3, 0.32 / (speed or 1), -26}})
+    function f:Die(speed)
+        self.flash = 1
+        self:Play({{3, 0.16 / (speed or 1), -70, 60, 14}, {3, 0.6 / (speed or 1), -150, -6, 9}}, "die")
     end
+    function f:Cheer() if ns.WORN[self.id] then self:Play({{7, 60, 0, 0, 10}}) end end
+
     function f:Frame(n)
-        if n == self.frame and self.shownId == self.id then return end
-        self.frame, self.shownId = n, self.id
-        local c, r = n % 4, math.floor(n / 4)
-        self.tex:SetTexCoord(c / 4, (c + 1) / 4, r / 2, (r + 1) / 2)
-        self.lit:SetTexCoord(c / 4, (c + 1) / 4, r / 2, (r + 1) / 2)
+        if n == self.frame then return end
+        self.frame = n
+        local on, c, r = n < 8 and 1 or 2, n % 4, math.floor(n % 8 / 4)
+        for i, p in ipairs(self.sheets) do
+            for _, t in ipairs(p) do t:SetTexCoord(c / 4, (c + 1) / 4, r / 2, (r + 1) / 2) end
+            p[1]:SetShown(self.on and i == on)
+        end
+        self.at = {c / 4, (c + 1) / 4, r / 2, (r + 1) / 2, on}
+        for slot, p in pairs(self.pieces) do
+            local g = self.gear[slot]
+            local q = g and g[n + 1]
+            p.q = q
+            p[1]:SetShown(self.on and q ~= nil)
+            if q then for _, t in ipairs(p) do t:SetTexCoord(q[1] / g.w, (q[1] + q[3]) / g.w, q[2] / g.h, (q[2] + q[4]) / g.h) end end
+        end
+    end
+    function f:Ghost(x)
+        local g = self.ghosts[self.nextGhost or 1]
+        self.nextGhost = (self.nextGhost or 1) % 3 + 1
+        g:SetTexture(ns.PATH .. (self.at[5] == 1 and "fig_" or "atk_") .. self.look)
+        g:SetTexCoord(self.at[1], self.at[2], self.at[3], self.at[4])
+        local s = self.size * (self.at[5] == 2 and ns.BIG[self.id] or 1)
+        g:ClearAllPoints(); g:SetSize(s, s)
+        g:SetPoint("BOTTOM", parent, "TOPLEFT", x, -(self.y - self.dy) - s * (1 - FOOT))
+        g.life = 0.5
+        g:Show()
     end
     function f:Tick(dt)
         if not self.id then return end
         self.t = self.t + dt
-        local gx, gy, n = 0, 0
+        local gx, gy, n, rate = 0, 0, nil, nil
         local p = self.pose
         if p then
             p.t = p.t + dt
             while p.list[p.i] and p.t > p.list[p.i][2] do p.t = p.t - p.list[p.i][2]; p.i = p.i + 1 end
             local s = p.list[p.i]
-            if s then n, gx, gy = s[1], s[3] * self.side, s[4] or 0 else self.pose = nil end
+            if s then n, gx, gy, rate = s[1], s[3] * self.side, s[4] or 0, s[5]
+            elseif p.kind == "die" then n, gx = 3, self.dx
+            else self.pose = nil; self.squash = math.max(self.squash, 0.3) end
         end
         if not n then n = IDLE[math.floor(self.t * 3.2) % 4 + 1] end
-        local e = math.min(1, dt * 18)
+        local e = math.min(1, dt * (rate or 18))
+        local was = self.x + self.dx
         self.dx, self.dy = self.dx + (gx - self.dx) * e, self.dy + (gy - self.dy) * e
         self:Frame(n)
-        local breath = 1 + math.sin(self.t * 2.1) * 0.006
+        local gone = math.abs(self.x + self.dx - was)
+        self.trail = dt > 0 and gone / dt > 900 and self.trail + gone or 0
+        if self.trail > 60 then self.trail = 0; self:Ghost(was) end
+        for _, g in ipairs(self.ghosts) do
+            if g.life then
+                g.life = g.life - dt * 2.4
+                if g.life <= 0 then g.life = nil; g:Hide() else g:SetAlpha(g.life * self.alpha) end
+            end
+        end
+        local lv = self.pose and self.pose.kind == "attack" and 19 or self.level -- whoever strikes stands in front
+        if lv ~= parent:GetFrameLevel() then parent:SetFrameLevel(lv) end
         self.shake = math.max(0, self.shake - dt * 3)
         self.flash = math.max(0, self.flash - dt * 4)
-        self.alpha = self.alpha + (self.want - self.alpha) * math.min(1, dt * 5)
-        local s = self.size
-        local x = self.x + self.dx + math.sin(self.t * 70) * 7 * self.shake
-        for _, t in ipairs({self.tex, self.lit}) do
-            t:ClearAllPoints()
-            t:SetSize(s, s * breath)
-            t:SetPoint("BOTTOM", parent, "TOPLEFT", x, -(self.y - self.dy) - s * (1 - FOOT))
+        self.squash = math.max(0, self.squash - dt * 4)
+        self.alpha = self.alpha + (self.want - self.alpha) * math.min(1, dt * (self.pose and self.pose.kind == "die" and 2.6 or 5))
+        local tall = 1 + math.sin(self.t * 2.1) * 0.008 - math.sin(self.squash * 7) * self.squash * 0.07
+        local s = self.size * (n > 7 and ns.BIG[self.id] or 1) -- the attack sheet is painted smaller
+        local sx, sy = s * (2 - tall), s * tall
+        local left = self.x + self.dx + math.sin(self.t * 70) * 7 * self.shake - sx / 2
+        local top = self.y - self.dy + s * (1 - FOOT) - sy
+        for i, pr in ipairs(self.sheets) do
+            local on = self.on and i == self.at[5]
+            pr[2]:SetShown(on and self.flash > 0.02)
+            if on then for _, t in ipairs(pr) do
+                t:ClearAllPoints(); t:SetSize(sx, sy); t:SetPoint("TOPLEFT", parent, "TOPLEFT", left, -top)
+            end end
+            pr[1]:SetAlpha(self.alpha); pr[2]:SetAlpha(self.flash * 0.8 * self.alpha)
         end
-        self.tex:SetAlpha(self.alpha)
-        self.shadow:SetAlpha(self.alpha * 0.8)
+        for _, pr in pairs(self.pieces) do
+            local q = pr.q
+            pr[2]:SetShown(self.on and q ~= nil and self.flash > 0.02)
+            if q then
+                for _, t in ipairs(pr) do
+                    t:ClearAllPoints(); t:SetSize(q[3] / 512 * sx, q[4] / 512 * sy)
+                    t:SetPoint("TOPLEFT", parent, "TOPLEFT", left + q[5] / 512 * sx, -(top + q[6] / 512 * sy))
+                end
+                pr[1]:SetAlpha(self.alpha); pr[2]:SetAlpha(self.flash * 0.8 * self.alpha)
+            end
+        end
+        self.shadow:SetAlpha(self.alpha * 0.8 / (1 + math.max(0, self.dy) / 60))
         W.Center(self.shadow, parent, self.x + self.dx, self.y - 4)
-        self.lit:SetShown(self.on and self.flash > 0.02)
-        self.lit:SetAlpha(self.flash * 0.8 * self.alpha)
     end
     return f
 end

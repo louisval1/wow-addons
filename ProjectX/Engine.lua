@@ -130,11 +130,17 @@ local function pickSome(run, list, n)
     return t
 end
 
+E.BREATHER = 0.2 -- the share of health regained on the way to a boss
 function E.MakeRoads(run)
     local s = run.step
     run.state = "road"
+    if D.BOSSES[s] then run.hp = min(run.max, run.hp + ceil(run.max * E.BREATHER)) end
     if D.BOSSES[s] then run.roads = {{kind = "boss", foes = {D.BOSSES[s]}}}; return end
-    local groups = pickSome(run, D.GROUPS[s < 5 and 1 or 2], 2)
+    local list = {}
+    for _, g in ipairs(D.GROUPS[s < 5 and 1 or 2]) do -- not the ones just met
+        if table.concat(g, "+") ~= run.lastFoes then list[#list + 1] = g end
+    end
+    local groups = pickSome(run, list, 2)
     local r = {{kind = "fight", loot = "ability", foes = groups[1]}, {kind = "fight", loot = "gear", foes = groups[2]}}
     local third
     if s == 4 or s == 9 then
@@ -201,6 +207,7 @@ function E.Take(run, i)
         for _, it in ipairs(run.shop.items) do it.price = 20 + it.q * 22 end
         return "merchant"
     end
+    run.lastFoes = table.concat(road.foes, "+")
     return "fight", E.StartFight(run, road)
 end
 E.CARD_PRICE, E.FORGET_PRICE, E.HEAL_PRICE = 35, 30, 25

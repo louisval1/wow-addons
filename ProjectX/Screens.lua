@@ -262,7 +262,7 @@ function M.ShowRoad()
     local p, run = M.road, ns.db.run
     p.bg:SetTexture(ns.PATH .. (run.step == 10 and "bg_boss" or run.step > 5 and "bg_keep" or "bg_canyon"))
     p.title:SetText(D.PLACES[run.step])
-    p.sub:SetText(D.BOSSES[run.step] and "There is no way around this one." or "Stop " .. run.step .. " of " .. D.STEPS .. ". Choose your road.")
+    p.sub:SetText(D.BOSSES[run.step] and "There is no way around this one. You caught your breath on the way and healed a little." or "Stop " .. run.step .. " of " .. D.STEPS .. ". Choose your road.")
     for i, d in ipairs(p.dots) do
         d.glow:SetShown(i == run.step)
         local c = i < run.step and 0.35 or 1
@@ -449,6 +449,7 @@ function M.Pick(kind, k)
     ns.Log("pick", x and (kind == "cards" and x or E.ItemName(x)) or "skip")
     ns.Sound(kind == "cards" and "pick" or "block")
     E.Loot(run, kind, k)
+    if run.state == "road" and canSpend(run) then M.inCamp, M.toSpend = true, true end -- upgrades come before the next road
     M.Refresh()
 end
 
@@ -538,7 +539,7 @@ function M.CreateCamp(stage)
         p.rows[i] = r
     end
     p.strip = strip(p)
-    p.done = W.Button(p, "Back", 1210, 922, 290, 76, function() M.inCamp = nil; M.Refresh() end)
+    p.done = W.Button(p, "Back", 1210, 922, 290, 76, function() M.inCamp, M.toSpend = nil, nil; M.Refresh() end)
     p.done:SetFrameLevel(14)
 end
 function M.ShowCamp()
@@ -546,7 +547,9 @@ function M.ShowCamp()
     local h = D.HEROES[run.hero]
     p.title:SetText(h.name)
     p.sub:SetText(h.title .. "   " .. run.gold .. " gold to spend")
+    p.done:Label(M.toSpend and "Choose your road" or "Back")
     if p.fig.id ~= run.hero then p.fig:Set(run.hero, 363, 806, 1, 0.68); p.fig:Show(true) end
+    p.fig:Wear(run.gear)
     for slot, s in pairs(p.slots) do
         local it = run.gear[slot]
         s.item:Set(it)
@@ -702,7 +705,7 @@ function M.ShowEnd()
     for i = 1, k do p.items[i]:ClearAllPoints(); p.items[i]:SetPoint("TOPLEFT", p.items[i]:GetParent(), "TOPLEFT", 418 - k * 50 + (i - 1) * 100, -330) end
     for i = k + 1, 5 do p.items[i]:Hide() end
     p.unlock:SetText(run.unlocked and "War Rank " .. run.unlocked .. " unlocked" or "")
-    p.fig:Set(run.hero, 330, 860, 1); p.fig:Show(true)
+    p.fig:Set(run.hero, 330, 860, 1); p.fig:Wear(run.gear); p.fig:Show(true)
     p.fig.want, p.fig.alpha = won and 1 or 0.45, won and 1 or 0.45
     p:Show()
 end

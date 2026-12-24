@@ -213,11 +213,22 @@ local function burst(name, x, y, size, color, life, grow, spin)
     local pick = S.bursts[1]
     for _, o in ipairs(S.bursts) do if not o.t then pick = o; break end end
     pick.t, pick.x, pick.y, pick.size, pick.life, pick.grow, pick.spin, pick.to = 0, x, y, size, life or 0.4, grow or 0.6, spin or 0, nil
+    pick.film, pick.flip = nil, nil
     pick.tex:SetTexture(ns.PATH .. name)
+    pick.tex:SetTexCoord(0, 1, 0, 1)
     pick.tex:SetBlendMode("ADD")
     pick.tex:SetVertexColor(color[1], color[2], color[3])
     pick.tex:SetAlpha(0); pick.tex:Show()
     return pick
+end
+
+-- Plays one of the painted effects: eight frames, four across.
+local FILM = {phys = "fx_impact", fire = "fx_fire", frost = "fx_frost", nature = "fx_nature", shadow = "fx_shadow"}
+local function film(name, x, y, size, life, flip, color, spin)
+    local o = burst(name, x, y, size, color or {1, 1, 1}, life or 0.42, 0.08, 0)
+    o.film, o.flip, o.tilt = true, flip, spin
+    o.t = o.life * 0.2 -- the first frames are only a spark
+    return o
 end
 
 -- Shows the ability's picture across the screen for a moment.
@@ -231,6 +242,7 @@ local function cutIn(id, color)
     c:SetAlpha(1); c:Show()
 end
 local function shake(n) F.shake = math.max(F.shake or 0, n) end
+local function stop(t) F.stop = math.max(F.stop or 0, t) end -- everything holds still as a blow lands
 
 local function tickFx(dt)
     local c = S.cut
@@ -272,8 +284,16 @@ local function tickFx(dt)
                 W.Center(o.tex, S.fx, x, y)
                 local s = o.size * (1 + o.grow * (1 - (1 - k) ^ 2))
                 o.tex:SetSize(s, s)
-                o.tex:SetRotation(o.spin * o.t)
-                o.tex:SetAlpha(o.to and 1 or 1 - k * k)
+                if o.film then
+                    local n = math.min(7, math.floor(k * 8))
+                    local l, u = n % 4 / 4, math.floor(n / 4) / 2
+                    o.tex:SetTexCoord(o.flip and l + 0.25 or l, o.flip and l or l + 0.25, u, u + 0.5)
+                    o.tex:SetRotation(o.tilt or 0)
+                    o.tex:SetAlpha(k < 0.75 and 1 or (1 - k) * 4)
+                else
+                    o.tex:SetRotation(o.spin * o.t)
+                    o.tex:SetAlpha(o.to and 1 or 1 - k * k)
+                end
             end
         end
     end
@@ -401,6 +421,7 @@ end
 ---------------------------------------------------------------------------
 -- Playing events
 ---------------------------------------------------------------------------
+local function reach(i) return S.foe[i].x - HERO_X - 165 - W.TALL[S.foe[i].id] * 0.3 end -- how far the hero charges
 local HANDLERS = {
     play = function(ev)
         local c = D.CARDS[ev.card]
@@ -414,8 +435,12 @@ local HANDLERS = {
             return 0.6
         end
         F.cutDone = nil
-        if c.anim == "attack" then S.hero:Attack(speed()) else S.hero:Cast(speed()) end
-        if c.anim == "cast" then burst("glow", x, y, 260, col, 0.5, 0.7) end
+        local foe = ev.e or c.anim == "attack" and F.target
+        F.blows = 0
+        if c.anim == "attack" then
+            S.hero:Attack(speed(), foe and reach(foe) or 260)
+        else S.hero:Cast(speed(), not ev.e and c.text:find("Guard")) end
+        if c.anim == "cast" and not ev.e then film("fx_power", x, y - 20, 460, 0.6, false, col) end
         if c.anim == "cast" and ev.e then -- a bolt flies over
             local o = burst("glow", x + 90, y - 40, 120, col, 0.3, 0.3)
             o.to = {foeMid(ev.e)}
@@ -430,10 +455,16 @@ local HANDLERS = {
     hit = function(ev)
         local x, y = foeMid(ev.e)
         local col = D.SCHOOLS[ev.school].color
-        S.foe[ev.e]:Hurt(speed())
-        burst("star", x - 20, y, 180, col, 0.35, 0.8, 1.5)
-        if ev.school == "phys" and not ev.dot then burst("slash", x, y, 280, {1, 0.95, 0.9}, 0.22, 0.4)
-        else burst("glow", x, y, 260, col, 0.4, 0.6) end
+        local hard = ev.n >= 14 or ev.mark == 1
+        S.foe[ev.e]:Hurt(speed(), hard and not ev.dot)
+        if ev.dot then burst("glow", x, y, 260, col, 0.4, 0.6)
+        else
+            F.blows = (F.blows or 0) + 1
+            if F.blows > 1 and S.hero.pose and S.hero.pose.kind == "attack" then S.hero.reach = reach(ev.e); S.hero:Again() end
+            if ev.school == "phys" then film("fx_slash", x - 20, y, hard and 470 or 380, 0.3, false, nil, F.blows % 2 == 0 and 0.9 or -0.15) end
+            film(FILM[ev.school], x, y, hard and 430 or 330, 0.42)
+            stop(hard and 0.11 or 0.05)
+        end
         if ev.n > 0 then float(x, y - 60, ev.n .. (ev.mark == 1 and "!" or ""), col, ev.mark == 1 and 58 or ev.dot and 36 or 48) end
         if ev.mark == 1 and not ev.dot then float(x + 10, y - 110, "Weak spot", W.GOLD, 24)
         elseif ev.mark == -1 and not ev.dot then float(x + 10, y - 110, "Resisted", W.DIM, 24) end
@@ -454,9 +485,12 @@ local HANDLERS = {
     end,
     slain = function(ev)
         local x, y = foeMid(ev.e)
-        burst("glow", x, y, 380, {0.8, 0.85, 1}, 0.8, 0.7)
+        S.foe[ev.e]:Die(speed())
+        film("fx_impact", x, y, 560, 0.5)
+        burst("ring", x, y, 300, {1, 0.95, 0.8}, 0.5, 1.4)
+        stop(0.12); shake(12)
         ns.Sound("slain")
-        return 0.4
+        return 0.55
     end,
     foes = function() return 0.15 end,
     skip = function(ev)
@@ -467,21 +501,34 @@ local HANDLERS = {
     end,
     act = function(ev)
         local x, y = foeMid(ev.e)
-        if ev.hits then S.foe[ev.e]:Attack(speed()); ns.Sound("spell") else S.foe[ev.e]:Cast(speed()); ns.Sound("cast") end
+        F.actor, F.blows = ev.e, 0
+        if ev.hits then S.foe[ev.e]:Attack(speed(), x - HERO_X - 130 - W.TALL[S.foe[ev.e].id] * 0.34); ns.Sound("spell")
+        else S.foe[ev.e]:Cast(speed()); film("fx_power", x, y - 10, W.TALL[S.foe[ev.e].id] * 1.3, 0.6, false, {1, 0.6, 0.5}); ns.Sound("cast") end
         float(x, S.fplate[ev.e].top + 34, ev.name, W.CREAM, 30, 0.75)
-        return ev.hits and 0.4 or 0.35
+        return ev.hits and 0.3 or 0.4
     end,
     hurt = function(ev)
         local x, y = heroMid()
+        local foe = F.actor and S.foe[F.actor]
+        if foe and not ev.dot and not ev.own then
+            F.blows = (F.blows or 0) + 1
+            if F.blows > 1 and foe.pose and foe.pose.kind == "attack" then foe:Again() end
+        end
         if ev.n > 0 then
-            S.hero:Hurt(speed())
-            burst("star", x + 20, y, 210, D.SCHOOLS[ev.school].color, 0.35, 0.7, 1)
+            S.hero:Hurt(speed(), ev.n >= 12)
+            if ev.dot or ev.own then burst("glow", x, y, 260, D.SCHOOLS[ev.school].color, 0.4, 0.6)
+            else
+                if ev.school == "phys" then film("fx_slash", x + 20, y, 400, 0.3, true) end
+                film(FILM[ev.school], x + 10, y, ev.n >= 12 and 470 or 350, 0.42, true)
+                stop(ev.n >= 12 and 0.1 or 0.05)
+            end
             float(x, y - 70, "-" .. ev.n, ev.dot and D.SCHOOLS[ev.school].color or W.RED, 50)
             if not ev.own then ns.Sound("hurt"); shake(ev.n >= 12 and 16 or 7) end
             if ev.n >= 12 then burst("lines", x, y, 640, {1, 0.9, 0.85}, 0.3, 0.3) end
         end
         if ev.stop > 0 then
-            burst("ring", x, y, 240, {0.5, 0.75, 1}, 0.45, 0.6)
+            film("fx_guard", x + 40, y, 420, 0.4)
+            if ev.n == 0 then S.hero:Cast(speed(), true) end
             float(x + 80, y - 20, ev.stop .. " blocked", W.BLUE, 25)
             ns.Sound("block")
         end
@@ -494,21 +541,21 @@ local HANDLERS = {
     end,
     guard = function(ev)
         local x, y = heroMid()
-        burst("ring", x, y, 280, {0.5, 0.75, 1}, 0.5, 0.4)
+        film("fx_guard", x, y, 440, 0.5)
         float(x, y - 60, "+" .. ev.n .. " Guard", W.BLUE, 32)
         ns.Sound("ward")
         return 0.14
     end,
     foeguard = function(ev)
         local x, y = foeMid(ev.e)
-        burst("ring", x, y, 300, {0.5, 0.75, 1}, 0.5, 0.4)
+        film("fx_guard", x, y, W.TALL[S.foe[ev.e].id] * 1.3, 0.5, true)
         float(x, y - 40, "+" .. ev.n .. " Guard", W.BLUE, 30)
         ns.Sound("ward")
         return 0.25
     end,
     buff = function(ev)
         local x, y = heroMid()
-        burst("glow", x, y, 300, {1, 0.3, 0.2}, 0.5, 0.6)
+        film("fx_power", x, y - 20, 460, 0.6)
         float(x, y - 110, ev.text, W.GOLD, 28)
         ns.Sound("pick")
         return 0.22
@@ -519,6 +566,7 @@ local HANDLERS = {
         return 0.15
     end,
     over = function(ev)
+        if ev.won then S.hero:Cheer() end
         banner(ev.won and "Victory" or "You have fallen", ev.won and W.GOLD or W.RED, 1.8)
         ns.Sound(ev.won and "win" or "lose")
         return 1.6
@@ -538,8 +586,10 @@ end
 
 function F.Update(dt)
     if not F.b then return end
-    local fast = dt * speed()
     F.clock = (F.clock or 0) + dt
+    local fast = dt * speed()
+    local real = dt
+    if (F.stop or 0) > 0 then F.stop = F.stop - dt * speed(); fast, real = fast * 0.12, dt * 0.12 end
     for i, g in ipairs(S.fogs) do
         W.Center(g, g:GetParent(), 500 + i * 230 + math.sin(F.clock * 0.13 * i + i) * 220, 560 + i * 40)
         g:SetAlpha(0.1 + 0.05 * math.sin(F.clock * 0.4 + i * 2))
@@ -550,8 +600,11 @@ function F.Update(dt)
         S.flash:SetAlpha(F.bolt < 0.25 and 0.16 * math.abs(math.sin(F.bolt * 25)) or 0)
     end
     S.target:SetAlpha(0.7 + 0.25 * math.sin(F.clock * 4))
-    S.hero:Tick(dt)
-    for _, g in ipairs(S.foe) do if g.on then g:Tick(dt) end end
+    S.hero:Tick(real)
+    local lean = S.hero.dx
+    for _, g in ipairs(S.foe) do if g.on then g:Tick(real); lean = lean + g.dx end end
+    F.pan = (F.pan or 0) + (ns.Clamp(-lean * 0.035, -20, 20) - (F.pan or 0)) * math.min(1, dt * 7) -- the view follows a charge
+    S.bg:ClearAllPoints(); S.bg:SetPoint("TOPLEFT", F.frame, "TOPLEFT", -20 + F.pan, 20)
     S.plate.hp:Tick(dt)
     for _, p in ipairs(S.fplate) do p.hp:Tick(dt) end
     tickFx(fast)
@@ -653,7 +706,7 @@ end
 function F.Open(b, step)
     F.b, F.target, F.over = b, nil, nil
     queue, wait = {}, 0
-    F.cutDone, F.shake, S.cut.t = nil, 0.01, nil
+    F.cutDone, F.shake, S.cut.t, F.stop, F.actor = nil, 0.01, nil, 0, nil
     S.cut:Hide()
     b.ev = b.ev or {}
     F.summit = step == D.STEPS
@@ -662,6 +715,7 @@ function F.Open(b, step)
     S.where:SetText(D.PLACES[step])
     local hero = ns.db.run.hero
     S.hero:Set(hero, HERO_X, GROUND, 1)
+    S.hero:Wear(ns.db.run.gear)
     S.hero:Show(true)
     S.plate:At(HERO_X, GROUND - W.TALL[hero] - 142)
     S.plate.name:SetText(D.HEROES[hero].name)
