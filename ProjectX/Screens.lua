@@ -872,7 +872,7 @@ function M.FightDone()
         table.sort(t)
         local g = {}
         for _, slot in ipairs(D.SLOTS) do if run.gear[slot] then g[#g + 1] = E.ItemName(run.gear[slot]) end end
-        ns.Log("run " .. run.state, run.hero, "stop " .. run.step, run.turns .. " turns", "played: " .. table.concat(t, ", "), "gear: " .. table.concat(g, ", "))
+        ns.Log("run " .. run.state, run.hero, "stop " .. run.step, run.turns .. " turns", "War Rank " .. run.war, "played: " .. table.concat(t, ", "), "gear: " .. table.concat(g, ", "))
     end
     M.Refresh()
     M.Hold(0.8, 0.8)
