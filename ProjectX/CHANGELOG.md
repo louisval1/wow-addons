@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0-dev1
+
+A new look. The rules of the game are the same.
+
+- Everything is repainted in a bright anime style: heroes, monsters, bosses, places, ability cards, gear and icons.
+- Abilities that cost 2 or more open with a close-up strip.
+- Heavy hits and weak spots bring speed lines and shake the screen.
+- New navy, ivory and coral panels and buttons, and clearer rank colours.
+- The hero's stats sit on their own panel under Hero and gear.
+
 ## 0.2.0-dev1
 
 A new game. The lantern theme, the party of three and the timeline fights are gone.

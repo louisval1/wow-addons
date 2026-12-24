@@ -13,20 +13,20 @@ CELL, FOOT, TALL = 512, 490, 400
 HEROES = ["krugga", "selwyn", "tazji"]
 FIGS = HEROES + ["gnoll", "spinner", "goblin", "wight", "hexer", "golem", "ogre", "skarn", "wyrm"]
 # where the face is in the first frame: centre x, centre y and size, in parts of the figure's height
-FACES = {"gnoll": (.365, .17, .42), "golem": (.39, .10, .3), "hexer": (.32, .17, .36), "spinner": (.26, .56, .75),
-         "wyrm": (.19, .2, .4), "goblin": (.45, .16, .42)}
+FACES = {"gnoll": (.365, .17, .42), "golem": (.39, .10, .3), "spinner": (.26, .56, .75),
+         "goblin": (.45, .16, .42)}
+
+HEADS = {"hexer": (191, 132, 150), "wyrm": (98, 222, 150)} # the same in pixels of the painted cell
 
 # wide frames were painted a little to the right to fit their cell: frame -> source pixels to move back
-SLID = {"gnoll": {5: 7}, "goblin": {6: 12}}
+SLID = {"gnoll": {5: 7}, "goblin": {6: 12}, "golem": {6: 24}, "ogre": {6: 5}, "wyrm": {1: 6}}
 # where the ground lies in each scene, brought to the same height in all fights
-GROUND = {"bg-canyon": 765}
+GROUND = {"bg-canyon": 765, "bg-keep": 765, "bg-boss": 765}
 
 
 def source(name):
     path = f"{SRC}/{name}.png"
     if os.path.exists(path): return Image.open(path)
-    old = path.replace("/anime/", "/iron/")
-    if os.path.exists(old): print("still the old art:", name); return Image.open(old)
     print("not painted yet:", name)
 
 
@@ -95,6 +95,7 @@ def sprites():
         fx, fy, size = FACES.get(name, (.5, .15, .36))
         r = s.height * size / 2
         cx, cy = s.width * fx, s.height * fy
+        if name in HEADS: cx, cy, r = HEADS[name][0] - boxes[0][0], HEADS[name][1] - boxes[0][1], HEADS[name][2] / 2
         face = s.crop((int(cx - r), int(cy - r), int(cx + r), int(cy + r))).resize((256, 256), Image.LANCZOS)
         back = Image.new("RGBA", (256, 256), (92, 176, 236, 255) if name in HEROES else (128, 40, 74, 255))
         back.alpha_composite(face)

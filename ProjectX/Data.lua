@@ -122,7 +122,7 @@ D.CARDS = {
     cloud = {name = "Toxic Cloud", cost = 2, school = "nature", anim = "cast", v = {{5}, {7}, {10}},
         text = "Apply {1} Poison to all enemies.", play = function(E, b, v) for i in ipairs(b.e) do E.Dot(b, i, "poison", v[1]) end end},
     smoke = {name = "Smoke Bomb", cost = 1, anim = "cast", v = {{1, 3}, {2, 4}, {2, 9}},
-        text = "Gain {2} Guard. All enemies are Weakened for {1} turns.",
+        text = "Gain {2} Guard. Weaken all enemies. Turns: {1}.",
         play = function(E, b, v) E.Guard(b, v[2]); for i in ipairs(b.e) do E.Weaken(b, i, v[1]) end end},
     thousand = {name = "Hundred Cuts", cost = 3, aim = true, school = "phys", anim = "attack", once = true, v = {{4}, {6}, {8}},
         text = "Deal {d1} damage five times.", play = function(E, b, v, t) for _ = 1, 5 do E.Hit(b, t, v[1], "phys") end end},

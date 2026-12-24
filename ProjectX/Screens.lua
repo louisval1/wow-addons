@@ -478,11 +478,13 @@ function M.CreateCamp(stage)
         p.slots[slot] = s
     end
     p.stats = {}
+    W.Tex(W.Frame(p, 252, 112, 222, 360), "panel", 0, 0, 222, 360, "BACKGROUND")
+    local s = W.Frame(p, 0, 0, 480, 480, 8)
     for i, k in ipairs({"power", "armor", "health", "fire", "frost", "nature", "shadow"}) do
         local y = 118 + (i - 1) * 50
-        W.Icon(p, k == "armor" and "guard" or k, 262, y, 40)
-        W.Text(p, 17, W.DIM, 310, y, 110, 40, "LEFT"):SetText((D.STAT_NAMES[k]:gsub("Resistance", "resist")))
-        p.stats[k] = W.Text(p, 25, W.CREAM, 416, y, 54, 40, "RIGHT")
+        W.Icon(s, k == "armor" and "guard" or k, 262, y, 40)
+        W.Text(s, 16, W.DIM, 308, y, 116, 40, "LEFT"):SetText((D.STAT_NAMES[k]:gsub("Resistance", "resist")))
+        p.stats[k] = W.Text(s, 24, W.CREAM, 412, y, 52, 40, "RIGHT")
     end
     -- the bag
     local g = W.Frame(p, 478, 524, 224, 198, 10)
@@ -544,7 +546,7 @@ function M.ShowCamp()
     local h = D.HEROES[run.hero]
     p.title:SetText(h.name)
     p.sub:SetText(h.title .. "   " .. run.gold .. " gold to spend")
-    if p.fig.id ~= run.hero then p.fig:Set(run.hero, 363, 806, 1, 0.74); p.fig:Show(true) end
+    if p.fig.id ~= run.hero then p.fig:Set(run.hero, 363, 806, 1, 0.68); p.fig:Show(true) end
     for slot, s in pairs(p.slots) do
         local it = run.gear[slot]
         s.item:Set(it)

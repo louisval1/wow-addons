@@ -30,5 +30,5 @@ The window hides in real combat. WoW saves your run when you log out or `/reload
 | `Widgets.lua` | Cards, gear pictures, bars, animated figures |
 
 - `sh tests/run.sh` checks everything offline (Lua 5.1). `tests/sim.lua` prints win rates for three kinds of player.
-- `python3 tools/art.py && python3 tools/blp.py Media && find Media -name '*.tga' ! -name icon.tga -delete` rebuilds the art from `art-source/iron`.
+- `python3 tools/art.py && python3 tools/blp.py Media && find Media -name '*.tga' ! -name icon.tga -delete` rebuilds the art from `art-source/anime`.
 - `lua5.1 tests/shots.lua DIR` dumps every screen, and `python3 tools/render.py DIR/04-fight.txt out.jpg` draws one.
