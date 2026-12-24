@@ -221,15 +221,16 @@ function W.Card(parent)
 end
 
 ---------------------------------------------------------------------------
--- Painted figures, two sheets of eight frames in 512 cells.
---   fig: 0-2 idle, 3 hurt, 4 guard, 5 gather, 6 release, 7 victory (enemies: 4 wind-up, 5 swing, 6 hit, 7 recover)
---   atk: 8 ready, 9 wind-up, 10 full wind-up, 11 swing, 12 through, 13 impact, 14 follow-through, 15 recover
+-- Painted figures: sixteen frames, trimmed and packed by tools/art.py, that
+-- were drawn in cells of 512.
+--   first eight: 0-2 idle, 3 hurt, 4 guard, 5 gather, 6 release, 7 victory (enemies: 4 wind-up, 5 swing, 6 hit, 7 recover)
+--   the attack: 8 ready, 9 wind-up, 10 full wind-up, 11 swing, 12 through, 13 impact, 14 follow-through, 15 recover
 -- Worn gear lies over them, piece by piece, as cut by tools/art.py.
 ---------------------------------------------------------------------------
 W.TALL = {krugga = 370, selwyn = 385, tazji = 360, gnoll = 300, spinner = 225, goblin = 230, wight = 345, hexer = 345, golem = 385, ogre = 400, skarn = 440, wyrm = 450}
 local FOOT = 490 / 512
 local IDLE = {0, 1, 2, 1}
-local WORN = {"boots", "chest", "trinket", "helm", "weapon"} -- drawn in this order
+local WORN = {"body", "boots", "chest", "trinket", "helm", "weapon"} -- drawn in this order
 
 function W.Figure(parent)
     local f = {x = 0, y = 0, dx = 0, dy = 0, t = 0, alpha = 1, want = 1, flash = 0, shake = 0, squash = 0, trail = 0, gear = {}}
@@ -247,9 +248,8 @@ function W.Figure(parent)
         for _, t in ipairs(p) do t:SetDrawLayer(t == p[1] and "ARTWORK" or "OVERLAY", k); t:Hide() end
         return p
     end
-    f.sheets = {pair(0), pair(0)}
     f.pieces = {}
-    for i, slot in ipairs(WORN) do f.pieces[slot] = pair(i) end
+    for i, slot in ipairs(WORN) do f.pieces[slot] = pair(i - 1) end
 
     function f:Set(id, x, y, side, k)
         self.id, self.x, self.y, self.side = id, x, y, side
@@ -263,8 +263,9 @@ function W.Figure(parent)
         self:Tick(0)
     end
     function f:Sheets()
-        for i, kind in ipairs({"fig_", "atk_"}) do
-            for _, t in ipairs(self.sheets[i]) do t:SetTexture(ns.PATH .. kind .. self.look) end
+        self.gear.body = ns.LOOKS[self.look]
+        for slot, c in pairs(self.gear) do
+            for _, t in ipairs(self.pieces[slot]) do t:SetTexture(ns.PATH .. c.tex) end
         end
         self.frame = nil
     end
@@ -281,7 +282,6 @@ function W.Figure(parent)
             local c = it and (slot == "weapon" and second and cut.weapon or second and cut[it.id .. "_" .. gear.weapon.id] or cut[it.id])
             if slot == "weapon" and second and gear.chest and cut[gear.chest.id .. "_" .. gear.weapon.id] then c = nil end -- painted into the chest piece
             self.gear[slot] = c
-            if c then for _, t in ipairs(self.pieces[slot]) do t:SetTexture(ns.PATH .. c.tex) end end
         end
         self:Sheets()
         self:Tick(0)
@@ -291,7 +291,6 @@ function W.Figure(parent)
         self.shadow:SetShown(v)
         self.frame = nil
         if v then self:Tick(0); return end
-        for _, p in ipairs(self.sheets) do p[1]:Hide(); p[2]:Hide() end
         for _, p in pairs(self.pieces) do p[1]:Hide(); p[2]:Hide() end
         for _, g in ipairs(self.ghosts) do g:Hide() end
     end
@@ -333,16 +332,10 @@ function W.Figure(parent)
     function f:Frame(n)
         if n == self.frame then return end
         self.frame = n
-        local on, c, r = n < 8 and 1 or 2, n % 4, math.floor(n % 8 / 4)
-        for i, p in ipairs(self.sheets) do
-            for _, t in ipairs(p) do t:SetTexCoord(c / 4, (c + 1) / 4, r / 2, (r + 1) / 2) end
-            p[1]:SetShown(self.on and i == on)
-        end
-        self.at = {c / 4, (c + 1) / 4, r / 2, (r + 1) / 2, on}
         for slot, p in pairs(self.pieces) do
             local g = self.gear[slot]
             local q = g and g[n + 1]
-            p.q = q
+            p.q, p.cell = q, g and 512 * (n < 8 and g.a or g.b)
             p[1]:SetShown(self.on and q ~= nil)
             if q then for _, t in ipairs(p) do t:SetTexCoord(q[1] / g.w, (q[1] + q[3]) / g.w, q[2] / g.h, (q[2] + q[4]) / g.h) end end
         end
@@ -350,11 +343,13 @@ function W.Figure(parent)
     function f:Ghost(x)
         local g = self.ghosts[self.nextGhost or 1]
         self.nextGhost = (self.nextGhost or 1) % 3 + 1
-        g:SetTexture(ns.PATH .. (self.at[5] == 1 and "fig_" or "atk_") .. self.look)
-        g:SetTexCoord(self.at[1], self.at[2], self.at[3], self.at[4])
-        local s = self.size * (self.at[5] == 2 and ns.BIG[self.id] or 1)
-        g:ClearAllPoints(); g:SetSize(s, s)
-        g:SetPoint("BOTTOM", parent, "TOPLEFT", x, -(self.y - self.dy) - s * (1 - FOOT))
+        local look = self.gear.body
+        local q, cell = self.pieces.body.q, self.pieces.body.cell
+        g:SetTexture(ns.PATH .. look.tex)
+        g:SetTexCoord(q[1] / look.w, (q[1] + q[3]) / look.w, q[2] / look.h, (q[2] + q[4]) / look.h)
+        local s = self.size * (self.frame > 7 and ns.BIG[self.id] or 1)
+        g:ClearAllPoints(); g:SetSize(q[3] / cell * s, q[4] / cell * s)
+        g:SetPoint("TOPLEFT", parent, "TOPLEFT", x - s / 2 + q[5] / cell * s, -(self.y - self.dy + s * (1 - FOOT) - s + q[6] / cell * s))
         g.life = 0.5
         g:Show()
     end
@@ -396,21 +391,14 @@ function W.Figure(parent)
         local sx, sy = s * (2 - tall), s * tall
         local left = self.x + self.dx + math.sin(self.t * 70) * 7 * self.shake - sx / 2
         local top = self.y - self.dy + s * (1 - FOOT) - sy
-        for i, pr in ipairs(self.sheets) do
-            local on = self.on and i == self.at[5]
-            pr[2]:SetShown(on and self.flash > 0.02)
-            if on then for _, t in ipairs(pr) do
-                t:ClearAllPoints(); t:SetSize(sx, sy); t:SetPoint("TOPLEFT", parent, "TOPLEFT", left, -top)
-            end end
-            pr[1]:SetAlpha(self.alpha); pr[2]:SetAlpha(self.flash * 0.8 * self.alpha)
-        end
         for _, pr in pairs(self.pieces) do
             local q = pr.q
             pr[2]:SetShown(self.on and q ~= nil and self.flash > 0.02)
             if q then
+                local kx, ky = sx / pr.cell, sy / pr.cell
                 for _, t in ipairs(pr) do
-                    t:ClearAllPoints(); t:SetSize(q[3] / 512 * sx, q[4] / 512 * sy)
-                    t:SetPoint("TOPLEFT", parent, "TOPLEFT", left + q[5] / 512 * sx, -(top + q[6] / 512 * sy))
+                    t:ClearAllPoints(); t:SetSize(q[3] * kx, q[4] * ky)
+                    t:SetPoint("TOPLEFT", parent, "TOPLEFT", left + q[5] * kx, -(top + q[6] * ky))
                 end
                 pr[1]:SetAlpha(self.alpha); pr[2]:SetAlpha(self.flash * 0.8 * self.alpha)
             end

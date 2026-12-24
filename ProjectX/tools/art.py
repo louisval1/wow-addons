@@ -96,24 +96,18 @@ def place(name, kind, fr, scale=None):
     return k, want / k, mids, tall
 
 
-def lay(a, k, mid):
-    """One painted cell drawn into a 512 cell, feet on the line."""
+def lay(a, k, mid, s=1):
+    """One painted cell drawn into a 512 cell, feet on the line. s = the whole cell drawn smaller."""
+    cell = int(np.ceil(CELL * s))
     im = Image.fromarray(a.astype(np.uint8))
-    x, y = CELL / 2 - mid * k, FOOT - PAINTED_FOOT * k
+    x, y = (CELL / 2 - mid * k) * s, (FOOT - PAINTED_FOOT * k) * s
+    k = k * s
     # premultiplied, so no dark or coloured fringe comes in from the empty parts
     p = np.asarray(im).astype(np.float32); p[..., :3] *= p[..., 3:] / 255
-    out = [np.asarray(Image.fromarray(p[..., c]).transform((CELL, CELL), Image.AFFINE, (1 / k, 0, -x / k, 0, 1 / k, -y / k), Image.BICUBIC)) for c in range(4)]
+    out = [np.asarray(Image.fromarray(p[..., c]).transform((cell, cell), Image.AFFINE, (1 / k, 0, -x / k, 0, 1 / k, -y / k), Image.BICUBIC)) for c in range(4)]
     al = np.clip(out[3], 0, 255)
     rgb = [np.where(al > 1, np.clip(c, 0, 255) * 255 / np.maximum(al, 1), 0) for c in out[:3]]
     return np.dstack(rgb + [al]).clip(0, 255).astype(np.uint8)
-
-
-def atlas(fr, k, mids):
-    sheet = np.zeros((CELL * 2, CELL * 4, 4), np.uint8)
-    for i, f in enumerate(fr):
-        r, c = i // 4, i % 4
-        sheet[r * CELL:(r + 1) * CELL, c * CELL:(c + 1) * CELL] = lay(f, k, mids[i])
-    return Image.fromarray(sheet)
 
 
 def changed(base, new, least, worn=True):
@@ -149,63 +143,98 @@ def piece(lab, b, keep=None, also=None):
     return p
 
 
-def pack(cuts, name):
-    """Trims sixteen 512 cells and packs them; returns the Lua numbers: place in the picture, size, place in the cell."""
-    got = []
-    for i, c in enumerate(cuts):
-        if c is None or not (c[..., 3] > 20).any(): continue
-        x0, y0, x1, y1 = box(c)
-        x0, y0, x1, y1 = max(0, x0 - 2), max(0, y0 - 2), min(CELL, x1 + 2), min(CELL, y1 + 2)
-        got.append((i, x0, y0, x1 - x0, y1 - y0, c[y0:y1, x0:x1]))
-    got.sort(key=lambda g: -g[4])
-    for W, H in ((512, 512), (1024, 512), (1024, 1024), (2048, 1024), (2048, 2048)):
-        x = y = row = 0
-        spots = {}
-        for i, _, _, w, h, _ in got:
-            if x + w > W: x, y, row = 0, y + row + 2, 0
-            if y + h > H or w > W: break
-            spots[i] = (x, y); x += w + 2; row = max(row, h)
-        else: break
+def fits(rects, W, H):
+    """Places rectangles {key: (w, h)} in a W x H picture (max rects, best short side); None when they don't fit."""
+    free, spots = [(0, 0, W, H)], {}
+    for key, (w, h) in sorted(rects.items(), key=lambda r: (-max(r[1]), -min(r[1]))):
+        w, h = w + 2, h + 2
+        best = min(((min(fw - w, fh - h), max(fw - w, fh - h), x, y) for x, y, fw, fh in free if fw >= w and fh >= h), default=None)
+        if not best: return None
+        x, y = best[2:]
+        spots[key] = (x, y)
+        cut = []
+        for fx, fy, fw, fh in free:
+            if x >= fx + fw or x + w <= fx or y >= fy + fh or y + h <= fy: cut.append((fx, fy, fw, fh)); continue
+            if x > fx: cut.append((fx, fy, x - fx, fh))
+            if x + w < fx + fw: cut.append((x + w, fy, fx + fw - x - w, fh))
+            if y > fy: cut.append((fx, fy, fw, y - fy))
+            if y + h < fy + fh: cut.append((fx, y + h, fw, fy + fh - y - h))
+        cut = list(set(cut))
+        free = [r for r in cut if not any(o != r and o[0] <= r[0] and o[1] <= r[1] and o[0] + o[2] >= r[0] + r[2] and o[1] + o[3] >= r[1] + r[3] for o in cut)]
+    return spots
+
+
+SHAPES = sorted(((w, h) for w in (256, 512, 1024, 2048) for h in (256, 512, 1024, 2048) if max(w, h) <= 4 * min(w, h)), key=lambda s: (s[0] * s[1], abs(s[0] - s[1])))
+
+
+def pack(frames, name, least=.84):
+    """Trims sixteen frames, given as (picture, size, middle), and packs them into the smallest picture that holds them.
+    Nothing is stored larger than it was painted, and nothing below `least` of that. Returns the Lua numbers: a and b =
+    the scale of frames 0-7 and 8-15, then for each frame its place in the picture, its size and its place in the scaled cell."""
+    caps = [min(1, 1 / next((f[1] for f in frames[h:h + 8] if f is not None), 1)) for h in (0, 8)]
+    def cut(s):
+        got = {}
+        for i, f in enumerate(frames):
+            if f is None: continue
+            c = lay(*f, caps[i // 8] * s)
+            if not (c[..., 3] > 20).any(): continue
+            x0, y0, x1, y1 = box(c)
+            x0, y0, x1, y1 = max(0, x0 - 2), max(0, y0 - 2), min(c.shape[1], x1 + 2), min(c.shape[0], y1 + 2)
+            got[i] = (x0, y0, c[y0:y1, x0:x1])
+        return got
+    whole = cut(1)
+    def sizes(got, s=1): return {i: (int(np.ceil(g[2].shape[1] * s)) + (s < 1), int(np.ceil(g[2].shape[0] * s)) + (s < 1)) for i, g in got.items()}
+    W, H = next(sh for sh in SHAPES if fits(sizes(whole, least), *sh))
+    s = next(s for s in np.arange(1, least - .001, -.01) if fits(sizes(whole, s), W, H))
+    while True:
+        got = cut(s) if s < 1 else whole
+        spots = fits(sizes(got), W, H)
+        if spots: break
+        s -= .01
     sheet = np.zeros((H, W, 4), np.uint8)
-    lua = {}
-    for i, ox, oy, w, h, pic in got:
-        x, y = spots[i]
+    lua = []
+    for i, (ox, oy, pic) in sorted(got.items()):
+        (x, y), (h, w) = spots[i], pic.shape[:2]
         sheet[y:y + h, x:x + w] = pic
-        lua[i] = (x, y, w, h, ox, oy)
+        lua.append("[%d] = {%d, %d, %d, %d, %d, %d}" % (i + 1, x, y, w, h, ox, oy))
     save(Image.fromarray(sheet), name)
-    body = ", ".join("[%d] = {%d, %d, %d, %d, %d, %d}" % ((i + 1,) + lua[i]) for i in sorted(lua))
-    return 'tex = "%s", w = %d, h = %d, %s' % (name, W, H, body)
+    print("%-32s %4d x %-4d stored at %3d%% of the painted size" % (name, W, H, round(s * 100)))
+    return 'tex = "%s", w = %d, h = %d, a = %.4f, b = %.4f, %s' % (name, W, H, caps[0] * s, caps[1] * s, ", ".join(lua))
+
+
+def film(fa, fb, a, b): return [(f, k, mids[i]) for fr, (k, mids) in ((fa, a), (fb, b)) for i, f in enumerate(fr)]
 
 
 def sprites():
     with multiprocessing.Pool(4) as pool: done = dict(zip(FIGS, pool.map(figure, FIGS)))
     fill, big, worn = ({n: done[n][k] for n in FIGS if done[n][k] is not None} for k in range(3))
-    write(fill, big, worn)
+    write(fill, big, worn, {look: v for n in FIGS for look, v in done[n][3].items()})
 
 
 def figure(name):
     fa, fb = cells("anim-" + name), cells("atk-" + name)
     ka, _, ma, tall = place(name, "fig", fa)
     kb, big, mb, _ = place(name, "atk", fb, ka)
-    save(atlas(fa, ka, ma), "fig_" + name)
-    save(atlas(fb, kb, mb), "atk_" + name)
+    looks = {name: pack(film(fa, fb, (ka, ma), (kb, mb)), "fig_" + name)}
     portrait(name, fa[0])
-    return tall * ka, big, wear(name, fa, fb, (ka, ma), (kb, mb), cells("trinkets")) if name in HEROES else None
+    return tall * ka, big, wear(name, fa, fb, (ka, ma), (kb, mb), cells("trinkets"), looks) if name in HEROES else None, looks
 
 
-def write(fill, big, worn):
+def write(fill, big, worn, looks):
     with open(os.path.join(HERE, "../Art.lua"), "w") as f:
         f.write("-- Written by tools/art.py: how the painted figures and the gear cut for them fit together.\nlocal ADDON, ns = ...\n")
         f.write("-- how tall each first frame is in its 512 cell, and how much larger the attack sheet is drawn\n")
         f.write("ns.FILL = {%s}\n" % ", ".join("%s = %d" % (n, round(v)) for n, v in fill.items()))
         f.write("ns.BIG = {%s}\n" % ", ".join("%s = %.4f" % (n, v) for n, v in big.items()))
-        f.write("-- each piece, frame by frame: place in its picture, size, place in the figure's cell\nns.WORN = {\n")
+        f.write("-- every figure, frame by frame: place in its picture, size, place in its cell; a and b = the scale of frames 1-8 and 9-16\nns.LOOKS = {\n")
+        f.write("".join("    %s = {%s},\n" % x for x in looks.items()) + "}\n")
+        f.write("-- each piece of gear in the same way\nns.WORN = {\n")
         for n in HEROES:
             f.write("    %s = {\n" % n + "".join("        %s = %s,\n" % (k, v if v == "true" else "{%s}" % v) for k, v in worn[n].items()) + "    },\n")
         f.write("}\n")
 
 
-def wear(name, fa, fb, a, b, charms):
+def wear(name, fa, fb, a, b, charms, looks):
     """Cuts every piece of gear out of the sheets that show the hero wearing it."""
     out, chests = {}, []
     kinds = ("fire", "frost", "nature", "shadow")
@@ -232,7 +261,7 @@ def wear(name, fa, fb, a, b, charms):
                 if tail == "hb" and hand: lab[hand[part][i]] = 0
                 keep = split(lab, box(base[i])) if split else None
                 also = loose[tail + part][i] if tail + part in loose else None
-                res.append(lay(piece(lab, pic, keep, also), k, mids[i]))
+                res.append((piece(lab, pic, keep, also), k, mids[i]))
         return res
     def low(lab, bx): # boots lie in the bottom of the figure
         return [i + 1 for i, s in enumerate(nd.find_objects(lab)) if s and s[0].stop > bx[3] - (bx[3] - bx[1]) * .22]
@@ -243,7 +272,7 @@ def wear(name, fa, fb, a, b, charms):
         for item, sheet, split in (("helm_" + kind, "hb", high), ("boots_" + ("iron" if kind == "fire" else kind), "hb", low), ("chest_" + kind, "c", None)):
             cuts = both(f"gear-{name}-{kind}-{sheet}", 250, split)
             if not cuts: continue
-            if split is None: chests.append(cuts)
+            if split is None: chests.append([lay(*c) for c in cuts])
             out[item] = pack(cuts, f"worn_{name}_{item}")
             cuts = both(f"gear-{name}-{kind}-co", 250) if sheet == "c" else None
             if cuts: out[item + "_" + SECOND[name]] = pack(cuts, f"worn_{name}_{item}_{SECOND[name]}")
@@ -251,12 +280,12 @@ def wear(name, fa, fb, a, b, charms):
     if cuts:
         item = SECOND[name]
         out["weapon"] = 'id = "%s", ' % item + pack(cuts, f"worn_{name}_{item}")
-        for part, base, (k, mids) in (("a", fa, a), ("b", fb, b)):
-            sheet, kind = cells(f"wpn-{name}-{part}"), "fig_" if part == "a" else "atk_"
-            save(atlas(sheet, k, mids), kind + name + "_" + item)
-            if loose:
-                for who, fr, tail in ((name, base, "c"), (name + "_" + item, sheet, "co")):
-                    if tail + part in loose: save(atlas([bare(c, u) for c, u in zip(fr, loose[tail + part])], k, mids), kind + who + "_bare")
+        sheets = [cells(f"wpn-{name}-{part}") for part in "ab"]
+        looks[name + "_" + item] = pack(film(*sheets, a, b), f"fig_{name}_{item}")
+        if loose:
+            for who, frs, tail in ((name, (fa, fb), "c"), (name + "_" + item, sheets, "co")):
+                if tail + "a" in loose:
+                    looks[who + "_bare"] = pack(film(*([bare(c, u) for c, u in zip(fr, loose[tail + part])] for fr, part in zip(frs, "ab")), a, b), f"fig_{who}_bare")
     if loose: out["bare"] = "true"
     if chests: # a charm hangs from the belt, where the chest piece ends
         belt = []
@@ -272,7 +301,7 @@ def wear(name, fa, fb, a, b, charms):
             pic = Image.fromarray(charms[n][y0:y1, x0:x1]); size = 66
             pic = pic.resize((round(pic.width * size / pic.height), size), Image.LANCZOS)
             sheet = Image.new("RGBA", (128, 128)); sheet.paste(pic, (0, 0)); save(sheet, "charm_" + item)
-            out[item] = 'tex = "charm_%s", w = 128, h = 128, ' % item + ", ".join("[%d] = {0, 0, %d, %d, %d, %d}" % (i + 1, pic.width, size, bx - pic.width // 2, by - 8) for i, (bx, by) in enumerate(belt))
+            out[item] = 'tex = "charm_%s", w = 128, h = 128, a = 1, b = 1, ' % item + ", ".join("[%d] = {0, 0, %d, %d, %d, %d}" % (i + 1, pic.width, size, bx - pic.width // 2, by - 8) for i, (bx, by) in enumerate(belt))
     return out
 
 

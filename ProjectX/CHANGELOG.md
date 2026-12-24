@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0-dev3
+
+- The addon takes 88 MB unpacked instead of 157, and the download is 27 MB instead of 35. Animation frames are packed tightly, without the empty space around them. Everything looks the same.
+
 ## 0.4.0-dev2
 
 An improvement pass over every screen.
