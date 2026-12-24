@@ -12,19 +12,19 @@ SRC, OUT = os.path.join(HERE, "../art-source/anime"), os.path.join(HERE, "../Med
 NEW = os.path.join(HERE, "../art-source/grim") # the richer fantasy look, taking over picture by picture
 CELL, FOOT, TALL = 512, 490, 400
 HEROES = ["krugga", "selwyn", "tazji", "orrun", "maelis"]
-FIGS = HEROES[:3] + ["gnoll", "spinner", "goblin", "wight", "hexer", "golem", "ogre", "skarn", "kiln", "stalker", "shaman", "treant", "hydra", "heron", "bell"] + HEROES[3:]
+FIGS = HEROES[:3] + ["gnoll", "spinner", "goblin", "wight", "hexer", "golem", "ogre", "gate", "kiln", "stalker", "shaman", "treant", "hydra", "heron", "bell"] + HEROES[3:]
 # the enemies' heads in the first frame, in pixels of the painted cell: centre x, centre y and size of the round portrait
 HEADS = {"gnoll": (128, 208, 140), "goblin": (146, 212, 135), "spinner": (140, 372, 150), "wight": (155, 128, 125), "hexer": (122, 208, 145),
-         "golem": (122, 140, 125), "ogre": (174, 172, 130), "skarn": (204, 118, 185), "bell": (90, 222, 150), "kiln": (186, 134, 135), "heron": (136, 142, 130),
+         "golem": (122, 140, 125), "ogre": (174, 172, 130), "gate": (155, 232, 200), "bell": (90, 222, 150), "kiln": (186, 134, 135), "heron": (136, 142, 130),
          "stalker": (131, 141, 130), "shaman": (134, 200, 120), "treant": (152, 210, 140), "hydra": (108, 158, 165),
          "orrun": (184, 115, 150), "maelis": (186, 118, 120)}
 
 # wide frames were painted a little to the right to fit their cell: frame -> source pixels to move back
 SLID = {("fig", "goblin"): {6: 9}, ("fig", "hexer"): {6: 19}, ("fig", "ogre"): {5: 10},
-        ("atk", "krugga"): {4: -13, 5: -31}, ("atk", "ogre"): {5: -2}, ("atk", "gnoll"): {5: 22}, ("atk", "skarn"): {5: 14}, ("atk", "hexer"): {5: 13},
+        ("atk", "krugga"): {4: -13, 5: -31}, ("atk", "ogre"): {5: -2}, ("atk", "gnoll"): {5: 22}, ("atk", "hexer"): {5: 13},
         ("atk", "golem"): {5: 11}, ("atk", "goblin"): {5: 3}, ("atk", "spinner"): {3: 1}, ("atk", "tazji"): {2: 1, 5: 11}}
 # attack sheets are painted smaller, so that the lunges fit: how much
-REACH = {"krugga": .81, "gnoll": .73, "golem": .76, "skarn": .78, "ogre": .81, "goblin": .85, "spinner": .85, "wight": .85, "hexer": .85, "bell": 1, "kiln": 1, "heron": 1,
+REACH = {"krugga": .81, "gnoll": .73, "golem": .76, "gate": 1, "ogre": .81, "goblin": .85, "spinner": .85, "wight": .85, "hexer": .85, "bell": 1, "kiln": 1, "heron": 1,
          "stalker": .79, "shaman": .90, "treant": .85, "hydra": .82, "selwyn": .77, "tazji": .85, "orrun": .79, "maelis": .81}
 PAINTED_FOOT = 470 # the line the feet stand on in a painted cell
 LOOSE = {"selwyn"} # heroes whose own clothes are wider than the armour
