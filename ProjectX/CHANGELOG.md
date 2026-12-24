@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev15
+
+- Krugga is repainted and clearly a woman now: lighter armor with bare arms, long braids, a one-handed axe swing. New poses, maul, four armor sets, ability pictures and title picture.
+- The last line of the playtest report names the War Rank.
+
 ## 0.6.0-dev14
 
 - Fenna's attack is repainted: her staff stays in the same hand as when she stands, and she no longer seems to have an arm too many.

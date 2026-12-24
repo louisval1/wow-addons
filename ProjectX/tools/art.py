@@ -17,11 +17,11 @@ FIGS = HEROES[:3] + ["gnoll", "spinner", "goblin", "wight", "hexer", "golem", "o
 HEADS = {"gnoll": (128, 208, 140), "goblin": (146, 212, 135), "spinner": (140, 372, 150), "wight": (155, 128, 125), "hexer": (122, 208, 145),
          "golem": (122, 140, 125), "ogre": (174, 172, 130), "gate": (155, 232, 200), "bell": (90, 222, 150), "kiln": (186, 134, 135), "heron": (136, 142, 130),
          "stalker": (131, 141, 130), "shaman": (134, 200, 120), "treant": (152, 210, 140), "hydra": (108, 158, 165),
-         "orrun": (184, 115, 150), "maelis": (186, 118, 120)}
+         "krugga": (200, 130, 125), "orrun": (184, 115, 150), "maelis": (186, 118, 120)}
 
 # wide frames were painted a little to the right to fit their cell: frame -> source pixels to move back
 SLID = {("fig", "goblin"): {6: 9}, ("fig", "hexer"): {6: 19}, ("fig", "ogre"): {5: 10},
-        ("atk", "krugga"): {4: -13, 5: -31}, ("atk", "ogre"): {5: -2}, ("atk", "gnoll"): {5: 22}, ("atk", "hexer"): {5: 13},
+        ("atk", "ogre"): {5: -2}, ("atk", "gnoll"): {5: 22}, ("atk", "hexer"): {5: 13},
         ("atk", "golem"): {5: 11}, ("atk", "goblin"): {5: 3}, ("atk", "spinner"): {3: 1}, ("atk", "tazji"): {2: 1, 5: 11}}
 # attack sheets are painted smaller, so that the lunges fit: how much
 REACH = {"krugga": .81, "gnoll": .73, "golem": .76, "gate": 1, "ogre": .81, "goblin": .85, "spinner": .85, "wight": .85, "hexer": .85, "bell": 1, "kiln": 1, "heron": 1,
@@ -33,6 +33,7 @@ CHARMS = ("fang", "heart", "drum", "tooth", "thorn", "feather")
 LOOSE = {"selwyn", "fenna"} # heroes whose own clothes are wider than the armour
 BELT = {"fenna": {2: (149, 281), 5: (190, 345), 13: (188, 345)}} # frames whose reaching arm hides where the belt is: its painted place
 HEM = {"fenna": {2: 272}} # frames of which the legs were redrawn a little aside: chest pieces end above this painted line
+DARK = {"gear-krugga-shadow-hb"} # sheets with a helm nearly as dark as the hair
 SECOND = {"krugga": "maul", "selwyn": "orb", "tazji": "claws", "orrun": "sticks", "maelis": "recurve", "dorrin": "mattock", "fenna": "sickle"} # the weapon each hero does not start with
 # where the ground lies in each scene, brought to the same height in all fights
 GROUND = {"bg-canyon": 765, "bg-keep": 765, "bg-boss": 765, "bg-wilds": 765}
@@ -123,8 +124,9 @@ def lay(a, k, mid, s=1):
     return np.dstack(rgb + [al]).clip(0, 255).astype(np.uint8)
 
 
-def changed(base, new, least, worn=True):
-    """What an edited sheet changed: the pixels of the new piece, cell by cell, without stray redraws."""
+def changed(base, new, least, worn=True, dark=False):
+    """What an edited sheet changed: the pixels of the new piece, cell by cell, without stray redraws.
+    dark = a helm hardly darker than the hair under it: around what is surely new, a fainter change counts too."""
     out = []
     for a, b in zip(base, new):
         pa, pb = [x[..., :3].astype(np.float32) * x[..., 3:] / 255 for x in (a, b)]
@@ -132,7 +134,15 @@ def changed(base, new, least, worn=True):
         for dx in (-1, 0, 1):
             for dy in (-1, 0, 1):
                 d = np.minimum(d, nd.uniform_filter(np.abs(np.roll(pa, (dy, dx), (0, 1)) - pb).sum(-1), 3))
-        m = nd.binary_closing(nd.binary_opening(d > 70), iterations=3)
+        sure = nd.binary_opening(d > 70)
+        if dark:
+            lab, _ = nd.label(nd.binary_dilation(sure, iterations=2))
+            parts = [s for i, s in enumerate(nd.find_objects(lab)) if (lab[s] == i + 1).sum() > 200]
+            top = min(s[0].start for s in parts)
+            parts = [s for s in parts if s[0].start < top + 45]
+            y0, y1, x0, x1 = top, max(s[0].stop for s in parts), min(s[1].start for s in parts), max(s[1].stop for s in parts)
+            sure[y0:y1, x0:x1] |= nd.binary_closing(d > 30, iterations=2)[y0:y1, x0:x1]
+        m = nd.binary_closing(sure, iterations=3)
         holes, n = nd.label(~m)
         size = nd.sum(~m, holes, range(1, n + 1))
         m |= np.isin(holes, np.where(size < 260)[0] + 1)
@@ -343,7 +353,7 @@ def wear(name, fa, fb, a, b, charms, looks):
         for base, (k, mids), part in ((fa, a, "a"), (fb, b, "b")):
             if not painted(f"{sheet}-{part}"): return None
             if tail == "co": base = cells(f"wpn-{name}-{part}")
-            for i, (lab, pic) in enumerate(changed(base, cells(f"{sheet}-{part}"), least, not sheet.startswith("wpn"))):
+            for i, (lab, pic) in enumerate(changed(base, cells(f"{sheet}-{part}"), least, not sheet.startswith("wpn"), sheet in DARK)):
                 if tail == "hb" and hand: lab[hand[part][i]] = 0
                 if tail == "c" and hand: # specks of the redrawn weapon are not armour
                     for n in np.unique(lab[lab > 0]):

@@ -530,7 +530,7 @@ function M.ShowHeroes()
         local h, free = D.HEROES[id], D.Unlocked(id, db.stats)
         b.glow:SetShown(id == M.hero); b.rim:SetShown(id == M.hero); b.pick:SetShown(id == M.hero)
         local dark = free and 1 or 0.08 -- a locked hero is only a dark shape
-        b.face:SetVertexColor(dark, dark, dark * 1.6)
+        b.face:SetVertexColor(dark, dark, math.min(1, dark * 1.6))
         local a = p.about and (id == M.hero and p.about) or not p.about and b
         if p.about then b.title:SetText(free and h.title or "Locked"); W.Fit(b.title, b.room) end
         if a then
@@ -542,7 +542,7 @@ function M.ShowHeroes()
             a.title:SetText(h.epic and not free and "Epic hero" or h.title .. ", " .. h.hp .. " health")
             a.help:SetText(free and h.help or "To unlock: " .. h.unlock)
             a.help:SetTextColor(unpack(free and W.CREAM or W.GOLD))
-            for _, x in ipairs(a.arts) do x:SetVertexColor(dark, dark, dark * 1.6) end
+            for _, x in ipairs(a.arts) do x:SetVertexColor(dark, dark, math.min(1, dark * 1.6)) end
         end
     end
     p.war:SetText("War Rank " .. M.war)
