@@ -338,7 +338,7 @@ function W.Card(parent)
         local d, n = ns.Data.CARDS[self.id], #(self.body:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
         if self.strip then
             W.Font(self.name, #d.name > 13 and 11 or #d.name > 10 and 12 or 15); W.Font(self.body, n > 75 and 11 or n > 40 and 12 or 14, ""); W.Font(self.rank, 11, "")
-            self.rank:SetAlpha(n > 62 and 0 or 1) -- a long text needs the room; the whole card shows under the mouse
+            self.rank:SetAlpha(n > 55 and 0 or 1) -- a long text needs the room; the whole card shows under the mouse
         else
             W.Font(self.name, #d.name > 17 and 12 or #d.name > 14 and 15 or 19); W.Font(self.body, n > 50 and 14 or 17, "")
             self.rank:SetAlpha(1)
