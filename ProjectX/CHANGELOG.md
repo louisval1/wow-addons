@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.0-dev1
+
+More cards and more to do.
+
+- 36 new cards, 12 for each hero, all with their own picture. Each hero now has 24.
+- New kinds of cards: some last the whole fight, some stay in your hand, some spend all your Energy, some make extra cards during the fight. There are also dodges, spikes, stealing, healing and using the next ability twice.
+- Special moves: every hero has two. Each different ability you use in a turn fills the meter by one, and a full meter pays for either move.
+- A new ability now takes the place of a basic one, down to two of each, so what you pick shows up sooner. Runs start with two random abilities.
+- From the first boss on, new abilities arrive at Rank 2.
+- New effects for sweeping attacks, claws, stuns and healing.
+- Monsters are about 7% tougher, to keep up.
+- Fixed: the playtest report counted a rest one stop too late.
+
 ## 0.5.0-dev2
 
 Sharper pictures and easier reading.

@@ -210,7 +210,7 @@ function M.CreateHeroes(stage)
         b.record = W.Text(b, 17, W.DIM, 280, 30, 158, 34, "RIGHT")
         local t = W.Text(b, 19, W.CREAM, 22, 132, 416, 84, "LEFT", "")
         t:SetJustifyV("TOP"); t:SetText(h.help)
-        for k, c in ipairs({h.deck[9], h.deck[10], h.pool[2], h.pool[8]}) do
+        for k, c in ipairs({h.deck[7], h.deck[8], h.pool[2], h.pool[8]}) do
             local a = W.Tex(b, "cards", 22 + (k - 1) * 105, 230, 100, 66)
             W.CardArt(a, c)
         end
@@ -479,8 +479,9 @@ end
 function M.Go(i)
     local run = ns.db.run
     if run.state ~= "road" or not run.roads[i] then return end
-    local kind, x = E.Take(run, i)
-    ns.Log("stop " .. run.step, kind)
+    local stop = run.step -- a rest moves straight on to the next one
+    local kind = E.Take(run, i)
+    ns.Log("stop " .. stop, kind)
     if kind == "rest" then ns.Sound("ward") end
     M.Refresh()
 end
@@ -605,14 +606,16 @@ function M.ShowLoot()
         c:SetShown(id and true or false)
         if id then
             local have = run.ranks[id]
-            c:Set(id, have or 1, E.Text(id, have or 1, nil, st), have and "Yours is Rank " .. have or "New ability")
+            local rank = E.NewRank(run, id)
+            c:Set(id, rank, E.Text(id, rank, nil, st), have and (rank > have and "Raises yours to Rank " .. rank or "Yours is Rank " .. have) or rank > 1 and "New, at Rank " .. rank or "New ability")
             c.glow:Hide()
         end
     end
     if l.cards then
         local list, n = E.Known(run)
         for k, id in ipairs(list) do list[k] = D.CARDS[id].name .. (n[id] > 1 and " x" .. n[id] or "") end
-        p.note:SetText("Your deck (" .. #run.deck .. " cards): " .. table.concat(list, ", "))
+        local out = E.Pushed(run)
+        p.note:SetText((out and "|cffffd133It takes the place of one " .. D.CARDS[out].name .. ".|r\n" or "") .. "Your deck (" .. #run.deck .. " cards): " .. table.concat(list, ", "))
     else p.note:SetText("Point at a piece to try it on. The one you pick goes straight on, and your old piece goes in your bag, to swap back or sell.") end
     p.strip:Fill(run)
     p:Show()
@@ -699,7 +702,8 @@ function M.CreateCamp(stage)
     local a = W.Frame(p, 716, 62, 800, 836, 10)
     W.Tex(a, "panel_big", 0, 0, 800, 836, "BACKGROUND")
     W.Text(a, 25, W.GOLD, 24, 14, 300, 34, "LEFT"):SetText("Abilities")
-    W.Text(a, 17, W.DIM, 300, 16, 476, 30, "RIGHT", ""):SetText("Training improves every copy in your deck")
+    p.hint = W.Text(a, 17, W.DIM, 300, 16, 476, 30, "RIGHT", "")
+    p.hint:SetText("Training improves every copy in your deck")
     p.rows = {}
     for i = 1, 12 do
         local r = W.Frame(a, 16 + (i - 1) % 2 * 386, 56 + math.floor((i - 1) / 2) * 128, 382, 122, 12)
@@ -716,6 +720,7 @@ function M.CreateCamp(stage)
         W.Font(r.train.label, 17)
         p.rows[i] = r
     end
+    p.more = W.Button(a, "", 560, 10, 220, 42, function() p.page = (p.page or 0) + 1; M.ShowCamp() end)
     p.strip = strip(p)
     p.done = W.Button(p, "Back", 1210, 922, 290, 76, function() M.inCamp, M.toSpend = nil, nil; M.Refresh() end)
     p.done:SetFrameLevel(14)
@@ -743,8 +748,12 @@ function M.ShowCamp()
     local st = E.Stats(run)
     for k, t in pairs(p.stats) do t:SetText(st[k]) end
     local list, n = E.Known(run)
+    local pages = math.ceil(#list / 12)
+    local from = (p.page or 0) % pages * 12
+    p.hint:SetShown(pages == 1); p.more:SetShown(pages > 1)
+    p.more:Label("Page " .. from / 12 + 1 .. " of " .. pages)
     for i, r in ipairs(p.rows) do
-        local id = list[i]
+        local id = list[from + i]
         r:SetShown(id ~= nil)
         if id then
             r.id = id
@@ -822,6 +831,7 @@ function M.CreateShop(stage)
     local f = W.Frame(p, 40, 612, 1460, 270, 10)
     W.Tex(f, "wide", 0, 0, 1460, 270, "BACKGROUND")
     p.forgetT = W.Text(f, 21, W.GOLD, 24, 10, 1400, 32, "LEFT")
+    p.more = W.Button(f, "", 1200, 6, 236, 40, function() p.page = (p.page or 0) + 1; M.ShowShop() end)
     p.forget = {}
     for i = 1, 12 do
         local b = W.Button(f, "", 24 + (i - 1) % 4 * 356, 54 + math.floor((i - 1) / 4) * 68, 340, 58, function(self)
@@ -852,7 +862,8 @@ function M.ShowShop()
         c:SetShown(id and true or false)
         if id then
             local have = run.ranks[id]
-            c:Set(id, have or 1, E.Text(id, have or 1, nil, st), have and "Yours is Rank " .. have or "New ability")
+            local rank = E.NewRank(run, id)
+            c:Set(id, rank, E.Text(id, rank, nil, st), have and (rank > have and "Raises yours to Rank " .. rank or "Yours is Rank " .. have) or rank > 1 and "New, at Rank " .. rank or "New ability")
             c.glow:Hide()
         end
         b:Label(id and E.CARD_PRICE .. " gold" or "Sold")
@@ -863,10 +874,14 @@ function M.ShowShop()
     local can = s.forget and run.gold >= E.FORGET_PRICE
     p.forgetT:SetText(s.forget and "Forget one card for " .. E.FORGET_PRICE .. " gold. A smaller deck brings your best abilities around sooner." or "You have forgotten a card here.")
     local list, n = E.Known(run)
+    local pages = math.ceil(#list / 12)
+    local from = (p.page or 0) % pages * 12
+    p.more:SetShown(pages > 1); p.more:Label("Page " .. from / 12 + 1 .. " of " .. pages)
     for i, b in ipairs(p.forget) do
-        b:SetShown(list[i] ~= nil)
-        b.id = list[i]
-        if list[i] then b:Label(D.CARDS[list[i]].name .. (n[list[i]] > 1 and " x" .. n[list[i]] or "")); b:Enable2(can) end
+        local id = list[from + i]
+        b:SetShown(id ~= nil)
+        b.id = id
+        if id then b:Label(D.CARDS[id].name .. (n[id] > 1 and " x" .. n[id] or "")); b:Enable2(can) end
     end
     p.strip:Fill(run)
     p:Show()
@@ -978,10 +993,11 @@ end
 -- Help and the playtest report
 ---------------------------------------------------------------------------
 local TIPS = {
-    {"train", "Play ability cards", "You draw 5 cards and get 3 Energy each turn. The gem on a card is its cost. Point at a card to see what it will do, and click it to use it on your target."},
+    {"train", "Play ability cards", "You draw 5 cards and get 3 Energy each turn. The gem on a card is its cost. Point at it to see what it will do, and click to use it."},
     {"phys", "Read the monsters", "The symbol over a monster is its next move, and the number is what each hit will do to you after your armor and resistances."},
     {"guard", "Guard, armor and resistances", "Guard soaks up damage until your next turn. Armor weakens Physical hits, and each resistance weakens hits of its kind."},
     {"fire", "Hit weak spots", "Point at a monster to see what it is weak to. Weak spots take half as much damage again."},
+    {"power", "Special moves", "Each different ability you use in a turn fills the meter by 1. When it is full, use one of your two special moves for free."},
     {"forge", "Get stronger between fights", "Spend gold under Hero and gear: train abilities to Rank 3 and forge your gear up to +3."},
 }
 function M.CreateHelp(stage)
@@ -992,10 +1008,10 @@ function M.CreateHelp(stage)
     W.Tex(h, "panel_big", 0, 0, 920, 830, "BORDER")
     W.Title(h, 42, W.GOLD, 30, 24, 860, 54):SetText("How to play")
     for i, t in ipairs(TIPS) do
-        local y = 92 + (i - 1) * 126
+        local y = 88 + (i - 1) * 108
         W.Icon(h, t[1], 44, y + 6, 76)
         W.Text(h, 23, W.GOLD, 142, y, 740, 30, "LEFT"):SetText(t[2])
-        local b = W.Text(h, 19, W.CREAM, 142, y + 30, 750, 86, "LEFT", "")
+        local b = W.Text(h, 19, W.CREAM, 142, y + 28, 750, 80, "LEFT", "")
         b:SetJustifyV("TOP"); b:SetText(t[3])
     end
     W.Button(h, "Got it", 350, 740, 220, 66, function() h:Hide() end)

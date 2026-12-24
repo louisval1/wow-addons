@@ -21,6 +21,7 @@ while ended.won + ended.lost < stop do
     elseif st == "fight" then
         local r = math.random(14)
         if r <= 10 then F.over = math.random(8); F.Hover(); F.PlaySlot(F.over)
+            if math.random(4) == 1 then local m = F.moves[math.random(2)]; m.scripts.OnEnter(m); m.scripts.OnClick(m); m.scripts.OnLeave(m) end
         elseif r <= 11 then F.Target(math.random(3)); F.Look(math.random(3))
         elseif r == 12 then F.EndTurn()
         elseif r == 13 and math.random(12) == 1 then M.Toggle(); M.Toggle()

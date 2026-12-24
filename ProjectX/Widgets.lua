@@ -152,23 +152,30 @@ end
 ---------------------------------------------------------------------------
 -- Cards, gear and small symbols, all cut from shared sheets
 ---------------------------------------------------------------------------
-W.CARD_ORDER = {}
+W.CARD_ORDER, W.MORE_ORDER = {}, {}
 for _, id in ipairs(ns.Data.HERO_ORDER) do -- the order of tools/art.py
     local h, seen = ns.Data.HEROES[id], {}
     for _, l in ipairs({h.deck, h.pool}) do
         for _, c in ipairs(l) do if not seen[c] then seen[c] = true; W.CARD_ORDER[#W.CARD_ORDER + 1] = c end end
     end
+    for _, c in ipairs(h.more) do W.MORE_ORDER[#W.MORE_ORDER + 1] = c end
 end
-local AT, ITEM_AT, ICON_AT = {}, {}, {}
-for i, id in ipairs(W.CARD_ORDER) do AT[id] = i - 1 end
+local AT, SHEET, ITEM_AT, ICON_AT = {}, {}, {}, {}
+for i, id in ipairs(W.CARD_ORDER) do AT[id], SHEET[id] = i - 1, "cards" end
+for i, id in ipairs(W.MORE_ORDER) do AT[id], SHEET[id] = i - 1, "cards2" end
+for i, id in ipairs(ns.Data.HERO_ORDER) do
+    for k, a in ipairs(ns.Data.HEROES[id].actions) do AT[a], SHEET[a] = (i - 1) * 2 + k - 1, "actions" end
+end
 for i, id in ipairs(ns.Data.ITEM_ORDER) do ITEM_AT[id] = i - 1 end
 for i, id in ipairs({"phys", "fire", "frost", "nature", "shadow", "guard", "power", "wait", "health", "gold", "forge", "train"}) do ICON_AT[id] = i - 1 end
 
 -- top and low cut a strip out of the picture (0 to 1 down its height)
 function W.CardArt(t, id, top, low)
-    local i = AT[id]
-    local l, y = i % 5 * 400, math.floor(i / 5) * 256
-    t:SetTexCoord((l + 2) / 2048, (l + 382) / 2048, (y + (top and top * 256 or 9)) / 2048, (y + (low and low * 256 or 247)) / 2048)
+    local i, wide, tall = AT[id], 5, 2048
+    if SHEET[id] == "actions" then tall = 1024 end -- the same cells on a sheet half as high
+    W.Pic(t, SHEET[id])
+    local l, y = i % wide * 400, math.floor(i / wide) * 256
+    t:SetTexCoord((l + 2) / 2048, (l + 382) / 2048, (y + (top and top * 256 or 9)) / tall, (y + (low and low * 256 or 247)) / tall)
 end
 function W.SetIcon(t, id)
     local i = ICON_AT[id]
@@ -226,8 +233,8 @@ function W.Card(parent)
         W.CardArt(self.art, id, 0.07, 0.86)
         self.name:SetText(d.name)
         self.body:SetText(text)
-        self.cost:SetText(d.cost)
-        self.rank:SetText(note or "Rank " .. rank .. (d.once and "  -  once per fight" or ""))
+        self.cost:SetText(d.x and "X" or d.cost)
+        self.rank:SetText(note or "Rank " .. rank .. (d.once and ", one use" or d.last and ", lasting" or ""))
         local e = d.school and ns.Data.SCHOOLS[d.school].color or {0.5, 0.58, 0.7}
         self.edge:SetColorTexture(e[1], e[2], e[3], 1)
         self.name:SetTextColor(unpack((rank or 1) == 3 and W.RANK3 or rank == 2 and W.RANK2 or W.CREAM))

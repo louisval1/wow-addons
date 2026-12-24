@@ -9,7 +9,8 @@ local function check(run, b)
     local h = b.h
     assert(h.hp >= 0 and h.hp <= h.max and h.guard >= 0 and h.energy >= 0 and #b.hand <= E.MAX_HAND)
     for _, e in ipairs(b.e) do assert(e.hp >= 0 and e.hp <= e.max and e.guard >= 0 and D.FOES[e.id].moves[e.move]) end
-    local n = #b.hand + #b.draw + #b.discard + (b.gone or 0)
+    local n = #b.draw + #b.discard + (b.gone or 0)
+    for _, id in ipairs(b.hand) do if not D.CARDS[id].token then n = n + 1 end end
     assert(n == #run.deck, "cards went missing: " .. n .. " of " .. #run.deck)
 end
 local function clone(t) if type(t) ~= "table" then return t end local o = {}; for k, v in pairs(t) do if k ~= "ev" then o[k] = clone(v) end end return o end
@@ -24,8 +25,8 @@ end
 local function value(b)
     if b.over == "won" then return 1e5 + b.h.hp end
     if b.over == "lost" then return -1e5 end
-    local through = math.max(0, incoming(b) - b.h.guard)
-    local s = -through * 2.2 - (through >= b.h.hp and 500 or 0) + b.h.power * 5 + b.h.hp * 2 + b.h.tough * 6 + #b.hand * 0.5
+    local through = E.Incoming(b)
+    local s = -through * 2.2 - (through >= b.h.hp and 500 or 0) + b.h.power * 5 + b.h.hp * 2 + b.h.tough * 6 + #b.hand * 0.5 + b.h.charge * 1.5 + math.min(b.h.dodge, 3) * 6 + math.min(b.h.spikes, 9) + #b.last * 14
     for _, e in ipairs(b.e) do
         if e.hp > 0 then
             s = s - e.hp - 12 + e.sunder * 4 + e.chill * 3 + e.weak * 3 - e.guard * 0.6
@@ -43,15 +44,22 @@ local function options(b)
             else t[#t + 1] = {i, 1} end
         end
     end
+    if E.CanAct(b) then
+        for k, id in ipairs(D.HEROES[b.hero].actions) do
+            if D.CARDS[id].aim then for j, e in ipairs(b.e) do if e.hp > 0 then t[#t + 1] = {0, j, k} end end
+            else t[#t + 1] = {0, 1, k} end
+        end
+    end
     return t
 end
+local tally = {}
 local players = {
     random = {fight = function(b) local o = options(b); return #o > 0 and o[math.random(#o)] or nil end},
     good = {fight = function(b)
         local best, bv = nil, value(b)
         for _, o in ipairs(options(b)) do
             local c = clone(b); c.ev, c.quiet = {}, true
-            E.Play(c, o[1], o[2])
+            if o[3] then E.Act(c, o[3], o[2]) else E.Play(c, o[1], o[2]) end
             local v = value(c)
             if v > bv then best, bv = o, v end
         end
@@ -61,7 +69,7 @@ local players = {
 players.simple = {fight = function(b) -- guards when it would hurt, else hits the first enemy
     local o = options(b)
     local need = incoming(b) > b.h.guard + 4
-    for _, x in ipairs(o) do if (not D.CARDS[b.hand[x[1]]].aim) == need then return x end end
+    for _, x in ipairs(o) do if (not D.CARDS[x[3] and D.HEROES[b.hero].actions[x[3]] or b.hand[x[1]]].aim) == need then return x end end
     return o[1]
 end, smart = true}
 
@@ -127,8 +135,9 @@ local function play(hero, how, seed, war)
                 local o = p.fight(b)
                 b.quiet = true
                 if o then
-                    if D.CARDS[b.hand[o[1]]].once then b.gone = (b.gone or 0) + 1 end
-                    assert(E.Play(b, o[1], o[2]))
+                    local id = o[3] and D.HEROES[hero].actions[o[3]] or b.hand[o[1]]
+                    tally[id] = (tally[id] or 0) + 1
+                    assert(o[3] and E.Act(b, o[3], o[2]) or not o[3] and E.Play(b, o[1], o[2]))
                 else E.EndTurn(b) end
                 check(run, b)
                 turns = turns + 1; assert(turns < 3000, "endless fight")
@@ -167,5 +176,15 @@ for _, how in ipairs{"random", "novice", "simple", "good"} do
         local d = {}
         for i = 1, 10 do d[i] = died[i] or 0 end
         io.write(string.format("%-7s %-7s wins %3d%%  turns per win %5.1f  deaths by stop %s\n", how, hero, wins / n * 100 + 0.5, wins > 0 and turns / wins or 0, table.concat(d, " ")))
+    end
+end
+
+if arg[4] then -- how often each ability was used, most used first
+    for _, hero in ipairs(D.HERO_ORDER) do
+        local t, sum = {}, 0
+        for id, c in pairs(D.CARDS) do if c.hero == hero then t[#t + 1] = id; sum = sum + (tally[id] or 0) end end
+        table.sort(t, function(a, b) return (tally[a] or 0) > (tally[b] or 0) end)
+        for i, id in ipairs(t) do t[i] = string.format("%s %.1f", id, (tally[id] or 0) / sum * 100) end
+        io.write(hero, ": ", table.concat(t, ", "), "\n")
     end
 end

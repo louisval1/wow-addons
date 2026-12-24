@@ -46,6 +46,8 @@ local function plate(parent, wide, kind)
             local v = (who[k[1]] or 0) - (k[1] == "power" and base or 0)
             if v ~= 0 then list[#list + 1] = {k[2], v} end
         end
+        if (who.dodge or 0) > 0 then list[#list + 1] = {"wait", "Dodge " .. who.dodge} end
+        if (who.spikes or 0) > 0 then list[#list + 1] = {"phys", "Spikes " .. who.spikes} end
         if who.stun then list[#list + 1] = {"wait", who.stun} end
         local w = 0
         for _, l in ipairs(list) do w = w + (type(l[2]) == "string" and 126 or 66) end
@@ -151,6 +153,51 @@ function F.Create(stage)
     piles:SetScript("OnEnter", function(self) F.Piles(self) end)
     piles:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+    -- the hero's two special moves and the meter that pays for them
+    local A = W.Frame(f, 14, 452, 172, 298, 31)
+    W.Tex(A, "panel", 0, 0, 172, 298, "BACKGROUND")
+    S.charge = W.Bar(A, 14, 16, 144, 22, {1, 0.7, 0.15}, 17)
+    S.moves = {}
+    for k = 1, 2 do
+        local b = W.Frame(A, 12, 48 + (k - 1) * 122, 148, 116, 33, "Button")
+        b.glow = W.Tex(b, "glow", -30, -26, 208, 160, "BACKGROUND", true)
+        b.glow:SetVertexColor(1, 0.8, 0.3)
+        b.pic = W.Tex(b, "actions", 0, 0, 148, 84)
+        b.name = W.Text(b, 16, W.CREAM, -8, 86, 164, 26)
+        b:SetScript("OnClick", function() F.Act(k) end)
+        b:SetScript("OnEnter", function(self)
+            F.act = k; F.Preview()
+            local id = D.HEROES[F.b.hero].actions[k]
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(D.CARDS[id].name)
+            GameTooltip:AddLine(E.Text(id, F.b.ranks[id], F.b, nil, D.CARDS[id].aim and F.target or nil), 1, 1, 1, true)
+            GameTooltip:AddLine("Costs a full meter, no Energy. Each different ability you use in a turn fills the meter by 1.", 0.6, 0.9, 1, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() F.act = nil; F.Preview(); GameTooltip:Hide() end)
+        S.moves[k] = b
+    end
+    F.moves = S.moves
+    -- abilities that last all fight
+    S.last = {}
+    for i = 1, 8 do
+        local b = W.Frame(f, 26 + (i - 1) * 84, 84, 76, 50, 31)
+        b:EnableMouse(true)
+        W.Solid(b, -2, -2, 80, 54, 1, 0.82, 0.2, 1, "BACKGROUND")
+        b.pic = W.Tex(b, "cards2", 0, 0, 76, 50)
+        b:SetScript("OnEnter", function(self)
+            local x = view and view.last[i]
+            if not x then return end
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+            GameTooltip:AddLine(D.CARDS[x.id].name)
+            GameTooltip:AddLine(E.Text(x.id, x.rank), 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        b:Hide()
+        S.last[i] = b
+    end
+
     S.cards = {}
     for i = 1, E.MAX_HAND do
         local c = W.Card(low)
@@ -180,7 +227,7 @@ function F.Create(stage)
     S.fx, S.floats, S.bursts = fx, {}, {}
     for i = 1, 16 do S.floats[i] = {text = W.Text(fx, 40, W.GOLD)}; S.floats[i].text:Hide() end
     for i = 1, 20 do S.bursts[i] = {tex = fx:CreateTexture(nil, "ARTWORK")}; S.bursts[i].tex:Hide() end
-    for i, name in ipairs({"fx_slash", "fx_impact", "fx_fire", "fx_frost", "fx_nature", "fx_shadow", "fx_guard", "fx_power", "ring", "lines"}) do
+    for i, name in ipairs({"fx_slash", "fx_impact", "fx_fire", "fx_frost", "fx_nature", "fx_shadow", "fx_guard", "fx_power", "fx_whirl", "fx_claw", "fx_stun", "fx_drain", "ring", "lines"}) do
         W.Tex(fx, name, i, 0, 1, 1, "BACKGROUND"):SetAlpha(0.01) -- kept in memory, so the first blow of a fight shows too
     end
     -- the strip that slides past when a big ability is used
@@ -391,6 +438,19 @@ local function draw(s, instant)
     S.energy:SetText(h.energy)
     S.stats.power:SetText(h.power)
     for _, k in ipairs({"armor", "fire", "frost", "nature", "shadow"}) do S.stats[k]:SetText(b.st[k] + h.tough) end
+    S.charge:Set(h.charge / E.CHARGE, h.charge >= E.CHARGE and "Ready!" or h.charge .. " / " .. E.CHARGE, instant)
+    for k, m in ipairs(S.moves) do
+        local id = D.HEROES[b.hero].actions[k]
+        local on = h.charge >= E.CHARGE and s.mine
+        if m.id ~= id then m.id = id; W.CardArt(m.pic, id); m.name:SetText(D.CARDS[id].name) end
+        local c = on and 1 or 0.45
+        m.pic:SetVertexColor(c, c, c); m.name:SetAlpha(on and 1 or 0.6); m.glow:SetShown(on)
+    end
+    for i, m in ipairs(S.last) do
+        local x = s.last[i]
+        m:SetShown(x ~= nil)
+        if x then W.CardArt(m.pic, x.id) end
+    end
     S.piles:SetText("Draw pile: " .. s.draw .. "\nDiscard pile: " .. s.discard)
     F.Aim()
     F.Intents()
@@ -426,12 +486,13 @@ function F.Hand()
         if id then
             c.x = x0 + (i - 1) * step
             local d = D.CARDS[id]
-            local can = view.mine and d.cost <= view.h.energy
+            local cost = E.Cost(b, id)
+            local can = view.mine and cost <= view.h.energy
             any = any or can
             c:Set(id, b.ranks[id], E.Text(id, b.ranks[id], b, nil, d.aim and F.target or nil))
             c:SetAlpha(can and 1 or 0.5)
-            c.cost:SetTextColor(unpack(d.cost <= view.h.energy and {1, 1, 1} or W.RED))
-if fresh then c.cx, c.cy, c.late = 1080, c.y + 50, i * 0.05; F.Place(c) end -- dealt from the pile, one by one
+            c.cost:SetTextColor(unpack(cost <= view.h.energy and {1, 1, 1} or W.RED))
+            if fresh then c.cx, c.cy, c.late = 1080, c.y + 50, i * 0.05; F.Place(c) end -- dealt from the pile, one by one
         end
     end
     S.finish:Enable2(view.mine and not busy())
@@ -458,12 +519,13 @@ end
 -- Playing events
 ---------------------------------------------------------------------------
 local function reach(i) return S.foe[i].x - HERO_X - 165 - W.TALL[S.foe[i].id] * 0.3 end -- how far the hero charges
+local CLAWS = {gnoll = true, spinner = true, wyrm = true}
 local HANDLERS = {
     play = function(ev)
         local c = D.CARDS[ev.card]
         local x, y = heroMid()
         local col = c.school and D.SCHOOLS[c.school].color or {0.6, 0.75, 1}
-        if c.cost >= 2 and not F.cutDone then -- the picture first, then the move itself
+        if (c.cost >= 2 or c.x or c.action) and not F.cutDone then -- the picture first, then the move itself
             F.cutDone = true
             cutIn(ev.card, col)
             ns.Sound("boom")
@@ -497,7 +559,8 @@ local HANDLERS = {
         else
             F.blows = (F.blows or 0) + 1
             if F.blows > 1 and S.hero.pose and S.hero.pose.kind == "attack" then S.hero.reach = reach(ev.e); S.hero:Again() end
-            if ev.school == "phys" then film("fx_slash", x - 20, y, hard and 470 or 380, 0.3, false, nil, F.blows % 2 == 0 and 0.9 or -0.15) end
+            if ev.school == "phys" and ev.wide then film("fx_whirl", x, y, hard and 520 or 430, 0.36)
+            elseif ev.school == "phys" then film("fx_slash", x - 20, y, hard and 470 or 380, 0.3, false, nil, F.blows % 2 == 0 and 0.9 or -0.15) end
             film(FILM[ev.school], x, y, hard and 430 or 330, 0.42)
             stop(hard and 0.11 or 0.05)
         end
@@ -516,7 +579,7 @@ local HANDLERS = {
         local x, y = foeMid(ev.e)
         float(x, y - 130, ev.text, D.SCHOOLS[ev.school].color, 27)
         burst("ring", x, y, 220, D.SCHOOLS[ev.school].color, 0.45, 0.7)
-        if ev.text == "Frozen!" or ev.text == "Stunned!" then ns.Sound("break") end
+        if ev.text == "Frozen!" or ev.text == "Stunned!" then ns.Sound("break"); film("fx_stun", x, y - 40, 340, 0.55) end
         return 0.14
     end,
     slain = function(ev)
@@ -554,7 +617,7 @@ local HANDLERS = {
             S.hero:Hurt(speed(), ev.n >= 12)
             if ev.dot or ev.own then burst("glow", x, y, 260, D.SCHOOLS[ev.school].color, 0.4, 0.6)
             else
-                if ev.school == "phys" then film("fx_slash", x + 20, y, 400, 0.3, true) end
+                if ev.school == "phys" then film(CLAWS[foe and foe.id] and "fx_claw" or "fx_slash", x + 20, y, 400, 0.3, true) end
                 film(FILM[ev.school], x + 10, y, ev.n >= 12 and 470 or 350, 0.42, true)
                 stop(ev.n >= 12 and 0.1 or 0.05)
             end
@@ -574,6 +637,13 @@ local HANDLERS = {
         local x, y = heroMid()
         float(x, y - 120, ev.text, D.SCHOOLS[ev.school].color, 28)
         return 0.25
+    end,
+    dodge = function(ev)
+        local x, y = heroMid()
+        film("fx_shadow", x, y, 380, 0.4, true)
+        float(x, y - 70, "Dodged", W.BLUE, 36)
+        ns.Sound("swing")
+        return 0.28
     end,
     guard = function(ev)
         local x, y = heroMid()
@@ -598,6 +668,7 @@ local HANDLERS = {
     end,
     heal = function(ev)
         local x, y = heroMid()
+        film("fx_drain", x, y, 420, 0.5)
         float(x, y - 90, "+" .. ev.n .. " health", W.GREEN, 30)
         return 0.15
     end,
@@ -635,6 +706,7 @@ function F.Update(dt)
         if F.bolt <= 0 then F.bolt = 3 + (F.clock * 7919) % 6 end
         S.flash:SetAlpha(F.bolt < 0.25 and 0.16 * math.abs(math.sin(F.bolt * 25)) or 0)
     end
+    for _, m in ipairs(S.moves) do m.glow:SetAlpha(0.6 + 0.35 * math.sin(F.clock * 5)) end
     S.nudge:SetAlpha(0.65 + 0.35 * math.sin(F.clock * 5))
     for _, p in ipairs(S.fplate) do p.hp.cut:SetAlpha(0.5 + 0.3 * math.sin(F.clock * 8)) end
     S.target:SetAlpha(0.7 + 0.25 * math.sin(F.clock * 4))
@@ -674,7 +746,7 @@ function F.Update(dt)
     end
     while #queue > 0 do
         local ev = table.remove(queue, 1)
-        if ev.k == "play" and not F.cutDone then F.Fly(ev.slot, ev.card) end
+        if ev.k == "play" and ev.slot and not F.cutDone then F.Fly(ev.slot, ev.card) end
         draw(ev.s)
         local h = HANDLERS[ev.k]
         local t = h and h(ev) or 0
@@ -710,6 +782,23 @@ function F.PlaySlot(slot)
     F.Hover()
 end
 
+function F.Act(k)
+    local b = F.b
+    if busy() or not b or not b.mine then return end
+    local id = D.HEROES[b.hero].actions[k]
+    if not E.CanAct(b) then
+        local x, y = heroMid()
+        float(x, y - 60, "The meter is not full", W.RED, 28)
+        return
+    end
+    if not E.Act(b, k, F.target) then return end
+    local used = ns.db.run.used
+    used[id] = (used[id] or 0) + 1
+    F.over = nil
+    flush()
+    F.Hover()
+end
+
 function F.EndTurn()
     if busy() or not F.b or not F.b.mine then return end
     E.EndTurn(F.b)
@@ -730,7 +819,7 @@ end
 function F.Preview()
     local b = F.b
     if not b or not view then return end
-    local after = F.over and not busy() and b.mine and b.hand[F.over] and E.Try(b, F.over, F.target)
+    local after = not busy() and b.mine and (F.act and E.Try(b, nil, F.target, F.act) or F.over and b.hand[F.over] and E.Try(b, F.over, F.target))
     for i, p in ipairs(S.fplate) do
         local e, x = b.e[i], after and after.e[i]
         local n = x and e.hp - x.hp or 0
@@ -785,7 +874,12 @@ end
 -- Opening and closing
 ---------------------------------------------------------------------------
 function F.Open(b, step)
-    F.b, F.target, F.over = b, nil, nil
+    F.b, F.target, F.over, F.act = b, nil, nil, nil
+    if not b.last then -- a fight saved by an older version
+        b.hero, b.last, b.held, b.uses, b.seen, b.hits = ns.db.run.hero, {}, {}, {}, {}, 0
+        b.h.dodge, b.h.spikes, b.h.charge = 0, 0, 0
+        for _, id in ipairs(D.HEROES[b.hero].actions) do b.ranks[id] = step < 5 and 1 or step < 8 and 2 or 3 end
+    end
     queue, wait = {}, 0
     F.cutDone, F.shake, S.cut.t, F.stop, F.actor = nil, 0.01, nil, 0, nil
     S.cut:Hide(); S.flown:Hide(); S.flown.t = nil

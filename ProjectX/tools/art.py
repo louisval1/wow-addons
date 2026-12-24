@@ -324,7 +324,7 @@ def portrait(name, a):
 
 
 def effects():
-    for name in ("slash", "impact", "fire", "frost", "nature", "shadow", "guard", "power"):
+    for name in ("slash", "impact", "fire", "frost", "nature", "shadow", "guard", "power", "whirl", "claw", "stun", "drain"):
         im = source("fx-" + name).convert("RGB")
         out = Image.new("RGB", (1024, 512))
         for i in range(8):
@@ -381,6 +381,20 @@ def cards():
             atlas.paste(fit(pic, 384, 256), (i % 5 * 400, i // 5 * 256))
             i += 1
     save(atlas, "cards")
+    # the second dozen of each hero, in the order of W.MORE_ORDER, and the special moves
+    more = Image.new("RGB", (2048, 2048))
+    i = 0
+    for sheet in ("w3", "w4", "m3", "m4", "r3", "r4"):
+        im = source("cards-" + sheet)
+        for pic in panels(im, 3, 2) if im else blank(6, 384, 256):
+            more.paste(fit(pic, 384, 256), (i % 5 * 400, i // 5 * 256))
+            i += 1
+    save(more, "cards2")
+    moves = Image.new("RGB", (2048, 1024))
+    im = source("actions")
+    for i, pic in enumerate(panels(im, 3, 2) if im else blank(6, 384, 256)):
+        moves.paste(fit(pic, 384, 256), (i % 5 * 400, i // 5 * 256))
+    save(moves, "actions")
 
 
 def gear():

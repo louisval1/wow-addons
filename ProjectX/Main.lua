@@ -80,7 +80,7 @@ ev:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
         local db = ns.InitDB()
         -- 0.1 and 0.2 saves don't fit the rules any more; later ones carry on
-        if db.run and not (db.version or ""):find("^0%.[345]") then db.run = nil end
+        if db.run and not (db.version or ""):find("^0%.[3456]") then db.run = nil end
         db.version = ns.VERSION
         minimapButton()
         ns.Print("prototype " .. ns.VERSION .. " loaded. Type /px to play.")
