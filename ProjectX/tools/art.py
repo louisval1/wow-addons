@@ -12,19 +12,19 @@ SRC, OUT = os.path.join(HERE, "../art-source/anime"), os.path.join(HERE, "../Med
 NEW = os.path.join(HERE, "../art-source/grim") # the richer fantasy look, taking over picture by picture
 CELL, FOOT, TALL = 512, 490, 400
 HEROES = ["krugga", "selwyn", "tazji", "orrun", "maelis"]
-FIGS = HEROES[:3] + ["gnoll", "spinner", "goblin", "wight", "hexer", "golem", "ogre", "skarn", "wyrm", "stalker", "shaman", "treant", "hydra"] + HEROES[3:]
+FIGS = HEROES[:3] + ["gnoll", "spinner", "goblin", "wight", "hexer", "golem", "ogre", "skarn", "kiln", "stalker", "shaman", "treant", "hydra", "heron", "bell"] + HEROES[3:]
 # the enemies' heads in the first frame, in pixels of the painted cell: centre x, centre y and size of the round portrait
 HEADS = {"gnoll": (128, 208, 140), "goblin": (146, 212, 135), "spinner": (140, 372, 150), "wight": (155, 128, 125), "hexer": (122, 208, 145),
-         "golem": (122, 140, 125), "ogre": (174, 172, 130), "skarn": (204, 118, 185), "wyrm": (84, 226, 145),
+         "golem": (122, 140, 125), "ogre": (174, 172, 130), "skarn": (204, 118, 185), "bell": (90, 222, 150), "kiln": (186, 134, 135), "heron": (136, 142, 130),
          "stalker": (131, 141, 130), "shaman": (134, 200, 120), "treant": (152, 210, 140), "hydra": (108, 158, 165),
          "orrun": (184, 115, 150), "maelis": (186, 118, 120)}
 
 # wide frames were painted a little to the right to fit their cell: frame -> source pixels to move back
-SLID = {("fig", "goblin"): {6: 9}, ("fig", "hexer"): {6: 19}, ("fig", "ogre"): {5: 10}, ("fig", "wyrm"): {5: 1, 6: 4},
+SLID = {("fig", "goblin"): {6: 9}, ("fig", "hexer"): {6: 19}, ("fig", "ogre"): {5: 10},
         ("atk", "krugga"): {4: -13, 5: -31}, ("atk", "ogre"): {5: -2}, ("atk", "gnoll"): {5: 22}, ("atk", "skarn"): {5: 14}, ("atk", "hexer"): {5: 13},
-        ("atk", "golem"): {5: 11}, ("atk", "wyrm"): {5: 9}, ("atk", "goblin"): {5: 3}, ("atk", "spinner"): {3: 1}, ("atk", "tazji"): {2: 1, 5: 11}}
+        ("atk", "golem"): {5: 11}, ("atk", "goblin"): {5: 3}, ("atk", "spinner"): {3: 1}, ("atk", "tazji"): {2: 1, 5: 11}}
 # attack sheets are painted smaller, so that the lunges fit: how much
-REACH = {"krugga": .81, "gnoll": .73, "golem": .76, "skarn": .78, "ogre": .81, "goblin": .85, "spinner": .85, "wight": .85, "hexer": .85, "wyrm": .85,
+REACH = {"krugga": .81, "gnoll": .73, "golem": .76, "skarn": .78, "ogre": .81, "goblin": .85, "spinner": .85, "wight": .85, "hexer": .85, "bell": 1, "kiln": 1, "heron": 1,
          "stalker": .79, "shaman": .90, "treant": .85, "hydra": .82, "selwyn": .77, "tazji": .85, "orrun": .79, "maelis": .81}
 PAINTED_FOOT = 470 # the line the feet stand on in a painted cell
 LOOSE = {"selwyn"} # heroes whose own clothes are wider than the armour
@@ -445,11 +445,17 @@ def gear():
         room = Image.new("RGB", (256, 256), pic.getpixel((8, 8))) # so the rim doesn't cut the corners of the picture
         room.paste(pic.resize((232, 232), Image.LANCZOS), (12, 12))
         out.paste(coin(room.convert("RGBA")), (i % 4 * 128, i // 4 * 128))
+    im = source("icons-2") # armor, oil, book, torn page
+    if im:
+        for i, pic in enumerate(panels(im, 2, 2)):
+            pic = fit(pic, 232, 232).convert("RGB")
+            room = Image.new("RGB", (256, 256), pic.getpixel((8, 8))); room.paste(pic, (12, 12))
+            out.paste(coin(room.convert("RGBA")), (i * 128, 384))
     save(out, "icons")
 
 
 def scenes():
-    for name, src in (("bg_canyon", "bg-canyon"), ("bg_keep", "bg-keep"), ("bg_boss", "bg-boss"), ("bg_wilds", "bg-wilds"), ("bg_camp", "bg-camp"), ("key", "key-iron")):
+    for name, src in (("bg_canyon", "bg-canyon"), ("bg_keep", "bg-keep"), ("bg_boss", "bg-boss"), ("bg_wilds", "bg-wilds"), ("bg_camp", "bg-camp"), ("key", "key-bell")):
         cut = source(src.replace("bg-", "front-")) if name.startswith("bg_") else None # the land alone, over a moving sky
         im = cut or source(src) or Image.new("RGB", (1536, 1024), (44, 50, 60))
         im = Image.fromarray(unkey(im)) if cut else im.convert("RGB")
@@ -553,9 +559,7 @@ def painted_chrome():
     panel, buttons = cut("ui-panel", 744, 167, 744, 698), Image.fromarray(unkey(source("ui-buttons")))
     part = lambda x, y, w, h: buttons.crop((x, y, x + w, y + h))
     save(box(cut("ui-card", 410, 26, 716, 972), 80, 206, 286, (48, 11), 512, 512), "card")
-    save(box(panel, 90, 300, 196, (36, 7), 512, 256), "panel")
-    save(box(panel, 90, 1460, 270, (36, 8), 1024, 256), "wide")
-    save(box(panel, 90, 760, 620, (36, 9), 1024, 1024), "panel_big")
+    save(nine(panel.crop((3, 3, 741, 695)), 90, 512, 512, 90), "panel9") # put together from nine pieces in W.Panel, so the corners never stretch
     save(box(part(41, 433, 1452, 141), 60, 900, 88, (141, 88), 1024, 128), "strip")
     save(box(part(58, 139, 673, 177), 80, 240, 56, (177, 56), 512, 128), "button")
     save(box(part(802, 139, 676, 177), 80, 240, 56, (177, 56), 512, 128), "button_dim")
@@ -568,10 +572,8 @@ def chrome():
     P0, P1 = (38, 58, 112, 252), (18, 26, 62, 252)
     if not painted_chrome():
       save(metal(206, 286, 12, 5, (44, 66, 128, 255), (20, 28, 66, 255), 512, 512), "card")
-      save(metal(300, 196, 14, 4, P0, P1, 512, 256), "panel")
+      save(metal(256, 256, 14, 4, P0, P1, 512, 512), "panel9")
       save(metal(900, 88, 14, 4, P0, P1, 1024, 128), "strip")
-      save(metal(1460, 270, 14, 4, P0, P1, 1024, 256), "wide")
-      save(metal(760, 620, 16, 5, (38, 58, 112, 252), (18, 26, 62, 252), 1024, 1024), "panel_big")
       save(metal(240, 56, 14, 4, (255, 104, 72, 255), (206, 38, 62, 255), 512, 128), "button")
       save(metal(240, 56, 14, 4, (96, 108, 140, 255), (64, 74, 106, 255), 512, 128, line=(170, 180, 204)), "button_dim")
       save(metal(40, 40, 10, 3, (66, 98, 178, 255), (34, 50, 106, 255), 128, 128), "button_small")
@@ -585,6 +587,20 @@ def chrome():
     save(dash.resize((64, 32), Image.LANCZOS), "dash")
     save(soft(256, 64, lambda r, x, y: np.clip(1.2 * (1 - r), 0, 1) ** 1.2), "shadow")
     save(soft(256, 256, lambda r, x, y: np.exp(-((r - .8) / .07) ** 2) + .25 * np.exp(-((r - .7) / .16) ** 2)), "ring")
+
+    # the ring under the monster aimed at, seen from the side, and the arrow above it: red and gold inside a dark edge
+    y, x = np.mgrid[0:512, 0:512]
+    rr = np.hypot((x - 255.5) / 256, (y - 255.5) / 256)
+    tick = np.abs(np.sin(np.arctan2(y - 255.5, x - 255.5) * 2)) > .985
+    aim = np.zeros((512, 512, 4), np.uint8)
+    for lo, hi, c in ((.66, .99, (24, 8, 6)), (.70, .95, (232, 52, 28)), (.75, .81, (255, 206, 84))):
+        m = (rr > lo) & (rr < hi); aim[m] = c + (255,)
+    aim[tick & (rr > .56) & (rr < .75)] = (255, 206, 84, 255)
+    save(Image.fromarray(aim).resize((256, 64), Image.LANCZOS), "aim")
+    arrow = Image.new("RGBA", (512, 512)); d = ImageDraw.Draw(arrow)
+    for grow, c in ((34, (24, 8, 6)), (0, (255, 206, 84)), (-34, (232, 52, 28))):
+        d.polygon([(256, 440 + grow * 1.3), (70 - grow * 1.5, 130 - grow), (256, 200 - grow), (442 + grow * 1.5, 130 - grow)], fill=c + (255,))
+    save(arrow.resize((128, 128), Image.LANCZOS), "arrow")
 
     def star(r, x, y):
         th = np.arctan2(y - 127.5, x - 127.5)

@@ -79,6 +79,46 @@ function W.Title(parent, size, color, x, y, w, h, justify)
     return W.Text(parent, size, color, x, y, w, h, justify, "THICKOUTLINE")
 end
 
+-- A framed panel that fills its frame, put together from nine pieces so that the
+-- painted corners keep their shape at every size.
+function W.Panel(f, corner, layer)
+    local c = corner or 26
+    local cut = {0, 90 / 512, 422 / 512, 1}
+    local under = W.Solid(f, 0, 0, 1, 1, 0.008, 0.075, 0.09, 1, layer) -- so no hairline can show between two pieces
+    under:ClearAllPoints(); under:SetPoint("TOPLEFT", f, "TOPLEFT", 5, -5); under:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -5, 5)
+    under:SetDrawLayer(layer or "BACKGROUND", -8)
+    local at = {{"TOPLEFT", "TOP", "TOPRIGHT"}, {"LEFT", "CENTER", "RIGHT"}, {"BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT"}}
+    for row = 1, 3 do
+        for col = 1, 3 do
+            local t = W.Tex(f, "panel9", nil, nil, nil, nil, layer or "BACKGROUND")
+            t:SetTexCoord(cut[col], cut[col + 1], cut[row], cut[row + 1])
+            if row ~= 2 and col ~= 2 then
+                t:SetSize(c, c); t:SetPoint(at[row][col], f, at[row][col], 0, 0)
+            else
+                t:SetPoint("TOPLEFT", f, "TOPLEFT", col == 1 and 0 or c, row == 1 and 0 or -c)
+                if col == 3 then t:ClearAllPoints(); t:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -c); t:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, c); t:SetWidth(c)
+                elseif col == 1 then t:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, c); t:SetWidth(c)
+                elseif row == 3 then t:ClearAllPoints(); t:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", c, 0); t:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -c, 0); t:SetHeight(c)
+                elseif row == 1 then t:SetPoint("TOPRIGHT", f, "TOPRIGHT", -c, 0); t:SetHeight(c)
+                else t:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -c, c) end
+            end
+        end
+    end
+end
+-- Four thin lines around a frame; :SetShown and a colour of their own.
+function W.Edge(f, out, thick, c, layer)
+    local e = {}
+    for i, p in ipairs({{"TOPLEFT", "TOPRIGHT"}, {"BOTTOMLEFT", "BOTTOMRIGHT"}, {"TOPLEFT", "BOTTOMLEFT"}, {"TOPRIGHT", "BOTTOMRIGHT"}}) do
+        local t = f:CreateTexture(nil, layer or "OVERLAY")
+        t:SetColorTexture(c[1], c[2], c[3], 1)
+        for _, q in ipairs(p) do t:SetPoint(q, f, q, q:find("LEFT") and -out or out, q:find("TOP") and out or -out) end
+        if i <= 2 then t:SetHeight(thick) else t:SetWidth(thick) end
+        e[i] = t
+    end
+    function e:SetShown(v) for _, t in ipairs(self) do t:SetShown(v) end end
+    return e
+end
+
 function W.Button(parent, label, x, y, w, h, onClick, small)
     local b = W.Frame(parent, x, y, w, h, nil, "Button")
     b.bg = W.Tex(b, small and "button_small" or "button", 0, 0, w, h, "BACKGROUND")
@@ -114,7 +154,7 @@ end
 -- A health or Break bar with an optional number on it.
 function W.Bar(parent, x, y, w, h, color, size)
     local f = W.Frame(parent, x, y, w, h)
-    W.Solid(f, -2, -2, w + 4, h + 4, 0.78, 0.66, 0.42, 1, "BACKGROUND")
+    W.Solid(f, -2, -2, w + 4, h + 4, 0.36, 0.3, 0.2, 1, "BACKGROUND")
     W.Solid(f, 0, 0, w, h, 0.07, 0.06, 0.06, 1, "BORDER")
     f.lag = W.Tex(f, "bar", 0, 0, w, h, "BORDER")
     f.lag:SetVertexColor(1, 0.9, 0.7, 0.8)
@@ -171,7 +211,7 @@ end
 for i, id in ipairs(W.CARD_ORDER) do AT[id], SHEET[id] = i - 1, "cards" end
 for i, id in ipairs(W.MORE_ORDER) do AT[id], SHEET[id] = i - 1, "cards2" end
 for i, id in ipairs(ns.Data.ITEM_ORDER) do ITEM_AT[id] = i - 1 end
-for i, id in ipairs({"phys", "fire", "frost", "nature", "shadow", "guard", "power", "wait", "health", "gold", "forge", "train"}) do ICON_AT[id] = i - 1 end
+for i, id in ipairs({"phys", "fire", "frost", "nature", "shadow", "guard", "power", "wait", "health", "gold", "forge", "train", "armor", "oil", "book", "page"}) do ICON_AT[id] = i - 1 end
 
 -- top and low cut a strip out of the picture (0 to 1 down its height)
 function W.CardArt(t, id, top, low)
@@ -214,7 +254,7 @@ function W.Item(parent, x, y, size, kind)
     return f
 end
 
-W.CARD_W, W.CARD_H = 206, 286
+W.CARD_W, W.CARD_H = 198, 286
 function W.Card(parent)
     local c = CreateFrame("Button", nil, parent)
     c:SetSize(W.CARD_W, W.CARD_H)
@@ -222,12 +262,15 @@ function W.Card(parent)
     c.glow:SetVertexColor(1, 0.85, 0.35, 0.95)
     c.glow:Hide()
     c.bg = W.Tex(c, "card", 0, 0, W.CARD_W, W.CARD_H, "BORDER")
-    c.art = W.Tex(c, "cards", 11, 11, 184, 100, "ARTWORK")
-    c.edge = W.Solid(c, 11, 111, 184, 4, 0.4, 0.44, 0.5, 1, "ARTWORK")
+    c.art = W.Tex(c, "cards", 11, 11, 176, 100, "ARTWORK")
+    c.edge = W.Solid(c, 11, 111, 176, 4, 0.4, 0.44, 0.5, 1, "ARTWORK")
     c.name = W.Text(c, 19, W.CREAM, 6, 116, W.CARD_W - 12, 28)
-    c.body = W.Text(c, 17, W.CREAM, 10, 146, W.CARD_W - 20, 108, "CENTER", "")
+    c.body = W.Text(c, 17, W.CREAM, 13, 145, W.CARD_W - 26, 106, "CENTER", "")
     c.body:SetJustifyV("TOP")
-    c.rank = W.Text(c, 14, W.DIM, 8, 256, W.CARD_W - 16, 20, "CENTER", "")
+    c.rank = W.Text(c, 14, W.DIM, 12, 252, W.CARD_W - 24, 20, "CENTER", "")
+    c.kind = W.Tex(c, "icons", W.CARD_W - 47, 74, 40, 40, "OVERLAY") -- the kind of damage
+    c.rim = W.Edge(c, 3, 3, W.GOLD); c.rim:SetShown(false)
+    function c:Hot(v) self.glow:SetShown(v); self.rim:SetShown(v) end
     c.coin = W.Tex(c, "cost", -12, -12, 50, 50, "OVERLAY")
     c.cost = W.Text(c, 27, {1, 1, 1}, -12, -13, 50, 50)
     -- text: the finished description; note: replaces the rank line
@@ -235,9 +278,13 @@ function W.Card(parent)
         local d = ns.Data.CARDS[id]
         self.id = id
         W.CardArt(self.art, id, 0.07, 0.86)
+        W.Font(self.name, #d.name > 17 and 12 or #d.name > 14 and 15 or 19)
         self.name:SetText(d.name)
+        W.Font(self.body, #text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") > 50 and 14 or 17, "")
         self.body:SetText(text)
-        self.cost:SetText(d.x and "X" or d.cost)
+        self.cost:SetText(d.x and "X" or ns.Engine.Price(id, rank))
+        self.kind:SetShown(d.school ~= nil)
+        if d.school then W.SetIcon(self.kind, d.school) end
         self.rank:SetText(note or "Rank " .. rank .. (d.once and ", one use" or d.last and ", lasting" or ""))
         local e = d.school and ns.Data.SCHOOLS[d.school].color or {0.5, 0.58, 0.7}
         self.edge:SetColorTexture(e[1], e[2], e[3], 1)
@@ -253,7 +300,7 @@ end
 --   the attack: 8 ready, 9 wind-up, 10 full wind-up, 11 swing, 12 through, 13 impact, 14 follow-through, 15 recover
 -- Worn gear lies over them, piece by piece, as cut by tools/art.py.
 ---------------------------------------------------------------------------
-W.TALL = {krugga = 370, selwyn = 385, tazji = 360, gnoll = 300, spinner = 225, goblin = 230, wight = 345, hexer = 345, golem = 385, ogre = 400, skarn = 440, wyrm = 450,
+W.TALL = {krugga = 370, selwyn = 385, tazji = 360, gnoll = 300, spinner = 225, goblin = 230, wight = 345, hexer = 345, golem = 385, ogre = 400, skarn = 440, kiln = 420, heron = 450, bell = 390,
     stalker = 345, shaman = 330, treant = 400, hydra = 440, orrun = 385, maelis = 365}
 local FOOT = 490 / 512
 local IDLE = {0, 1, 2, 1}
@@ -351,12 +398,13 @@ function W.Figure(parent)
         else self:Play({{5, 0.2 * k, -12, 10}, {6, 0.36 * k, 26, 0, 26}}) end
     end
     function f:Hurt(speed, hard)
-        self.flash, self.shake, self.squash = 1, 1, 0.7
+        local calm = ns.db.settings.calm
+        self.flash, self.shake, self.squash = calm and 0 or 1, calm and 0 or 1, 0.7
         if self.pose and self.pose.kind == "attack" then return end
         self:Play({{3, (hard and 0.42 or 0.3) / (speed or 1), hard and -64 or -34, hard and 14 or 0, 30}})
     end
     function f:Die(speed)
-        self.flash = 1
+        self.flash = ns.db.settings.calm and 0 or 1
         self:Play({{3, 0.16 / (speed or 1), -70, 60, 14}, {3, 0.6 / (speed or 1), -150, -6, 9}}, "die")
     end
     function f:Cheer() if ns.WORN[self.id] then self:Play({{7, 0.2, 0, 46, 13}, {7, 0.2, 0, 0, 15}, {7, 0.18, 0, 26, 13}, {7, 60, 0, 0, 15}}) end end
@@ -405,7 +453,7 @@ function W.Figure(parent)
         self:Frame(n)
         local gone = math.abs(self.x + self.dx - was)
         self.trail = dt > 0 and gone / dt > 900 and self.trail + gone or 0
-        if self.trail > 60 then self.trail = 0; self:Ghost(was) end
+        if self.trail > 60 and not ns.db.settings.calm then self.trail = 0; self:Ghost(was) end
         for _, g in ipairs(self.ghosts) do
             if g.life then
                 g.life = g.life - dt * 2.4

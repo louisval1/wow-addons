@@ -8,7 +8,7 @@ ns.Fight = F
 local GROUND = 694
 local HERO_X = 330
 local LAYOUT = {[1] = {1130}, [2] = {960, 1290}, [3] = {860, 1110, 1360}}
-local HAND_X, HAND_W, HAND_Y = 284, 980, 728
+local HAND_X, HAND_W = 262, 1016
 
 local S = {} -- widgets
 F.S = S
@@ -16,6 +16,7 @@ local view   -- the snapshot now on screen
 local queue, wait = {}, 0
 local function speed() return ns.db.settings.speed end
 local function busy() return #queue > 0 or wait > 0 end
+local function calm() return ns.db.settings.calm end -- less motion, no flashes
 F.Busy = busy
 local function short(id) return D.FOES[id].short or D.FOES[id].name end
 F.Short = short
@@ -29,11 +30,13 @@ local MARKS = {{"poison", "nature"}, {"burn", "fire"}, {"bleed", "phys"}, {"chil
 local function plate(parent, wide, kind)
     local p = W.Frame(parent, 0, 0, wide, 130, 40, kind)
     p.name = W.Text(p, 20, W.CREAM, -40, 44, wide + 80, 26)
+    p.aimed = W.Solid(p, 15, 69, wide - 30, 30, 1, 0.82, 0.2, 1, "BACKGROUND"); p.aimed:Hide() -- a gold border: the hero aims at this one
     p.hp = W.Bar(p, 20, 74, wide - 40, 20, {0.75, 0.16, 0.14}, 16)
     p.shield = W.Icon(p, "guard", -14, 64, 40, "OVERLAY")
     p.guard = W.Text(p, 18, {1, 1, 1}, -14, 65, 40, 40)
+    p.loss = W.Text(p, 20, W.GOLD, wide - 12, 70, 70, 28, "LEFT")
     p.marks = {}
-    for i = 1, 7 do
+    for i = 1, 9 do
         local m = {}
         m.i = W.Tex(p, "icons", 0, 0, 34, 34)
         m.n = W.Text(p, 17, {1, 1, 1}, 0, 0, 34, 34, "LEFT")
@@ -51,16 +54,24 @@ local function plate(parent, wide, kind)
         if who.stun then list[#list + 1] = {"wait", who.stun} end
         local w = 0
         for _, l in ipairs(list) do w = w + (type(l[2]) == "string" and 126 or 66) end
-        local x = (wide - w) / 2
+        local rows = w > wide + 40 and 2 or 1 -- many effects stand in two rows
+        local half = rows == 2 and math.ceil(#list / 2) or #list
+        local function start(a, b)
+            local n = 0
+            for i = a, math.min(b, #list) do n = n + (type(list[i][2]) == "string" and 126 or 66) end
+            return (wide - n) / 2
+        end
+        local x, y = start(1, half), -102
         for i, m in ipairs(self.marks) do
             local l = list[i]
+            if i == half + 1 then x, y = start(half + 1, #list), -138 end
             m.i:SetShown(l ~= nil); m.n:SetShown(l ~= nil)
             if l then
                 W.SetIcon(m.i, l[1])
-                m.i:ClearAllPoints(); m.i:SetPoint("TOPLEFT", self, "TOPLEFT", x, -102)
+                m.i:ClearAllPoints(); m.i:SetPoint("TOPLEFT", self, "TOPLEFT", x, y)
                 m.n:SetWidth(type(l[2]) == "string" and 96 or 34)
                 m.n:SetText(l[2])
-                m.n:ClearAllPoints(); m.n:SetPoint("TOPLEFT", self, "TOPLEFT", x + 37, -102)
+                m.n:ClearAllPoints(); m.n:SetPoint("TOPLEFT", self, "TOPLEFT", x + 37, y)
                 x = x + (type(l[2]) == "string" and 126 or 66)
             end
         end
@@ -72,6 +83,8 @@ end
 function F.Create(stage)
     local f = W.Frame(stage, 0, 0, W.WIDTH, W.HEIGHT, 5)
     F.frame = f
+    f:EnableMouse(true)
+    f:SetScript("OnMouseDown", function() F.Rush() end) -- a click on the scene finishes what is playing
     S.bg = ns.Scenery.New(f, 4)
     local air = W.Frame(f, 0, 0, W.WIDTH, W.HEIGHT, 6)
     S.fogs = {}
@@ -85,11 +98,18 @@ function F.Create(stage)
     S.white:SetAlpha(0)
 
     local ground = W.Frame(f, 0, 0, W.WIDTH, W.HEIGHT, 8)
-    S.target = W.Tex(ground, "ring", 0, 0, 240, 60, "BACKGROUND", true)
-    S.target:SetVertexColor(1, 0.25, 0.15)
+    S.target = W.Tex(ground, "aim", 0, 0, 240, 60, "BACKGROUND")
+    S.arrow = W.Tex(W.Frame(f, 0, 0, W.WIDTH, W.HEIGHT, 41), "arrow", 0, 0, 44, 44)
     S.hero = W.Figure(W.Frame(f, 0, 0, W.WIDTH, W.HEIGHT, 12))
     S.plate = plate(f, 260)
     S.plate.hp.fill:SetVertexColor(0.3, 0.68, 0.24)
+    local me = W.Frame(f, HERO_X - 90, GROUND - 370, 180, 360, 20)
+    for _, x in ipairs({me, S.plate}) do
+        x:EnableMouse(true)
+        x:SetScript("OnEnter", function() F.LookHero() end)
+        x:SetScript("OnLeave", function() F.Look(nil) end)
+        x:SetScript("OnMouseDown", function() F.Rush() end)
+    end
     S.foe, S.fplate = {}, {}
     for i = 1, 3 do
         S.foe[i] = W.Figure(W.Frame(f, 0, 0, W.WIDTH, W.HEIGHT, 13 + i))
@@ -97,10 +117,10 @@ function F.Create(stage)
         S.foe[i].hit = hit
         local p = plate(f, 236, "Button")
         S.fplate[i] = p
-        p.icon = W.Tex(p, "icons", 58, -2, 46, 46)
-        p.num = W.Text(p, 32, {1, 1, 1}, 110, -2, 140, 46, "LEFT")
-        p.move = W.Text(p, 19, W.CREAM, -60, -26, 356, 24)
-        p.loss = W.Text(p, 20, W.GOLD, 224, 70, 60, 28, "LEFT")
+        p.strip = W.Solid(p, -2, -32, 240, 76, 0.03, 0.03, 0.05, 0.72, "BACKGROUND") -- so the next move reads on any sky
+        p.icon = W.Tex(p, "icons", 58, -4, 44, 44)
+        p.num = W.Text(p, 32, {1, 1, 1}, 110, -4, 126, 44, "LEFT")
+        p.move = W.Text(p, 18, W.CREAM, -2, -30, 240, 26, "CENTER", "OUTLINE")
         for _, b in ipairs({hit, p}) do
             b:SetScript("OnClick", function() F.Target(i) end)
             b:SetScript("OnEnter", function() F.Look(i) end)
@@ -120,15 +140,15 @@ function F.Create(stage)
     S.low = low
     -- energy and the hero's numbers
     local L = W.Frame(low, 20, 62, 230, 250, 31)
-    W.Tex(L, "panel", 0, 0, 230, 250, "BACKGROUND")
-    S.orb = W.Tex(L, "cost", 14, 12, 74, 74)
-    S.energy = W.Text(L, 40, {1, 1, 1}, 14, 11, 74, 74)
-    W.Text(L, 20, W.GOLD, 98, 32, 120, 30, "LEFT"):SetText("Energy")
+    W.Panel(L)
+    S.orb = W.Tex(L, "cost", 14, 14, 78, 78)
+    S.energy = W.Text(L, 27, {1, 1, 1}, 10, 14, 86, 76)
+    W.Text(L, 20, W.GOLD, 100, 38, 112, 30, "LEFT"):SetText("Energy")
     S.stats = {}
     for i, k in ipairs({"power", "armor", "fire", "frost", "nature", "shadow"}) do
-        local x, y = 18 + (i - 1) % 2 * 104, 98 + math.floor((i - 1) / 2) * 48
-        W.Icon(L, k == "armor" and "guard" or k, x - 4, y - 3, 44)
-        S.stats[k] = W.Text(L, 23, W.CREAM, x + 46, y, 56, 38, "LEFT")
+        local x, y = 22 + (i - 1) % 2 * 98, 96 + math.floor((i - 1) / 2) * 46
+        W.Icon(L, k, x, y, 42)
+        S.stats[k] = W.Text(L, 23, W.CREAM, x + 48, y + 1, 44, 38, "LEFT")
     end
     local tip = W.Frame(L, 14, 94, 204, 148, 34)
     tip:EnableMouse(true)
@@ -142,29 +162,30 @@ function F.Create(stage)
     tip:SetScript("OnLeave", function() GameTooltip:Hide() end)
     -- end of turn and the piles
     local R = W.Frame(low, 1290, 62, 226, 250, 31)
-    W.Tex(R, "panel", 0, 0, 226, 250, "BACKGROUND")
-    S.finish = W.Button(R, "End turn", 13, 16, 200, 66, function() F.EndTurn() end)
+    W.Panel(R)
+    S.finish = W.Button(R, "End turn", 15, 17, 196, 64, function() F.EndTurn() end)
     S.nudge = W.Tex(S.finish, "glow", -30, -36, 260, 138, "BORDER", true) -- nothing left to play
     S.nudge:SetVertexColor(1, 0.8, 0.3); S.nudge:Hide()
-    S.inc = W.Text(R, 19, W.RED, 10, 94, 206, 56)
-    S.piles = W.Text(R, 17, W.DIM, 10, 158, 206, 76, "CENTER", "")
+    S.inc = W.Text(R, 19, W.RED, 12, 88, 202, 78)
+    S.piles = W.Text(R, 17, W.DIM, 14, 170, 198, 62, "CENTER", "")
 
-    local piles = W.Frame(R, 10, 158, 206, 76, 34)
+    local piles = W.Frame(R, 14, 170, 198, 62, 34)
     piles:EnableMouse(true)
     piles:SetScript("OnEnter", function(self) F.Piles(self) end)
     piles:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     -- the hero's two special moves and the meter that pays for them
-    local A = W.Frame(f, 14, 452, 172, 298, 31)
-    W.Tex(A, "panel", 0, 0, 172, 298, "BACKGROUND")
-    S.charge = W.Bar(A, 14, 16, 144, 22, {1, 0.7, 0.15}, 17)
+    local A = W.Frame(f, 14, 428, 176, 326, 31)
+    W.Panel(A)
+    W.Text(A, 18, W.GOLD, 14, 11, 148, 24):SetText("Special")
+    S.charge = W.Bar(A, 18, 38, 140, 22, {1, 0.7, 0.15}, 17)
     S.moves = {}
     for k = 1, 2 do
-        local b = W.Frame(A, 12, 48 + (k - 1) * 122, 148, 116, 33, "Button")
+        local b = W.Frame(A, 16, 68 + (k - 1) * 122, 144, 116, 33, "Button")
         b.glow = W.Tex(b, "glow", -30, -26, 208, 160, "BACKGROUND", true)
         b.glow:SetVertexColor(1, 0.8, 0.3)
-        b.pic = W.Tex(b, "actions", 0, 0, 148, 84)
-        b.name = W.Text(b, 16, W.CREAM, -8, 86, 164, 26)
+        b.pic = W.Tex(b, "actions", 0, 0, 144, 84)
+        b.name = W.Text(b, 15, W.CREAM, -4, 86, 152, 26)
         b:SetScript("OnClick", function() F.Act(k) end)
         b:SetScript("OnEnter", function(self)
             F.act = k; F.Preview()
@@ -172,7 +193,7 @@ function F.Create(stage)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:AddLine(D.CARDS[id].name)
             GameTooltip:AddLine(E.Text(id, F.b.ranks[id], F.b, nil, D.CARDS[id].aim and F.target or nil), 1, 1, 1, true)
-            GameTooltip:AddLine("Costs a full meter, no Energy. Each different ability you use in a turn fills the meter by 1.", 0.6, 0.9, 1, true)
+            GameTooltip:AddLine("Costs a full meter, no Energy. Each different ability you use in a turn fills the meter by 1. Up to " .. E.CARRY .. " points are kept for the next fight.", 0.6, 0.9, 1, true)
             GameTooltip:Show()
         end)
         b:SetScript("OnLeave", function() F.act = nil; F.Preview(); GameTooltip:Hide() end)
@@ -216,10 +237,11 @@ function F.Create(stage)
     S.flown:SetFrameLevel(57); S.flown:EnableMouse(false); S.flown:Hide()
 
     -- what a monster is weak to, under the mouse
-    local k = W.Frame(f, 0, 0, 420, 150, 58)
-    k.bg = W.Tex(k, "panel", 0, 0, 420, 150, "BACKGROUND")
-    k.name = W.Text(k, 20, W.GOLD, 16, 8, 390, 28, "LEFT")
-    k.body = W.Text(k, 17, W.CREAM, 16, 38, 390, 104, "LEFT", "")
+    local k = W.Frame(f, 0, 0, 460, 150, 61)
+    W.Panel(k)
+    k.name = W.Text(k, 20, W.GOLD, 22, 14, 416, 28, "LEFT")
+    k.body = W.Text(k, 17, W.CREAM, 22, 46, 416, 0, "LEFT", "")
+    if k.body.SetSpacing then k.body:SetSpacing(4) end
     k.body:SetJustifyV("TOP")
     k:Hide()
     S.look = k
@@ -243,6 +265,7 @@ function F.Create(stage)
     S.cut = cut
     S.banner = W.Title(fx, 64, W.GOLD, 168, 40, 1200, 90)
     S.banner:Hide()
+    F.CreateTip(f)
     f:Hide()
 end
 
@@ -273,6 +296,7 @@ local function float(x, y, text, color, size, life)
 end
 
 local function burst(name, x, y, size, color, life, grow, spin)
+    if name == "lines" and calm() then size = 1 end
     local pick = S.bursts[1]
     for _, o in ipairs(S.bursts) do if not o.t then pick = o; break end end
     pick.t, pick.x, pick.y, pick.size, pick.life, pick.grow, pick.spin, pick.to = 0, x, y, size, life or 0.4, grow or 0.6, spin or 0, nil
@@ -304,7 +328,7 @@ local function cutIn(id, color)
     c.name:SetText(D.CARDS[id].name)
     c:SetAlpha(1); c:Show()
 end
-local function shake(n) F.shake = math.max(F.shake or 0, n) end
+local function shake(n) if calm() then return end F.shake = math.max(F.shake or 0, n) end
 local function stop(t) F.stop = math.max(F.stop or 0, t) end -- everything holds still as a blow lands
 -- Dust kicked up from the floor.
 local function dust(x, size, strength)
@@ -375,7 +399,8 @@ local function tickFx(dt)
         if F.bannerT <= 0 then F.bannerT = nil; S.banner:Hide() end
     end
 end
-local function banner(text, color, secs)
+local function banner(text, color, secs, size)
+    S.banner:SetFont(STANDARD_TEXT_FONT, size or 64, "THICKOUTLINE")
     S.banner:SetText(text)
     S.banner:SetTextColor(color[1], color[2], color[3])
     S.banner:SetAlpha(1); S.banner:Show()
@@ -394,7 +419,7 @@ function F.Intents()
         local p, real = S.fplate[i], b.e[i]
         local m, n, times
         if e.hp > 0 and view.mine and not b.over then m, n, times = E.Intent(b, i) end
-        p.icon:SetShown(m ~= nil)
+        p.icon:SetShown(m ~= nil); p.strip:SetShown(m ~= nil)
         p.num:SetText(""); p.move:SetText("")
         if m then
             if real.stun then
@@ -414,11 +439,25 @@ function F.Intents()
     end
     F.Danger(b)
 end
--- The line under End turn: what the next monster turn will cost.
+-- What the next monster turn will cost, Poison and all: under End turn, and on the
+-- hero's own health bar, where the part about to be lost blinks.
 function F.Danger(b)
-    local left, total = E.Incoming(b)
-    S.inc:SetText(not view.mine and "" or total == 0 and "No attacks coming" or left == 0 and "All attacks blocked" or left .. " damage coming" .. (b.h.guard > 0 and "\nafter Guard" or ""))
-    S.inc:SetTextColor(unpack(left > 0 and W.RED or W.GREEN))
+    S.plate.hp:Forecast(nil); S.plate.loss:SetText("")
+    F.deadly = false
+    if not view.mine or b.over then
+        S.inc:SetText(b.over == "won" and "Wins the fight" or ""); S.inc:SetTextColor(unpack(W.GREEN))
+        return
+    end
+    local lost, poison, dead = E.Foresee(b)
+    local _, all = E.Incoming(b)
+    F.deadly = dead
+    S.inc:SetText((lost > 0 and lost .. " damage coming" .. (poison > 0 and (poison == lost and ", all from Poison" or ", " .. poison .. " from Poison") or "") or all == 0 and "No attacks coming" or "All attacks blocked")
+        .. (dead and "\nThis would kill you!" or ""))
+    S.inc:SetTextColor(unpack(lost > 0 and W.RED or W.GREEN))
+    if lost > 0 then
+        S.plate.hp:Forecast(math.max(0, b.h.hp - lost) / b.h.max)
+        S.plate.loss:SetText(dead and "KO" or "-" .. lost); S.plate.loss:SetTextColor(unpack(W.RED))
+    end
 end
 
 local function draw(s, instant)
@@ -445,14 +484,14 @@ local function draw(s, instant)
         end
     end
     S.turn:SetText("Turn " .. math.max(1, s.turn))
-    S.energy:SetText(h.energy)
+    S.energy:SetText(h.energy .. " / " .. E.ENERGY)
     S.stats.power:SetText(h.power)
     for _, k in ipairs({"armor", "fire", "frost", "nature", "shadow"}) do S.stats[k]:SetText(b.st[k] + h.tough) end
     S.charge:Set(h.charge / E.CHARGE, h.charge >= E.CHARGE and "Ready!" or h.charge .. " / " .. E.CHARGE, instant)
     for k, m in ipairs(S.moves) do
         local id = D.HEROES[b.hero].actions[k]
         local on = h.charge >= E.CHARGE and s.mine
-        if m.id ~= id then m.id = id; W.CardArt(m.pic, id); m.name:SetText(D.CARDS[id].name) end
+        if m.id ~= id then m.id = id; W.CardArt(m.pic, id); W.Font(m.name, #D.CARDS[id].name > 14 and 12 or 15); m.name:SetText(D.CARDS[id].name) end
         local c = on and 1 or 0.45
         m.pic:SetVertexColor(c, c, c); m.name:SetAlpha(on and 1 or 0.6); m.glow:SetShown(on)
     end
@@ -473,12 +512,15 @@ function F.Aim()
         F.target = nil
         for i, x in ipairs(view.e) do if x.hp > 0 then F.target = i; break end end
     end
-    S.target:SetShown(F.target ~= nil)
+    S.target:SetShown(F.target ~= nil); S.arrow:SetShown(F.target ~= nil and view.mine)
+    for i, p in ipairs(S.fplate) do p.aimed:SetShown(i == F.target) end
     if F.target then
         local g = S.foe[F.target]
         local w = W.TALL[g.id] * 0.95
         S.target:SetSize(w, w * 0.24)
         W.Center(S.target, S.target:GetParent(), g.x, g.y - 4)
+        S.arrowY = math.max(24, S.fplate[F.target].top - 58)
+        W.Center(S.arrow, S.arrow:GetParent(), g.x, S.arrowY)
     end
 end
 
@@ -486,7 +528,7 @@ end
 function F.Hand()
     local b = F.b
     local n = #view.hand
-    local step = math.min(W.CARD_W + 6, (HAND_W - W.CARD_W) / math.max(1, n - 1))
+    local step = math.min(W.CARD_W + 5, (HAND_W - W.CARD_W) / math.max(1, n - 1))
     local any = false
     local x0 = HAND_X + (HAND_W - (step * (n - 1) + W.CARD_W)) / 2
     for i, c in ipairs(S.cards) do
@@ -506,6 +548,7 @@ function F.Hand()
         end
     end
     S.finish:Enable2(view.mine and not busy())
+    if not F.sure then S.finish:Label("End turn") end
     S.nudge:SetShown(view.mine and not any and not b.over and not busy())
 end
 function F.Place(c)
@@ -529,14 +572,14 @@ end
 -- Playing events
 ---------------------------------------------------------------------------
 local function reach(i) return S.foe[i].x - HERO_X - 165 - W.TALL[S.foe[i].id] * 0.3 end -- how far the hero charges
-local CLAWS = {gnoll = true, spinner = true, wyrm = true, hydra = true}
+local CLAWS = {gnoll = true, spinner = true, bell = true, kiln = true, hydra = true}
 local HANDLERS = {
     play = function(ev)
         local c = D.CARDS[ev.card]
         local x, y = heroMid()
         local col = c.school and D.SCHOOLS[c.school].color or {0.6, 0.75, 1}
-        if (c.cost >= 2 or c.x or c.action) and not F.cutDone then -- the picture first, then the move itself
-            F.cutDone = true
+        if (E.Price(ev.card, F.b.ranks[ev.card]) >= 2 or c.x or c.action) and not F.cutDone and not F.shown[ev.card] then -- once a fight: the picture first, then the move itself
+            F.cutDone = true; F.shown[ev.card] = true
             cutIn(ev.card, col)
             ns.Sound("boom")
             table.insert(queue, 1, ev)
@@ -600,7 +643,7 @@ local HANDLERS = {
         burst("ring", x, y, 300, {1, 0.95, 0.8}, 0.5, 1.4)
         local left = 0
         for _, e in ipairs(ev.s.e) do if e.hp > 0 then left = left + 1 end end
-        if left == 0 then stop(0.3); shake(18); F.white = 0.45; burst("lines", x, y, 820, {1, 1, 1}, 0.45, 0.3)
+        if left == 0 then stop(0.3); shake(18); F.white = calm() and 0 or 0.45; burst("lines", x, y, 820, {1, 1, 1}, 0.45, 0.3)
         else stop(0.12); shake(12) end
         dust(S.foe[ev.e].x, W.TALL[S.foe[ev.e].id] * 0.6)
         ns.Sound("slain")
@@ -687,6 +730,11 @@ local HANDLERS = {
         float(x, y - 90, "+" .. ev.n .. " health", W.GREEN, 30)
         return 0.15
     end,
+    warn = function(ev)
+        banner(ev.text, W.RED, 3.2, 34)
+        ns.Sound("rage")
+        return 0.6
+    end,
     over = function(ev)
         if ev.won then S.hero:Cheer() end
         banner(ev.won and "Victory" or "You have fallen", ev.won and W.GOLD or W.RED, 1.8)
@@ -709,6 +757,7 @@ end
 function F.Update(dt)
     if not F.b then return end
     F.clock = (F.clock or 0) + dt
+    if F.rush then dt = dt * 8; if not busy() then F.rush = nil end end
     local fast = dt * speed()
     local real = dt
     if (F.stop or 0) > 0 then F.stop = F.stop - dt * speed(); fast, real = fast * 0.12, dt * 0.12 end
@@ -718,8 +767,10 @@ function F.Update(dt)
     end
     for _, m in ipairs(S.moves) do m.glow:SetAlpha(0.6 + 0.35 * math.sin(F.clock * 5)) end
     S.nudge:SetAlpha(0.65 + 0.35 * math.sin(F.clock * 5))
-    for _, p in ipairs(S.fplate) do p.hp.cut:SetAlpha(0.5 + 0.3 * math.sin(F.clock * 8)) end
-    S.target:SetAlpha(0.7 + 0.25 * math.sin(F.clock * 4))
+    local blink = calm() and 0.6 or 0.5 + 0.3 * math.sin(F.clock * 8)
+    for _, p in ipairs(S.fplate) do p.hp.cut:SetAlpha(blink) end
+    S.plate.hp.cut:SetAlpha(blink)
+    if S.arrowY and S.arrow:IsShown() and F.target then W.Center(S.arrow, S.arrow:GetParent(), S.foe[F.target].x, S.arrowY + (calm() and 0 or 5 * math.sin(F.clock * 5))) end
     for i = #(F.lands or {}), 1, -1 do -- feet coming down
         local l = F.lands[i]
         l[1] = l[1] - fast
@@ -767,8 +818,9 @@ function F.Update(dt)
     local lean = S.hero.dx
     for _, g in ipairs(S.foe) do if g.on then g:Tick(real); lean = lean + g.dx end end
     F.pan = (F.pan or 0) + (ns.Clamp(-lean * 0.035, -20, 20) - (F.pan or 0)) * math.min(1, dt * 7) -- the view follows a charge
+    if calm() then F.pan = 0 end
     S.bg:Tick(dt, F.pan)
-    S.flash:SetAlpha((S.bg.strike or 0) * 0.2) -- lightning lights the fighters too
+    S.flash:SetAlpha(calm() and 0 or (S.bg.strike or 0) * 0.2) -- lightning lights the fighters too
     S.plate.hp:Tick(dt)
     for _, p in ipairs(S.fplate) do p.hp:Tick(dt) end
     tickFx(fast)
@@ -812,7 +864,17 @@ end
 ---------------------------------------------------------------------------
 -- The player's side
 ---------------------------------------------------------------------------
+-- Plays what is still moving to its end, quickly.
+function F.Rush() if busy() then F.rush = true end end
+function F.NextTarget()
+    if not view then return end
+    for k = 1, 3 do
+        local i = ((F.target or 0) + k - 1) % 3 + 1
+        if view.e[i] and view.e[i].hp > 0 then return F.Target(i) end
+    end
+end
 function F.Target(i)
+    F.Rush()
     if not view or not view.e[i] or view.e[i].hp <= 0 then return end
     F.target = i
     ns.Sound("click")
@@ -821,7 +883,8 @@ end
 
 function F.PlaySlot(slot)
     local b = F.b
-    if busy() or not b or not b.mine or not b.hand[slot] then return end
+    if busy() then return F.Rush() end
+    if not b or not b.mine or not b.hand[slot] then return end
     local id = b.hand[slot]
     if not E.CanPlay(b, slot) then
         local x, y = heroMid()
@@ -831,14 +894,16 @@ function F.PlaySlot(slot)
     if not E.Play(b, slot, F.target) then return end
     local used = ns.db.run.used
     used[id] = (used[id] or 0) + 1
-    F.over = nil
+    F.over, F.sure = nil, nil
+    F.Tip("play")
     flush()
     F.Hover()
 end
 
 function F.Act(k)
     local b = F.b
-    if busy() or not b or not b.mine then return end
+    if busy() then return F.Rush() end
+    if not b or not b.mine then return end
     local id = D.HEROES[b.hero].actions[k]
     if not E.CanAct(b) then
         local x, y = heroMid()
@@ -848,22 +913,31 @@ function F.Act(k)
     if not E.Act(b, k, F.target) then return end
     local used = ns.db.run.used
     used[id] = (used[id] or 0) + 1
-    F.over = nil
+    F.over, F.sure = nil, nil
     flush()
     F.Hover()
 end
 
 function F.EndTurn()
-    if busy() or not F.b or not F.b.mine then return end
+    if busy() then return F.Rush() end
+    if not F.b or not F.b.mine then return end
+    local _, _, dead = E.Foresee(F.b)
+    if dead and not (F.sure and F.clock - F.sure > 0.4) then -- a turn that would kill asks once more
+        F.sure = F.sure or F.clock
+        S.finish:Label("|cffff5040End anyway?|r")
+        ns.Sound("rage")
+        return
+    end
     E.EndTurn(F.b)
-    F.over = nil
+    F.over, F.sure = nil, nil
+    F.Tip("end")
     flush()
     F.Hover()
 end
 
 function F.Hover()
     for i, c in ipairs(S.cards) do
-        c.glow:SetShown(F.over == i and not busy())
+        c:Hot(F.over == i and not busy())
         c:SetFrameLevel(F.over == i and 56 or 32 + i * 2)
     end
     F.Preview()
@@ -898,30 +972,112 @@ function F.Piles(anchor)
     GameTooltip:Show()
 end
 
-local EXPLAIN = {stun = "Loses its next move.", sunder = "Cracked: every hit does %d more.", burn = "Burn: %d Fire damage each turn, falling by 1.",
-    bleed = "Bleed: %d Physical damage each turn, falling by 1.", poison = "Poison: %d Nature damage each turn, falling by 1.",
-    chill = "Chill %d: freezes at 3.", weak = "Weakened: hits for a quarter less.", power = "Hits for %d more."}
+local EXPLAIN = {sunder = "Every hit on it does %d more.", weak = "Weakened: hits for a quarter less. Turns: %d.", power = "Hits for %d more.", guard = "Guard stops the next %d damage."}
+local function gold(t) return "|cffffd133" .. t .. "|r" end
+-- A monster's move in a few words.
+local function says(e, m, n, times)
+    local t = {}
+    if m.n then t[1] = n .. (times > 1 and " x" .. times or "") .. " " .. D.SCHOOLS[m.school].name .. " damage" end
+    if m.poison then t[#t + 1] = "Poison " .. m.poison end
+    if m.weaken then t[#t + 1] = "weakens you" end
+    if m.guard then t[#t + 1] = "gains " .. math.floor(m.guard * e.k + 0.5) .. " Guard" end
+    if m.buff then t[#t + 1] = "gains " .. m.buff .. " Power" end
+    if m.buffall then t[#t + 1] = "all monsters gain " .. m.buffall .. " Power" end
+    if #t == 0 then t[1] = "does nothing" end
+    return m.name .. ", " .. table.concat(t, ", ")
+end
+local function showLook(x, name, t)
+    local k = S.look
+    k.name:SetText(name)
+    k.body:SetText(table.concat(t, "\n"))
+    k:SetHeight(66 + k.body:GetStringHeight())
+    k:ClearAllPoints()
+    k:SetPoint("TOPLEFT", F.frame, "TOPLEFT", ns.Clamp(x - 230, 204, 1066), -math.min(GROUND - 106, W.HEIGHT - 76 - k.body:GetStringHeight()))
+    k:Show()
+end
 function F.Look(i)
     F.looking = i
-    local k = S.look
     local e = i and view and view.e[i]
-    k:SetShown(e and e.hp > 0 or false)
-    if not e or e.hp <= 0 then return end
+    if not e or e.hp <= 0 then S.look:Hide(); return end
     local d = D.FOES[e.id]
-    k.name:SetText(F.Named(e.id, e.trait))
     local t = {}
-    if e.trait then t[#t + 1] = "|cffffd133" .. D.TRAITS[e.trait].name .. ":|r " .. D.TRAITS[e.trait].text end
-    if d.weak then t[#t + 1] = "Weak to |cff60ff50" .. D.SCHOOLS[d.weak].name .. "|r: half as much again" end
-    if d.tough then t[#t + 1] = "Resists |cffff7060" .. D.SCHOOLS[d.tough].name .. "|r: a third less" end
-    for _, s in ipairs({"sunder", "burn", "bleed", "poison", "chill", "weak", "power"}) do
-        if #t < 6 and (e[s] or 0) > 0 then t[#t + 1] = EXPLAIN[s]:format(e[s]) end
+    if view.mine and not F.b.over and F.b.e[i].hp > 0 then
+        local real = F.b.e[i]
+        local m, n, times = E.Intent(F.b, i)
+        if real.stun then t[1] = gold("Next: ") .. real.stun .. ", so it loses its turn."
+        else
+            real.move = real.move % #d.moves + 1 -- a look at the move after this one
+            local m2, n2, t2 = E.Intent(F.b, i)
+            real.move = (real.move - 2) % #d.moves + 1
+            t[1] = gold("Next: ") .. says(e, m, n, times) .. "."
+            t[2] = gold("Then: ") .. says(e, m2, n2, t2) .. "."
+        end
     end
-    k.body:SetText(table.concat(t, "\n"))
-    local hgt = 48 + #t * 22
-    k:SetHeight(hgt)
-    if k.bg then k.bg:SetHeight(hgt) end
-    k:ClearAllPoints()
-    k:SetPoint("TOPLEFT", F.frame, "TOPLEFT", ns.Clamp(S.foe[i].x - 210, 10, 1106), -(GROUND - 106))
+    if e.trait then t[#t + 1] = gold(D.TRAITS[e.trait].name .. ": ") .. D.TRAITS[e.trait].text end
+    local kinds = {}
+    if d.weak then kinds[1] = "Weak to |cff60ff50" .. D.SCHOOLS[d.weak].name .. "|r (half again as much)" end
+    if d.tough then kinds[#kinds + 1] = "resists |cffff7060" .. D.SCHOOLS[d.tough].name .. "|r (a third less)" end
+    if #kinds > 0 then t[#t + 1] = table.concat(kinds, ", ") end
+    local ticks = {}
+    for _, s in ipairs(E.DOTS) do if (e[s] or 0) > 0 then ticks[#ticks + 1] = s:gsub("^%l", string.upper) .. " " .. e[s] end end
+    if #ticks > 0 then t[#t + 1] = table.concat(ticks, ", ") .. ": damage each turn, falling by 1." end
+    for _, s in ipairs({"guard", "sunder", "weak", "power"}) do
+        if (e[s] or 0) > 0 then t[#t + 1] = EXPLAIN[s]:format(e[s]) end
+    end
+    if (e.fed or 0) > 0 then t[#t + 1] = "Its Burn does not fall. Turns: " .. e.fed .. "." end
+    if (e.chill or 0) > 0 then t[#t + 1] = "Chill " .. e.chill .. ": freezes at " .. E.Freezes(e) .. " and loses a turn." end
+    if (e.steady or 0) > 0 then t[#t + 1] = "Can't be stunned or chilled for now. Turns: " .. e.steady .. "." end
+    showLook(S.foe[i].x, F.Named(e.id, e.trait), t)
+end
+-- The same for the hero.
+function F.LookHero()
+    if not view then return end
+    local h, st, t = view.h, F.b.st, {}
+    t[1] = "Power " .. h.power .. ": added to your hits. Armor " .. st.armor + h.tough .. ": taken off Physical hits, up to half."
+    if h.guard > 0 then t[#t + 1] = "Guard stops the next " .. h.guard .. " damage, until your next turn." end
+    if h.dodge > 0 then t[#t + 1] = "Dodge: the next hits on you miss. Hits: " .. h.dodge .. "." end
+    if h.spikes > 0 then t[#t + 1] = "Spikes: a hit your Guard stops in full deals " .. h.spikes .. " back." end
+    if h.poison > 0 then t[#t + 1] = "Poison: " .. h.poison .. " damage as your turn starts. Guard does not stop it." end
+    if h.weak > 0 then t[#t + 1] = "Weakened: your hits do a quarter less. Turns: " .. h.weak .. "." end
+    if h.tough > 0 then t[#t + 1] = "This fight: +" .. h.tough .. " Armor and resistances." end
+    if F.b.oil then t[#t + 1] = "Weapon oil: every hit also counts as " .. D.SCHOOLS[F.b.oil].name .. " against weak spots." end
+    if (F.b.owe or 0) > 0 then t[#t + 1] = "Next turn you have " .. F.b.owe .. " Energy less." end
+    showLook(HERO_X, D.HEROES[F.b.hero].name, t)
+end
+
+---------------------------------------------------------------------------
+-- Four short tips in the first fight
+---------------------------------------------------------------------------
+local TIPS = {
+    {484, 150, "Next moves", "Above each monster is what it does next. The number is what every hit will do to you."},
+    {484, 520, "Your cards", "Click a card to use it. The gem shows its Energy cost, and you get 3 each turn.", "play"},
+    {484, 150, "Aiming", "Click a monster to aim at it. Point at it to see its weak spot."},
+    {1120, 560, "End turn", "When you are done, end your turn. Guard you gained now stops the hits that follow.", "end"},
+}
+function F.CreateTip(f)
+    local t = W.Frame(f, 0, 0, 350, 212, 62)
+    t:EnableMouse(true)
+    W.Panel(t)
+    t.head = W.Text(t, 21, W.GOLD, 22, 16, 220, 30, "LEFT")
+    t.count = W.Text(t, 16, W.DIM, 242, 18, 86, 26, "RIGHT", "")
+    t.body = W.Text(t, 18, W.CREAM, 22, 48, 308, 104, "LEFT", "")
+    t.body:SetJustifyV("TOP")
+    t.next = W.Button(t, "Next", 22, 154, 146, 42, function() F.Tip("next") end)
+    t.skip = W.Button(t, "Skip tips", 182, 154, 146, 42, function() ns.db.tip = #TIPS + 1; t:Hide() end)
+    W.Font(t.next.label, 18); W.Font(t.skip.label, 18)
+    t:Hide()
+    S.tip = t
+end
+-- why: "next", or what the player just did, which can answer the tip by itself.
+function F.Tip(why)
+    local db, t = ns.db, S.tip
+    local now = TIPS[db.tip]
+    if now and why and (why == "next" or now[5] == why) then db.tip = db.tip + 1; now = TIPS[db.tip] end
+    t:SetShown(now ~= nil)
+    if not now then return end
+    t:ClearAllPoints(); t:SetPoint("TOPLEFT", F.frame, "TOPLEFT", now[1], -now[2])
+    t.head:SetText(now[3]); t.body:SetText(now[4]); t.count:SetText(db.tip .. " of " .. #TIPS)
+    t.next:Label(db.tip == #TIPS and "Got it" or "Next")
 end
 
 ---------------------------------------------------------------------------
@@ -929,13 +1085,9 @@ end
 ---------------------------------------------------------------------------
 function F.Open(b, step)
     F.b, F.target, F.over, F.act = b, nil, nil, nil
-    if not b.last then -- a fight saved by an older version
-        b.hero, b.last, b.held, b.uses, b.seen, b.hits = ns.db.run.hero, {}, {}, {}, {}, 0
-        b.h.dodge, b.h.spikes, b.h.charge = 0, 0, 0
-        for _, id in ipairs(D.HEROES[b.hero].actions) do b.ranks[id] = D.Land(step) end
-    end
     queue, wait = {}, 0
     F.cutDone, F.shake, S.cut.t, F.stop, F.actor = nil, 0.01, nil, 0, nil
+    F.shown, F.sure, F.rush = {}, nil, nil
     S.cut:Hide(); S.flown:Hide(); S.flown.t = nil
     for _, c in ipairs(S.cards) do c:Hide() end
     b.ev = b.ev or {}
@@ -956,7 +1108,7 @@ function F.Open(b, step)
         g.hit:SetSize(w, h)
         g.hit:ClearAllPoints()
         g.hit:SetPoint("TOPLEFT", F.frame, "TOPLEFT", g.x - w / 2, -(g.y - h))
-        S.fplate[i].top = math.max(52, g.y - h - 142)
+        S.fplate[i].top = math.max(84, g.y - h - 142)
         S.fplate[i]:At(g.x, S.fplate[i].top)
         S.fplate[i].name:SetText(F.Named(e.id, e.trait))
         g.base = e.trait and D.TRAITS[e.trait].tint or {1, 1, 1}
@@ -993,9 +1145,11 @@ function F.Open(b, step)
     end
     b.ev = {}
     wait = 0.05
+    F.Tip()
 end
 function F.Close()
     F.b, view = nil, nil
+    S.tip:Hide()
     queue, wait = {}, 0
     F.frame:Hide()
 end

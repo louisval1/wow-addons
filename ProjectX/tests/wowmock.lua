@@ -18,7 +18,7 @@ local Region = {}
 Region.__index = Region
 local function new(kind, parent, layer)
     serial = serial + 1
-    local r = setmetatable({kind=kind, parent=parent, layer=layer or "ARTWORK",
+    local r = setmetatable({_kind=kind, parent=parent, layer=layer or "ARTWORK",
         points={}, w=0, h=0, shown=true, alpha=1, scale=1, serial=serial,
         color={1,1,1,1}, coord={0,1,0,1}, scripts={}, events={}}, Region)
     if kind == "Frame" or kind == "Button" then
@@ -35,9 +35,9 @@ M.all = all
 function M.button(text, last)
     local found
     for _, r in ipairs(all) do
-        if r.kind == "FontString" and r.text == text and r:IsVisible() then
+        if r._kind == "FontString" and r.text == text and r:IsVisible() then
             local p = r.parent
-            while p and p.kind ~= "Button" do p = p.parent end
+            while p and p._kind ~= "Button" do p = p.parent end
             if p and not last then return p end
             found = p or found
         end
@@ -114,6 +114,12 @@ function Region:SetWordWrap(v) self.wrap = v end
 function Region:SetJustifyH(v) self.justifyH = v end
 function Region:SetJustifyV(v) self.justifyV = v end
 function Region:GetStringWidth() local t = (self.text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""); return #t * (self.size or 12) * 0.55 end
+function Region:GetStringHeight() -- as many lines as the width needs
+    local n, most = 0, self.w > 0 and self.w / ((self.size or 12) * 0.52) or 1e9
+    for line in ((self.text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") .. "\n"):gmatch("(.-)\n") do n = n + math.max(1, math.ceil(#line / most)) end
+    return n * (self.size or 12) * 1.2
+end
+function Region:SetSpacing() end
 function Region:SetMaxLines() end
 function Region:SetNonSpaceWrap() end
 
@@ -189,7 +195,7 @@ function M.rect(r)
         if pt:find("TOP") then T = ay elseif pt:find("BOTTOM") then B = ay else cy = ay end
     end
     local w, h = r.w * k, r.h * k
-    if r.kind == "FontString" then
+    if r._kind == "FontString" then
         -- Unsized text is as big as its string, like in the client.
         if w == 0 then w = math.min(r:GetStringWidth(), 1e4) end
         if h == 0 then h = (r.size or 12) * 1.2 end
@@ -202,7 +208,7 @@ function M.rect(r)
 end
 
 local function level(r)
-    if r.kind == "Frame" or r.kind == "Button" then return r._lvl or 0 end
+    if r._kind == "Frame" or r._kind == "Button" then return r._lvl or 0 end
     return r.parent and level(r.parent) or 0
 end
 
@@ -225,7 +231,7 @@ function M.dump(root, file)
     local rl, rt = M.rect(root)
     local list = {}
     for _, r in ipairs(all) do
-        if (r.kind == "Texture" or r.kind == "FontString") and r:IsVisible() then
+        if (r._kind == "Texture" or r._kind == "FontString") and r:IsVisible() then
             local under = r.parent
             while under and under ~= root do under = under.parent end
             if under == root then list[#list+1] = r end
@@ -235,8 +241,8 @@ function M.dump(root, file)
         local la, lb = level(a), level(b)
         if la ~= lb then return la < lb end
         local ya, yb = layerOrder[a.layer] or 3, layerOrder[b.layer] or 3
-        if a.kind == "FontString" then ya = ya + .5 end
-        if b.kind == "FontString" then yb = yb + .5 end
+        if a._kind == "FontString" then ya = ya + .5 end
+        if b._kind == "FontString" then yb = yb + .5 end
         if ya ~= yb then return ya < yb end
         return a.serial < b.serial
     end)
@@ -247,14 +253,14 @@ function M.dump(root, file)
         local alpha = r.alpha
         local p = r.parent
         while p do alpha = alpha * p.alpha; p = p.parent end
-        if r.kind == "Texture" and (r.texture or r.solid) then
+        if r._kind == "Texture" and (r.texture or r.solid) then
             local tex = r.texture and tostring(r.texture):gsub("^.*\\", "") or "SOLID"
             if r.solid then c = {c[1]*r.solid[1], c[2]*r.solid[2], c[3]*r.solid[3], r.solid[4]} end
             local cl, ct, cr, cb = clipOf(r, rl, rt)
             out:write(string.format("T\t%s\t%.2f\t%.2f\t%.2f\t%.2f\t%.4f\t%.4f\t%.4f\t%.4f\t%.3f\t%.3f\t%.3f\t%.3f\t%.4f\t%.1f\t%.1f\t%.1f\t%.1f\t%s\n",
                 tex, l - rl, rt - t, rr - l, t - b, r.coord[1], r.coord[2], r.coord[3], r.coord[4],
                 c[1], c[2], c[3], (c[4] or 1) * alpha, r.rotation or 0, cl, ct, cr, cb, r.blend or "BLEND"))
-        elseif r.kind == "FontString" and r.text and r.text ~= "" then
+        elseif r._kind == "FontString" and r.text and r.text ~= "" then
             out:write(string.format("F\t%s\t%.2f\t%.2f\t%.2f\t%.2f\t%.1f\t%.3f\t%.3f\t%.3f\t%.3f\t%s\t%s\t%s\t%s\n",
                 r.text:gsub("\t", " "):gsub("\n", "\\n"), l - rl, rt - t, rr - l, t - b, (r.size or 12) * zoom(r),
                 c[1], c[2], c[3], (c[4] or 1) * alpha, r.justifyH or "CENTER", r.justifyV or "MIDDLE", r.wrap and "wrap" or "",
@@ -288,6 +294,8 @@ _G.time = function() return math.floor(wall) end
 _G.date = function(fmt, t) return os.date(fmt, math.floor(t or wall)) end
 _G.GetCursorPosition = function() return M.cursorX or 0, M.cursorY or 0 end
 _G.IsMouseButtonDown = function() return M.mouseDown end
+_G.IsShiftKeyDown = function() return M.shift or false end
+_G.IsModifierKeyDown = _G.IsShiftKeyDown
 _G.InCombatLockdown = function() return M.combat or false end
 _G.UnitAffectingCombat = function() return M.combat or false end
 _G.IsInInstance = function() if M.instance then return true, (M.instance == true and "party" or M.instance) end return false, "none" end

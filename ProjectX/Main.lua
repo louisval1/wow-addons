@@ -81,13 +81,16 @@ ev:SetScript("OnEvent", function(_, event)
         local db = ns.InitDB()
         -- 0.1 and 0.2 saves don't fit the rules any more; later ones carry on
         if db.run and not (db.version or ""):find("^0%.[3456]") then db.run = nil end
+        if db.run and db.version ~= ns.VERSION then M.Repair(db.run) end
         db.version = ns.VERSION
         minimapButton()
         ns.Print("prototype " .. ns.VERSION .. " loaded. Type /px to play.")
     elseif not ns.db then return
     elseif event == "PLAYER_REGEN_DISABLED" then -- real combat comes first
+        M.Keys(false)
         if ns.db.settings.combatHide and M.window and M.window:IsShown() then reopen = true; M.window:Hide() end
     elseif event == "PLAYER_REGEN_ENABLED" then
+        M.Keys(true)
         if reopen then reopen = nil; if not M.window:IsShown() then M.window:Show() end end
     elseif event == "PLAYER_LOGOUT" then
         if ns.db.run and ns.db.run.b then ns.db.run.b.ev = {} end

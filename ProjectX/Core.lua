@@ -1,6 +1,6 @@
 -- Project X: shared helpers, settings and the playtest log.
 local ADDON, ns = ...
-ns.VERSION = "0.6.0-dev6"
+ns.VERSION = "0.6.0-dev7"
 ns.PATH = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
 
 function ns.Print(msg) print("|cffe04030Project X:|r " .. tostring(msg)) end
@@ -13,11 +13,13 @@ function ns.InitDB()
     if s.sound == nil then s.sound = true end
     if s.combatHide == nil then s.combatHide = true end
     if s.scale == 0.68 then s.scale = nil end -- the old fixed size; no size now means "fit the screen"
-    s.speed = s.speed or 1
+    s.speed = s.speed == 1.6 and 2 or s.speed == 2.5 and 3 or s.speed or 1 -- older builds had other steps
     s.minimap = s.minimap or {angle = 215}
     db.stats = db.stats or {runs = 0, wins = 0, best = 0}
     db.stats.heroes = db.stats.heroes or {}
     db.war = db.war or 0 -- highest War Rank unlocked
+    db.stats.feats = db.stats.feats or {} -- abilities opened by a feat
+    db.tip = db.tip or 1 -- the next of the short tips in the first fight
     db.log = db.log or {}
     ns.db = db
     return db

@@ -8,7 +8,7 @@ local M, F, E, D = ns.Screens, ns.Fight, ns.Engine, ns.Data
 local function shot(n) mock.dump(M.stage, out .. "/" .. n .. ".txt") end
 local function settle() for _ = 1, 900 do mock.advance(0.05); if not F.Busy() then return end end error("never settles") end
 SlashCmdList.PROJECTX("")
-mock.advance(0.3); shot("01-help"); M.help:Hide()
+mock.advance(0.6); M.help:Show(); shot("01-help"); M.help:Hide()
 shot("02-heroes")
 M.hero = hero
 local run = E.NewRun(4242, hero, 0); run.used = {}
@@ -16,6 +16,9 @@ run.roads[1].foes = {"goblin", "gnoll"}
 ns.db.run = run
 M.Refresh(); shot("03-road")
 M.Go(1); settle(); mock.advance(1); shot("04-fight")
+for i = 2, 4 do F.Tip("next"); shot("04-tip" .. i) end
+F.Tip("next"); assert(not F.S.tip:IsShown())
+F.LookHero(); shot("05-hero"); F.Look(nil)
 F.over = 2; F.Hover(); F.Look(1); mock.advance(0.6); shot("05-hover"); F.over = nil; F.Look(nil)
 local function film(name) for i = 1, 6 do mock.advance(0.1, 0.05); shot(name .. "-" .. i) end settle() end
 for i, id in ipairs(run.b.hand) do if D.CARDS[id].aim then F.PlaySlot(i); film("06-play"); break end end
@@ -54,9 +57,11 @@ while run.state ~= "won" and run.state ~= "lost" do
     elseif run.state == "event" then
         shot("8" .. run.step .. "-event-" .. run.event.id); mock.click(M.event.options[1])
         mock.advance(0.2); if run.event and not run.event.done then mock.click(M.event.options[2]) end
+        if M.picker:IsShown() then shot("8" .. run.step .. "-pick"); mock.click(M.picker.cards[1]); mock.click(M.box.go) end
         shot("8" .. run.step .. "-event-done"); mock.press("Move on")
     elseif run.state == "shop" then
-        run.gold = run.gold + 60; M.Refresh(); shot("5" .. run.step .. "-shop")
+        run.gold = run.gold + 60; M.Refresh(); assert(M.shield:IsShown()); shot("5" .. run.step .. "-shop")
+        M.PickCard("forget", function() end); shot("5" .. run.step .. "-forget"); mock.click(M.picker.cards[1]); shot("5" .. run.step .. "-ask"); mock.click(M.box.go)
         mock.press("Move on")
     else
         shot("6" .. run.step .. "-road")
@@ -86,3 +91,22 @@ assert(ns.db.run.b.e[1].hp == hp and not F.Busy())
 mock.fire("PLAYER_REGEN_DISABLED"); assert(not M.window:IsShown())
 mock.fire("PLAYER_REGEN_ENABLED"); assert(M.window:IsShown())
 io.write("save, reopen and combat hiding ok\n")
+-- the fullest screens: a champion with every effect, eight cards, and a turn that would kill
+run = ns.db.run
+F.Close(); run.b = nil; run.step, run.path = 7, {}
+E.MakeRoads(run); run.gear = {weapon = {id = D.HEROES[hero].weapons[1], q = 2, up = 1}}
+run.roads[1] = {kind = "elite", foes = {"ogre"}, trait = "furious", i = 1, to = {1}}
+for _, id in ipairs(E.Pool(run)) do if #run.deck < 20 then E.Learn(run, id) end end
+M.Refresh(); M.Go(1); settle(); mock.advance(1)
+local b, e = run.b, run.b.e[1]
+e.poison, e.burn, e.bleed, e.sunder, e.weak, e.power, e.guard, e.chill, e.steady = 12, 9, 4, 6, 2, 5, 14, 1, 1
+b.h.poison, b.h.weak, b.h.dodge, b.h.spikes, b.h.guard, b.h.hp, b.h.tough = 7, 2, 0, 5, 4, 9, 2
+E.Draw(b, 3); b.ev = {}; F.frame:Hide(); F.b = nil; M.Refresh(); settle(); mock.advance(0.5); shot("95-full")
+F.Look(1); shot("95-look"); F.LookHero(); shot("95-hero"); F.Look(nil)
+if F.deadly then
+    F.EndTurn(); assert(b.turn == 1, "a deadly turn has to ask"); F.EndTurn(); assert(b.turn == 1, "a double-click must not count"); shot("95-deadly")
+    mock.advance(0.6); F.EndTurn(); assert(b.over == "lost"); settle()
+end
+run.state, run.b, run.gold = "road", nil, 90; run.hp = 20; M.inCamp = true; M.Refresh(); shot("96-camp")
+for _, key in ipairs({"ESCAPE", "1", "TAB", "SPACE"}) do M.Key(M.window, key) end
+io.write("full screens ok\n")
