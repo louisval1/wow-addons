@@ -524,17 +524,51 @@ def soft(w, h, fn):
     return Image.fromarray(out)
 
 
+def nine(im, c, w, h, k):
+    """Stretches a painted frame to w x h: the corners (c wide in the painting, k wide here) keep their shape."""
+    sw, sh = im.size
+    out = Image.new("RGBA", (w, h))
+    xs, ys = ((0, c, k, 0), (c, sw - c, w - 2 * k, k), (sw - c, sw, k, w - k)), ((0, c, k, 0), (c, sh - c, h - 2 * k, k), (sh - c, sh, k, h - k))
+    for x0, x1, dw, dx in xs:
+        for y0, y1, dh, dy in ys:
+            out.paste(im.crop((x0, y0, x1, y1)).resize((dw, dh), Image.LANCZOS), (dx, dy))
+    return out
+
+
+def painted_chrome():
+    """Panels, buttons and the card frame from the painted sheets, where they exist."""
+    if not os.path.exists(f"{NEW}/ui-panel.png"): return False
+    def cut(name, x, y, w, h):
+        return Image.fromarray(unkey(source(name))).crop((x, y, x + w, y + h))
+    def box(im, c, w, h, rim, tw, th): # rim: how wide the painted frame is drawn, in game pixels
+        k = max(2, round(c * rim[1] * 2 / rim[0]))
+        return nine(im, c, w * 2, h * 2, k).resize((tw, th), Image.LANCZOS)
+    panel, buttons = cut("ui-panel", 744, 167, 744, 698), Image.fromarray(unkey(source("ui-buttons")))
+    part = lambda x, y, w, h: buttons.crop((x, y, x + w, y + h))
+    save(box(cut("ui-card", 410, 26, 716, 972), 80, 206, 286, (48, 11), 512, 512), "card")
+    save(box(panel, 90, 300, 196, (36, 7), 512, 256), "panel")
+    save(box(panel, 90, 1460, 270, (36, 8), 1024, 256), "wide")
+    save(box(panel, 90, 760, 620, (36, 9), 1024, 1024), "panel_big")
+    save(box(part(41, 433, 1452, 141), 60, 900, 88, (141, 88), 1024, 128), "strip")
+    save(box(part(58, 139, 673, 177), 80, 240, 56, (177, 56), 512, 128), "button")
+    save(box(part(802, 139, 676, 177), 80, 240, 56, (177, 56), 512, 128), "button_dim")
+    save(part(342, 682, 281, 278).resize((128, 128), Image.LANCZOS), "button_small")
+    save(part(886, 654, 328, 330).resize((128, 128), Image.LANCZOS), "cost")
+    return True
+
+
 def chrome():
     P0, P1 = (38, 58, 112, 252), (18, 26, 62, 252)
-    save(metal(206, 286, 12, 5, (44, 66, 128, 255), (20, 28, 66, 255), 512, 512), "card")
-    save(metal(300, 196, 14, 4, P0, P1, 512, 256), "panel")
-    save(metal(900, 88, 14, 4, P0, P1, 1024, 128), "strip")
-    save(metal(1460, 270, 14, 4, P0, P1, 1024, 256), "wide")
-    save(metal(760, 620, 16, 5, (38, 58, 112, 252), (18, 26, 62, 252), 1024, 1024), "panel_big")
-    save(metal(240, 56, 14, 4, (255, 104, 72, 255), (206, 38, 62, 255), 512, 128), "button")
-    save(metal(240, 56, 14, 4, (96, 108, 140, 255), (64, 74, 106, 255), 512, 128, line=(170, 180, 204)), "button_dim")
-    save(metal(40, 40, 10, 3, (66, 98, 178, 255), (34, 50, 106, 255), 128, 128), "button_small")
-    save(metal(54, 54, 27, 4, (255, 190, 52, 255), (244, 104, 30, 255), 128, 128, line=(255, 250, 232)), "cost")
+    if not painted_chrome():
+      save(metal(206, 286, 12, 5, (44, 66, 128, 255), (20, 28, 66, 255), 512, 512), "card")
+      save(metal(300, 196, 14, 4, P0, P1, 512, 256), "panel")
+      save(metal(900, 88, 14, 4, P0, P1, 1024, 128), "strip")
+      save(metal(1460, 270, 14, 4, P0, P1, 1024, 256), "wide")
+      save(metal(760, 620, 16, 5, (38, 58, 112, 252), (18, 26, 62, 252), 1024, 1024), "panel_big")
+      save(metal(240, 56, 14, 4, (255, 104, 72, 255), (206, 38, 62, 255), 512, 128), "button")
+      save(metal(240, 56, 14, 4, (96, 108, 140, 255), (64, 74, 106, 255), 512, 128, line=(170, 180, 204)), "button_dim")
+      save(metal(40, 40, 10, 3, (66, 98, 178, 255), (34, 50, 106, 255), 128, 128), "button_small")
+      save(metal(54, 54, 27, 4, (255, 190, 52, 255), (244, 104, 30, 255), 128, 128, line=(255, 250, 232)), "cost")
     # glows are white, tinted in game
     save(soft(256, 256, lambda r, x, y: np.clip(1 - r, 0, 1) ** 1.8), "glow")
     save(soft(512, 256, lambda r, x, y: np.clip(1 - r, 0, 1) ** 1.3 * (.75 + .25 * np.sin(x / 31 + np.sin(y / 23) * 2))), "fog")
