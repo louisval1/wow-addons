@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0-dev12
+
+- A menu button at the top right, on every page: restart with the same hero and War Rank, choose another hero, read how to play, or close the window. Restarting asks first.
+
 ## 0.6.0-dev11
 
 - Maelis shoots. He used to charge at the monster and cut it like a swordsman; now he draws his bow where he stands, and every hit is an arrow that flies over, with its own sound.

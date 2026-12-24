@@ -552,9 +552,11 @@ def signs():
         line(d, [(18, 70), (92, 70)]); arc(d, 92, 56, 14, -120, 90)
         line(d, [(30, 90), (62, 90)]); arc(d, 62, 101, 11, -90, 130)
     def question(d): arc(d, 64, 46, 21, -170, 60, 8); line(d, [(74.5, 64), (64, 76), (64, 82)], 8); dot(d, 64, 104, 9.5)
+    def bars(d):
+        for y in (36, 64, 92): line(d, [(30, y), (98, y)], 7.5)
     def cross(d): line(d, [(34, 34), (94, 94)], 9); line(d, [(94, 34), (34, 94)], 9)
     out = Image.new("RGBA", (512, 512))
-    for i, (draw, barred) in enumerate(((speed(1), 0), (speed(2), 0), (speed(3), 0), (sound, 0), (mute, 0), (wind, 0), (wind, 1), (question, 0), (cross, 0))):
+    for i, (draw, barred) in enumerate(((speed(1), 0), (speed(2), 0), (speed(3), 0), (sound, 0), (mute, 0), (wind, 0), (wind, 1), (question, 0), (cross, 0), (bars, 0))):
         m = Image.new("L", (big, big)); draw(ImageDraw.Draw(m))
         if barred: # struck out, with a gap beside the bar
             d = ImageDraw.Draw(m)

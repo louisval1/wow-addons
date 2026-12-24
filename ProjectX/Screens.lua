@@ -85,14 +85,15 @@ function M.Create()
     M.CreateEnd(stage)
     M.CreateHelp(stage)
     M.CreateBoxes(stage)
+    M.CreateMenu(stage)
     w:SetScript("OnKeyDown", M.Key)
     w:EnableKeyboard(false) -- when first opened in combat it has to start without
     M.Keys(true)
 
-    local drag = W.Frame(stage, 210, 0, 1080, 18, 90)
+    local drag = W.Frame(stage, 210, 0, 1030, 18, 90)
     drag:EnableMouse(true)
     drag:RegisterForDrag("LeftButton")
-    local held = W.Solid(drag, 0, 0, 1080, 8, 0.9, 0.75, 0.4, 0.5); held:Hide()
+    local held = W.Solid(drag, 0, 0, 1030, 8, 0.9, 0.75, 0.4, 0.5); held:Hide()
     drag:SetScript("OnEnter", function(self)
         held:Show()
         GameTooltip:SetOwner(self, "ANCHOR_CURSOR"); GameTooltip:AddLine("Drag to move the window"); GameTooltip:Show()
@@ -103,7 +104,7 @@ function M.Create()
 
     grip(w, stage)
 
-    local bar = W.Frame(stage, 1297, 6, 237, 46, 98)
+    local bar = W.Frame(stage, 1250, 6, 284, 46, 98)
     -- a symbol; pointing at it tells its name, how it is set and what a click does
     local function small(sign, x, tip, fn)
         local b = W.Button(bar, "", x, 0, 44, 44, fn, true)
@@ -120,23 +121,24 @@ function M.Create()
         return b
     end
     local s = ns.db.settings
-    M.speedB = small("speed1", 0, function() return "Fight speed: " .. s.speed .. "x", "Click for " .. s.speed % 3 + 1 .. "x." end, function(b)
+    M.menuB = small("menu", 0, function() return "Menu", "Restart, choose another hero, or close the game." end, function() M.ShowMenu(not M.menu:IsShown()) end)
+    M.speedB = small("speed1", 47, function() return "Fight speed: " .. s.speed .. "x", "Click for " .. s.speed % 3 + 1 .. "x." end, function(b)
         s.speed = s.speed % 3 + 1
         M.Labels(); b:enter()
     end)
-    M.soundB = small("sound", 47, function() return "Sound: " .. (s.sound and "on" or "off"), "Click to turn it " .. (s.sound and "off." or "on.") end, function(b)
+    M.soundB = small("sound", 94, function() return "Sound: " .. (s.sound and "on" or "off"), "Click to turn it " .. (s.sound and "off." or "on.") end, function(b)
         s.sound = not s.sound
         M.Labels(); b:enter()
     end)
-    M.calmB = small("motion", 94, function()
+    M.calmB = small("motion", 141, function()
         if s.calm then return "Motion: reduced", "Less motion and no flashes. Click for full motion." end
         return "Motion: full", "Click for less motion and no flashes."
     end, function(b)
         s.calm = not s.calm
         M.Labels(); b:enter()
     end)
-    small("help", 141, function() return "How to play", "Click to open or close the help page." end, function() M.help:SetShown(not M.help:IsShown()) end)
-    small("close", 188, function() return "Close", "Your run is kept; WoW saves it when you log out." end, function() M.Toggle() end)
+    small("help", 188, function() return "How to play", "Click to open or close the help page." end, function() M.help:SetShown(not M.help:IsShown()) end)
+    small("close", 235, function() return "Close", "Your run is kept; WoW saves it when you log out." end, function() M.Toggle() end)
     M.Labels()
 
     w:SetScript("OnUpdate", function(_, dt)
@@ -186,7 +188,7 @@ local function page(name, f) PAGES[name] = f; M[name] = f; f:Hide(); return f en
 function M.Refresh()
     local run = ns.db.run
     M.Hold(0.4)
-    M.box:Hide(); M.picker:Hide()
+    M.box:Hide(); M.picker:Hide(); M.menu:Hide()
     M.BagFull()
     for _, p in pairs(PAGES) do p:Hide() end
     if run and run.state == "fight" and run.b then
@@ -328,14 +330,15 @@ function M.Key(w, key)
     local used = true
     if key == "ESCAPE" then
         if M.report and M.report:IsShown() then M.report:Hide()
+        elseif M.menu:IsShown() then M.menu:Hide()
         elseif M.box:IsShown() then M.box:Hide()
         elseif M.picker:IsShown() then M.picker:Hide()
         elseif M.help:IsShown() then M.help:Hide()
         elseif M.note:IsShown() then M.note:Hide()
         else used = false end
-    elseif not IsModifierKeyDown() and OURS[key] and (M.shield:IsShown() or GetTime() - (M.fought or -9) < 1.5 or F.frame:IsShown() and (M.box:IsShown() or M.help:IsShown())) then
+    elseif not IsModifierKeyDown() and OURS[key] and (M.shield:IsShown() or GetTime() - (M.fought or -9) < 1.5 or F.frame:IsShown() and (M.box:IsShown() or M.help:IsShown() or M.menu:IsShown())) then
         if M.shield:IsShown() then M.held = math.max(M.held, M.quiet) end -- pressed for the fight: neither the game nor the character gets it
-    elseif not F.b or not F.frame:IsShown() or M.box:IsShown() or M.help:IsShown() or M.report and M.report:IsShown() or M.shield:IsShown() or IsModifierKeyDown() then used = false
+    elseif not F.b or not F.frame:IsShown() or M.box:IsShown() or M.help:IsShown() or M.menu:IsShown() or M.report and M.report:IsShown() or M.shield:IsShown() or IsModifierKeyDown() then used = false
     elseif key:match("^[1-8]$") then F.PlaySlot(tonumber(key), key)
     elseif key == "9" then F.Act(1)
     elseif key == "0" then F.Act(2)
@@ -450,13 +453,7 @@ function M.CreateHeroes(stage)
     p.more = W.Button(p, "+", 946, 900, 44, 44, function() M.war = M.war + 1; M.ShowHeroes() end, true)
     p.go = W.Button(p, "Begin", 1210, 906, 290, 78, function()
         if not D.Unlocked(M.hero, ns.db.stats) then return end
-        local run = E.NewRun(math.floor((time() * 97 + GetTime() * 1000) % 2147483646), M.hero, M.war, M.Shut(M.hero))
-        run.used = {}
-        E.Begin(run)
-        ns.db.run = run
-        ns.db.lastHero = M.hero
-        ns.Log("run", M.hero, "war " .. M.war, run.rng)
-        M.Refresh()
+        M.Begin()
     end)
     p.stats = W.Text(p.text, 18, W.DIM, 48, 896, 380, 34, "LEFT")
     p.feats = W.Button(p, "", 44, 936, 340, 56, function()
@@ -467,6 +464,16 @@ function M.CreateHeroes(stage)
         M.Note("Abilities to earn as " .. D.HEROES[M.hero].name, table.concat(t, "\n"))
     end)
     W.Font(p.feats.label, 19)
+end
+-- A fresh run with the chosen hero and War Rank.
+function M.Begin()
+    local run = E.NewRun(math.floor((time() * 97 + GetTime() * 1000) % 2147483646), M.hero, M.war, M.Shut(M.hero))
+    run.used = {}
+    E.Begin(run)
+    ns.db.run = run
+    ns.db.lastHero = M.hero
+    ns.Log("run", M.hero, "war " .. M.war, run.rng)
+    M.Refresh()
 end
 -- The abilities whose feat has not been done yet; they stay out of the rewards.
 function M.Shut(hero)
@@ -1415,6 +1422,41 @@ function M.CreateHelp(stage)
     if n.text.SetSpacing then n.text:SetSpacing(6) end
     W.Button(n, "Close", 250, 298, 220, 58, function() v:Hide() end)
     M.note, v.title, v.text = v, n.title, n.text
+end
+
+-- The menu behind the first button at the top right, there on every page.
+function M.CreateMenu(stage)
+    M.menu = veil(stage, 93)
+    local m = W.Frame(M.menu, 548, 230, 440, 520, 94)
+    m:EnableMouse(true)
+    W.Panel(m, 32)
+    W.Title(m, 40, W.GOLD, 30, 26, 380, 54):SetText("Menu")
+    -- hero: who starts the next run, or nothing for the page where a hero is chosen
+    local function over(title, text, go, hero)
+        local run = ns.db.run
+        local function fn()
+            ns.Log("gave up", "stop " .. run.step)
+            M.inCamp, ns.db.run = nil, nil
+            M.hero, M.war = run.hero, run.war
+            if hero then M.Begin() else M.Refresh() end
+        end
+        M.menu:Hide()
+        if run.state == "won" or run.state == "lost" then fn() -- nothing left to lose
+        else M.Ask(title, text, "Keep playing", go, fn) end
+    end
+    local function row(i, label, fn) return W.Button(m, label, 50, 98 + (i - 1) * 78, 340, 64, fn) end
+    row(1, "Back to the game", function() M.menu:Hide() end)
+    M.again = row(2, "Restart", function()
+        over("Restart?", "This run is lost. You start again from the first stop as " .. D.HEROES[ns.db.run.hero].name .. ", War Rank " .. ns.db.run.war .. ".", "Restart", true)
+    end)
+    M.other = row(3, "Choose another hero", function() over("Leave this run?", "Your hero, gear and abilities of this run are lost.", "Leave") end)
+    row(4, "How to play", function() M.menu:Hide(); M.help:Show() end)
+    row(5, "Close the window", function() M.menu:Hide(); M.Toggle() end)
+end
+function M.ShowMenu(on)
+    M.help:Hide(); M.box:Hide(); M.note:Hide()
+    M.again:Enable2(ns.db.run ~= nil); M.other:Enable2(ns.db.run ~= nil)
+    M.menu:SetShown(on)
 end
 
 function M.Report()

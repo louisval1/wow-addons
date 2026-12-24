@@ -248,7 +248,7 @@ function W.SetIcon(t, id)
     t:SetTexCoord(l + 0.004, l + 0.246, y + 0.004, y + 0.246)
 end
 -- The symbols on the small buttons at the top right.
-W.SIGNS = {speed1 = 0, speed2 = 1, speed3 = 2, sound = 3, mute = 4, motion = 5, still = 6, help = 7, close = 8}
+W.SIGNS = {speed1 = 0, speed2 = 1, speed3 = 2, sound = 3, mute = 4, motion = 5, still = 6, help = 7, close = 8, menu = 9}
 function W.SetSign(t, id)
     local i = W.SIGNS[id]
     local l, y = i % 4 / 4, math.floor(i / 4) / 4

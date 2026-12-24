@@ -83,6 +83,7 @@ mock.advance(0.5); shot("90-end")
 M.Report(); shot("91-report"); M.report:Hide()
 io.write("run ", run.state, ", ", turns, " moves, ", #ns.db.log, " log lines\n")
 if hero == "maelis" then -- an archer keeps the distance, and every hit is an arrow that lands before it hurts
+    local done = ns.db.run
     local run = E.NewRun(5, hero, 0); run.used = {}; ns.db.run = run; M.inCamp = nil; M.Refresh()
     run.roads = {{kind = "fight", foes = {"gnoll", "goblin"}}}; M.Go(1); settle()
     for _, id in ipairs({"shot", "volley", "rico"}) do
@@ -99,7 +100,20 @@ if hero == "maelis" then -- an archer keeps the distance, and every hit is an ar
         settle()
         assert(far < 40, "the archer runs"); assert(arrows == (id == "shot" and 1 or id == "rico" and 2 or 4), id .. " arrows: " .. arrows)
     end
-    ns.db.run = nil
+    ns.db.run = done; M.Refresh()
+end
+-- the menu: restart from any page
+mock.click(M.menuB); shot("95-menu"); assert(M.menu:IsShown()); mock.click(M.again)
+if M.box:IsShown() then mock.click(M.box.go) end
+assert(ns.db.run.hero == hero and ns.db.run.step == 1 and not M.menu:IsShown())
+mock.click(M.event.options[1]); mock.press("Set out"); M.inCamp = nil; M.Go(1); settle()
+do
+    local before = ns.db.run
+    F.PlaySlot(1); mock.click(M.menuB); shot("96-menu-fight"); mock.click(M.again); assert(M.box:IsShown()); shot("97-restart"); mock.click(M.box.stay); assert(ns.db.run == before)
+    mock.click(M.menuB); mock.click(M.again); mock.advance(1); mock.click(M.box.go)
+    assert(ns.db.run ~= before and ns.db.run.hero == hero and ns.db.run.war == before.war and not F.frame:IsShown())
+    mock.click(M.menuB); mock.click(M.other); mock.advance(1); mock.click(M.box.go); assert(not ns.db.run)
+    mock.click(M.menuB); assert(not M.again.on); mock.click(M.again); assert(M.menu:IsShown() and not M.box:IsShown()); M.menu:Hide()
 end
 -- save and load in the middle of a fight
 for _, id in ipairs({"krugga", "selwyn"}) do ns.db.stats.heroes[id] = ns.db.stats.heroes[id] or {runs = 1, wins = 1, best = D.STEPS} end -- so that an Epic hero is open
