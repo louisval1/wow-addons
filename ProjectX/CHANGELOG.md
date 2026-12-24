@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev10
+
+- The panel above a monster says in words what its next move does beside the damage, such as "+ weakens you for 2 turns", and nothing is cut off. A monster that is getting ready says so: "Nothing this turn, then 18 Fire damage".
+- The buttons at the top right are symbols instead of cut-off words: speed, sound, motion, help and close. Point at one to read its name and how it is set.
+
 ## 0.6.0-dev9
 
 - The card under the mouse only rises; the yellow frame around it is gone.

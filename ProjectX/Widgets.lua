@@ -57,11 +57,22 @@ function W.Font(t, size, flags)
     t.asked, t.flags = size, flags or "OUTLINE"
     t:SetFont(STANDARD_TEXT_FONT, size <= 19 and size + 4 or math.max(size, 23), t.flags)
 end
+-- How wide the longest line of a text is when nothing cuts it.
+function W.Wide(t)
+    local text, most = t:GetText() or "", 0
+    local lines = text:find("\n") and text or nil
+    for line in (text .. "\n"):gmatch("(.-)\n") do
+        if lines then t:SetText(line) end
+        most = math.max(most, t.GetUnboundedStringWidth and t:GetUnboundedStringWidth() or t:GetStringWidth())
+    end
+    if lines then t:SetText(text) end
+    return most
+end
 -- Steps the writing down until its longest line fits, instead of ending in dots.
 function W.Fit(t, width)
     local size = t.asked <= 19 and t.asked + 4 or math.max(t.asked, 23)
     t:SetFont(STANDARD_TEXT_FONT, size, t.flags)
-    while size > 12 and (t.GetUnboundedStringWidth and t:GetUnboundedStringWidth() or t:GetStringWidth()) > width do
+    while size > 12 and W.Wide(t) > width do
         size = size - 1
         t:SetFont(STANDARD_TEXT_FONT, size, t.flags)
     end
@@ -235,6 +246,13 @@ function W.SetIcon(t, id)
     local i = ICON_AT[id]
     local l, y = i % 4 / 4, math.floor(i / 4) / 4
     t:SetTexCoord(l + 0.004, l + 0.246, y + 0.004, y + 0.246)
+end
+-- The symbols on the small buttons at the top right.
+W.SIGNS = {speed1 = 0, speed2 = 1, speed3 = 2, sound = 3, mute = 4, motion = 5, still = 6, help = 7, close = 8}
+function W.SetSign(t, id)
+    local i = W.SIGNS[id]
+    local l, y = i % 4 / 4, math.floor(i / 4) / 4
+    t:SetTexCoord(l, l + 0.25, y, y + 0.25)
 end
 W.TINT = {bleed = {1, 0.45, 0.4}, weak = {0.6, 0.8, 1}} -- two that share a picture with something else
 -- The same picture inside a line of text.

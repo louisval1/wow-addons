@@ -8,6 +8,7 @@ local M, F, E, D = ns.Screens, ns.Fight, ns.Engine, ns.Data
 local function shot(n) mock.dump(M.stage, out .. "/" .. n .. ".txt") end
 local function settle() for _ = 1, 900 do mock.advance(0.05); if not F.Busy() then mock.advance(0.6, 0.05); return end end error("never settles") end
 SlashCmdList.PROJECTX("")
+for _, b in ipairs({M.speedB, M.soundB, M.calmB}) do for _ = 1, 6 do b:GetScript("OnEnter")(b); mock.click(b) end; b:GetScript("OnLeave")(b) end -- every setting has its symbol and tip
 mock.advance(0.6); M.help:Show(); shot("01-help"); M.help:Hide()
 shot("02-heroes")
 M.hero = hero

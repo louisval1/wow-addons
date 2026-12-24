@@ -121,6 +121,7 @@ function F.Create(stage)
         p.icon = W.Tex(p, "icons", 58, -4, 44, 44)
         p.num = W.Text(p, 32, {1, 1, 1}, 110, -4, 126, 44, "LEFT")
         p.move = W.Text(p, 18, W.CREAM, -2, -30, 240, 26, "CENTER", "OUTLINE")
+        p.also = W.Text(p, 14, W.CREAM, 0, -4, 170, 44, "LEFT", "OUTLINE") -- whatever else the move does, in words
         for _, b in ipairs({hit, p}) do
             b:SetScript("OnClick", function() F.Target(i) end)
             b:SetScript("OnEnter", function() F.Look(i) end)
@@ -416,6 +417,16 @@ end
 local function foeMid(i) return S.foe[i].x, S.foe[i].y - W.TALL[S.foe[i].id] * 0.5 end
 local function heroMid() return HERO_X, GROUND - W.TALL[S.hero.id] * 0.55 end
 
+local function turns(n) return n == 1 and "1 turn" or n .. " turns" end
+-- Everything a move does beside its number, in one or two short lines.
+local function also(m, k, first)
+    local t = {}
+    if m.weaken then t[#t + 1] = "weakens you\nfor " .. turns(m.weaken) end
+    if m.poison then t[#t + 1] = "Poison " .. m.poison end
+    if m.guard and first ~= "guard" then t[#t + 1] = "gains " .. math.floor(m.guard * k + 0.5) .. " Guard" end
+    if m.buff and first ~= "power" then t[#t + 1] = "gains " .. m.buff .. " Power" end
+    return #t > 0 and "+ " .. table.concat(t, "\n+ ") or ""
+end
 function F.Intents()
     local b = F.b
     for i, e in ipairs(view.e) do
@@ -423,28 +434,45 @@ function F.Intents()
         local m, n, times
         if e.hp > 0 and view.mine and not b.over then m, n, times = E.Intent(b, i) end
         p.icon:SetShown(m ~= nil); p.strip:SetShown(m ~= nil)
-        p.num:SetText(""); p.move:SetText("")
+        p.num:SetText(""); p.move:SetText(""); p.also:SetText("")
         if m then
+            p.num:SetTextColor(1, 1, 1)
+            p.move:SetText(m.name)
             if real.stun then
-                W.SetIcon(p.icon, "wait"); p.move:SetText(real.stun .. ": loses its turn")
+                W.SetIcon(p.icon, "wait"); p.also:SetText(real.stun .. ":\nloses its turn")
             elseif m.n then
                 W.SetIcon(p.icon, m.school)
                 p.num:SetText(n .. (times > 1 and " x" .. times or ""))
                 p.num:SetTextColor(unpack(D.SCHOOLS[m.school].color))
-                p.move:SetText(m.name .. (m.poison and " + Poison" or m.weaken and " + Weaken" or ""))
+                p.also:SetText(also(m, real.k))
+            elseif m.wait then -- the blow it is getting ready for
+                W.SetIcon(p.icon, "wait")
+                local now = real.move
+                real.move = E.After(real)
+                local m2, n2, t2 = E.Intent(b, i)
+                real.move = now
+                p.also:SetText("Nothing this turn," .. (m2 and m2.n and "\nthen " .. n2 .. (t2 > 1 and " x" .. t2 or "") .. " " .. D.SCHOOLS[m2.school].name .. " damage" or "\nthen " .. m2.name))
+            elseif m.guard then
+                W.SetIcon(p.icon, "guard")
+                p.num:SetText(math.floor(m.guard * real.k + 0.5))
+                local rest = also(m, real.k, "guard")
+                p.also:SetText("Guard" .. (rest ~= "" and "\n" .. rest or ""))
             else
-                W.SetIcon(p.icon, m.wait and "wait" or m.guard and "guard" or "power")
-                p.num:SetText(m.guard and math.floor(m.guard * real.k + 0.5) or m.buff and "+" .. m.buff or m.buffall and "+" .. m.buffall or "")
-                p.num:SetTextColor(1, 1, 1)
-                p.move:SetText(m.name)
-                if m.wait then -- the blow it is getting ready for
-                    local now = real.move
-                    real.move = E.After(real)
-                    local m2, n2, t2 = E.Intent(b, i)
-                    real.move = now
-                    if m2 and m2.n then p.num:SetText("then " .. n2 .. (t2 > 1 and " x" .. t2 or "")) end
-                end
+                W.SetIcon(p.icon, "power")
+                p.num:SetText("+" .. (m.buff or m.buffall))
+                p.also:SetText(m.buffall and "Power for\nall monsters" or "Power")
             end
+            -- icon, number and words side by side, in the middle of the panel
+            local wn, wa = W.Wide(p.num), 0
+            if p.also:GetText() ~= "" then W.Fit(p.also, 166); wa = math.min(170, W.Wide(p.also)) + 8 end
+            W.Fit(p.move, 232)
+            local all = 44 + (wn > 0 and wn + 8 or 0) + wa
+            local x = 118 - all / 2
+            p.icon:ClearAllPoints(); p.icon:SetPoint("TOPLEFT", p, "TOPLEFT", x, 4)
+            p.num:ClearAllPoints(); p.num:SetPoint("TOPLEFT", p, "TOPLEFT", x + 52, 4)
+            p.also:ClearAllPoints(); p.also:SetPoint("TOPLEFT", p, "TOPLEFT", x + 52 + (wn > 0 and wn + 8 or 0), 4)
+            local wide = math.max(240, all + 20)
+            p.strip:ClearAllPoints(); p.strip:SetPoint("TOPLEFT", p, "TOPLEFT", 118 - wide / 2, 32); p.strip:SetSize(wide, 76)
         end
     end
     F.Danger(b)
@@ -1137,7 +1165,7 @@ local function says(e, m, n, times)
     local t = {}
     if m.n then t[1] = n .. (times > 1 and " x" .. times or "") .. " " .. D.SCHOOLS[m.school].name .. " damage" end
     if m.poison then t[#t + 1] = "Poison " .. m.poison end
-    if m.weaken then t[#t + 1] = "weakens you" end
+    if m.weaken then t[#t + 1] = "weakens you for " .. turns(m.weaken) end
     if m.guard then t[#t + 1] = "gains " .. math.floor(m.guard * e.k + 0.5) .. " Guard" end
     if m.buff then t[#t + 1] = "gains " .. m.buff .. " Power" end
     if m.buffall then t[#t + 1] = "all monsters gain " .. m.buffall .. " Power" end

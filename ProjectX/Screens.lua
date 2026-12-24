@@ -104,26 +104,39 @@ function M.Create()
     grip(w, stage)
 
     local bar = W.Frame(stage, 1297, 6, 237, 46, 98)
-    local function small(label, x, tip, fn)
-        local b = W.Button(bar, label, x, 0, 44, 44, fn, true)
+    -- a symbol; pointing at it tells its name, how it is set and what a click does
+    local function small(sign, x, tip, fn)
+        local b = W.Button(bar, "", x, 0, 44, 44, fn, true)
+        b.sign = W.Tex(b, "signs", 4, 4, 36, 36, "ARTWORK")
+        W.SetSign(b.sign, sign)
         b.enter = function(self)
+            local name, more = tip()
             GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
-            GameTooltip:AddLine(type(tip) == "function" and tip() or tip)
+            GameTooltip:AddLine(name)
+            GameTooltip:AddLine(more, 1, 1, 1, true)
             GameTooltip:Show()
         end
         b.leave = function() GameTooltip:Hide() end
         return b
     end
     local s = ns.db.settings
-    local function onOff(v) return v and "on" or "off" end
-    M.speedB = small("", 0, function() return "Animation speed: " .. s.speed end, function(b)
+    M.speedB = small("speed1", 0, function() return "Fight speed: " .. s.speed .. "x", "Click for " .. s.speed % 3 + 1 .. "x." end, function(b)
         s.speed = s.speed % 3 + 1
         M.Labels(); b:enter()
     end)
-    M.soundB = small("", 47, function() return "Sound: " .. onOff(s.sound) end, function(b) s.sound = not s.sound; M.Labels(); b:enter() end)
-    M.calmB = small("", 94, function() return "Less motion and no flashes: " .. onOff(s.calm) end, function(b) s.calm = not s.calm; M.Labels(); b:enter() end)
-    small("?", 141, "How to play", function() M.help:SetShown(not M.help:IsShown()) end)
-    small("X", 188, "Close. Your run is kept; WoW saves it when you log out.", function() M.Toggle() end)
+    M.soundB = small("sound", 47, function() return "Sound: " .. (s.sound and "on" or "off"), "Click to turn it " .. (s.sound and "off." or "on.") end, function(b)
+        s.sound = not s.sound
+        M.Labels(); b:enter()
+    end)
+    M.calmB = small("motion", 94, function()
+        if s.calm then return "Motion: reduced", "Less motion and no flashes. Click for full motion." end
+        return "Motion: full", "Click for less motion and no flashes."
+    end, function(b)
+        s.calm = not s.calm
+        M.Labels(); b:enter()
+    end)
+    small("help", 141, function() return "How to play", "Click to open or close the help page." end, function() M.help:SetShown(not M.help:IsShown()) end)
+    small("close", 188, function() return "Close", "Your run is kept; WoW saves it when you log out." end, function() M.Toggle() end)
     M.Labels()
 
     w:SetScript("OnUpdate", function(_, dt)
@@ -136,10 +149,9 @@ end
 
 function M.Labels()
     local s = ns.db.settings
-    W.Font(M.calmB.label, 11); W.Font(M.soundB.label, 11)
-    M.speedB:Label(s.speed .. "x")
-    M.calmB:Label("Calm\n" .. (s.calm and "|cff7dff5aon|r" or "|cffb0a898off|r"))
-    M.soundB:Label("Snd\n" .. (s.sound and "|cff7dff5aon|r" or "|cffb0a898off|r"))
+    W.SetSign(M.speedB.sign, "speed" .. s.speed)
+    W.SetSign(M.soundB.sign, s.sound and "sound" or "mute")
+    W.SetSign(M.calmB.sign, s.calm and "still" or "motion")
 end
 
 function M.Toggle()

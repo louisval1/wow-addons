@@ -528,6 +528,46 @@ def gear():
     save(out, "icons")
 
 
+def signs():
+    """The symbols on the small buttons at the top right, drawn here: 4 to a row, in the order of W.SIGNS."""
+    S, big = 8, 128 * 8
+    def dot(d, x, y, r): d.ellipse([(x - r) * S, (y - r) * S, (x + r) * S, (y + r) * S], fill=255)
+    def line(d, pts, r=6.5): # a thick line with round ends
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            n = max(2, int(max(abs(x1 - x0), abs(y1 - y0)) * 3))
+            for i in range(n + 1): dot(d, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, r)
+    def arc(d, x, y, r, a, b, w=6.5): line(d, [(x + r * np.cos(np.radians(t)), y + r * np.sin(np.radians(t))) for t in range(a, b + 1, 3)], w)
+    def speed(n):
+        def draw(d):
+            for i in range(n):
+                x = 64 + (i - (n - 1) / 2) * 32
+                line(d, [(x - 12, 36), (x + 13, 64), (x - 12, 92)], 7.5)
+        return draw
+    def speaker(d):
+        d.polygon([(x * S, y * S) for x, y in ((18, 48), (36, 48), (60, 26), (60, 102), (36, 80), (18, 80))], fill=255)
+    def sound(d): speaker(d); arc(d, 62, 64, 20, -45, 45, 5.5); arc(d, 62, 64, 40, -45, 45, 5.5)
+    def mute(d): speaker(d); line(d, [(76, 48), (108, 80)]); line(d, [(108, 48), (76, 80)])
+    def wind(d):
+        line(d, [(18, 50), (70, 50)]); arc(d, 70, 36, 14, -150, 90)
+        line(d, [(18, 70), (92, 70)]); arc(d, 92, 56, 14, -120, 90)
+        line(d, [(30, 90), (62, 90)]); arc(d, 62, 101, 11, -90, 130)
+    def question(d): arc(d, 64, 46, 21, -170, 60, 8); line(d, [(74.5, 64), (64, 76), (64, 82)], 8); dot(d, 64, 104, 9.5)
+    def cross(d): line(d, [(34, 34), (94, 94)], 9); line(d, [(94, 34), (34, 94)], 9)
+    out = Image.new("RGBA", (512, 512))
+    for i, (draw, barred) in enumerate(((speed(1), 0), (speed(2), 0), (speed(3), 0), (sound, 0), (mute, 0), (wind, 0), (wind, 1), (question, 0), (cross, 0))):
+        m = Image.new("L", (big, big)); draw(ImageDraw.Draw(m))
+        if barred: # struck out, with a gap beside the bar
+            d = ImageDraw.Draw(m)
+            d.line([24 * S, 108 * S, 108 * S, 20 * S], fill=0, width=30 * S)
+            line(d, [(26, 106), (106, 22)], 7)
+        ink = np.array(m.resize((128, 128), Image.LANCZOS)).astype(np.float32) / 255
+        rim = np.clip(nd.gaussian_filter(nd.grey_dilation(ink, footprint=np.hypot(*np.mgrid[-5:6, -5:6]) <= 5), .8), 0, 1)
+        shade = np.linspace(1.04, .8, 128)[:, None, None] * np.array([250, 232, 196])
+        rgb = shade * ink[..., None] + np.array([22, 15, 10]) * (1 - ink[..., None])
+        out.paste(Image.fromarray(np.dstack([np.clip(rgb, 0, 255), rim * 255]).astype(np.uint8)), (i % 4 * 128, i // 4 * 128))
+    save(out, "signs")
+
+
 def scenes():
     for name, src in (("bg_canyon", "bg-canyon"), ("bg_keep", "bg-keep"), ("bg_boss", "bg-boss"), ("bg_wilds", "bg-wilds"), ("bg_camp", "bg-camp"), ("key", "key-bell")):
         cut = source(src.replace("bg-", "front-")) if name.startswith("bg_") else None # the land alone, over a moving sky
@@ -741,5 +781,5 @@ def ambience():
 
 
 if __name__ == "__main__":
-    for step in sys.argv[1:] or ["sprites", "effects", "cards", "gear", "scenes", "worldmap", "chrome", "ambience"]:
+    for step in sys.argv[1:] or ["sprites", "effects", "cards", "gear", "signs", "scenes", "worldmap", "chrome", "ambience"]:
         globals()[step]()
