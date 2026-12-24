@@ -216,8 +216,9 @@ end
 local KIND = {fight = {"Battle", W.CREAM}, elite = {"Champion", {1, 0.55, 0.2}}, boss = {"Boss", W.RED}, rest = {"Rest", W.GREEN}, merchant = {"Merchant", W.GOLD}, event = {"Unknown", W.BLUE}}
 local MARK = {ability = 0, gear = 1, elite = 2, rest = 3, merchant = 4, event = 5, banner = 6, boss = 7} -- the cells of mapicons
 local LEGEND = {{"ability", "Battle: ability"}, {"gear", "Battle: gear"}, {"elite", "Champion"}, {"rest", "Rest"}, {"merchant", "Merchant"}, {"event", "Unknown"}}
-local COLX = {190, 318, 446, 574, 702, 846, 974, 1102, 1230, 1404}
-local START = {76, 520}
+local COLX = {176, 280, 384, 488, 652, 836, 960, 1084, 1208, 1392}
+local BOSSY = {[5] = 506, [10] = 462} -- at the gate, and on the round floor of the summit
+local START = {70, 520}
 local function setMark(t, name)
     local i = MARK[name]
     t:SetTexCoord(i % 4 / 4, (i % 4 + 1) / 4, math.floor(i / 4) / 2, (math.floor(i / 4) + 1) / 2)
@@ -226,6 +227,7 @@ end
 local function spot(run, s, i)
     if s < 1 then return START[1], START[2] end
     local n, node = #run.map[s], run.map[s][i]
+    if BOSSY[s] then return COLX[s], BOSSY[s] end
     return COLX[s] + node.x, 505 + (i - (n + 1) / 2) * (n > 3 and 162 or 190) + node.y
 end
 -- A point on the curve between two stops, and its direction.
@@ -244,6 +246,7 @@ function M.CreateRoad(stage)
     lower(p, 190)
     p.title = W.Title(p, 42, W.GOLD, 32, 12, 520, 52, "LEFT")
     p.sub = W.Text(p, 19, W.CREAM, 34, 64, 520, 28, "LEFT")
+    W.Solid(p, 540, 6, 740, 96, 0.04, 0.07, 0.18, 0.72, "BORDER")
     for i, l in ipairs(LEGEND) do
         local x = 556 + (i - 1) % 3 * 252
         local y = 12 + math.floor((i - 1) / 3) * 44
@@ -310,14 +313,14 @@ function M.ShowRoad()
         local walked = run.path[s + 1] == k and (s == 0 or run.path[s] == i)
         local next_ = s == run.step - 1 and (s == 0 or not run.path[s] or run.path[s] == i)
         local far = s >= run.step and open[s][i]
-        local n = math.floor(math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2) / 21)
+        local n = math.floor(math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2) / 25)
         for j = 1, n - 1 do
             local t = j / n
             local x, y, a = along(x1, y1, x2, y2, t)
             if math.sqrt((x - x1) ^ 2 + (y - y1) ^ 2) > 34 and math.sqrt((x - x2) ^ 2 + (y - y2) ^ 2) > (D.BOSSES[s + 1] and 56 or 36) then
                 used = used + 1
                 local d = p.dashes[used]
-                if not d then d = W.Tex(p.paths, "dash", 0, 0, 20, 10); p.dashes[used] = d end
+                if not d then d = W.Tex(p.paths, "dash", 0, 0, 27, 13); p.dashes[used] = d end
                 W.Center(d, p.paths, x, y)
                 d:SetRotation(a)
                 d.next, d.t = next_, t
@@ -341,7 +344,7 @@ function M.ShowRoad()
                 local alive = s >= run.step and open[s][i]
                 local c = (alive or been) and 1 or 0.5
                 b.pic:SetVertexColor(c, c, c)
-                b.pic:SetAlpha((alive or been) and 1 or 0.6)
+                b.pic:SetAlpha(been and s == run.step - 1 and not D.BOSSES[s] and 0 or (alive or been) and 1 or 0.6) -- the hero stands on the last one
                 W.Center(b, p, b.cx, b.cy)
                 if s < D.STEPS then for _, k in ipairs(node.to) do path(s, i, k) end end
             end
