@@ -277,7 +277,7 @@ local WORDS = {
     {"[Ss]tun", "Stun", "The monster loses its next move, then can't be stunned or chilled for 2 turns."},
     {"[Ww]eaken", "Weakened", "Its hits do a quarter less."},
     {"[Mm]ark", "Marked", "Every hit on it does that much more, for the whole fight."},
-    {"[Ii]dol", "Idol", "Stands beside you for the whole fight and acts each turn."},
+    {"[Ii]dol", "Idol", "Stands beside you for the whole fight and acts each turn. Woken, it acts at once: Storm and Thorn Idols then strike a random monster."},
     {"Power", "Power", "Added to every hit. Twice for an ability that costs 2 and hits one monster, half for many small hits."},
 }
 -- What the symbols of the hero's numbers stand for.

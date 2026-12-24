@@ -602,7 +602,7 @@ function E.StartTurn(b)
     h.spikes = 0
     h.guard, h.dodge = 0, 0
     h.energy = max(0, E.ENERGY - (b.owe or 0))
-    b.owe = nil
+    b.owe = (b.owe or 0) > E.ENERGY and b.owe - E.ENERGY or nil
     b.mine = false
     if h.poison > 0 then
         local n = E.Soak(b, h.poison, "nature")
@@ -630,6 +630,7 @@ function E.Opening(b)
             E.Say(b, {k = "play", card = l.id, e = D.CARDS[l.id].aim and (b.e[l.t].hp > 0 and l.t or E.Alive(b)) or nil})
             if D.CARDS[l.id].last then b.last[#b.last + 1] = {id = l.id, rank = b.ranks[l.id] or 1} end
             use(b, l.id, l.t, l.x)
+            if E.Alive(b) and l.x ~= "again" then E.Lasting(b, "used", l.id) end -- "again" is only the second half of Two Strings
         end
     end
     if not finish(b) then E.Say(b, {k = "turn"}) end
@@ -720,6 +721,7 @@ function E.Living(b) local n = 0; for _, e in ipairs(b.e) do if e.hp > 0 then n 
 -- Is this monster about to do something other than hit?
 function E.Harmless(b, i) local e = b.e[i]; return e.stun ~= nil or not D.FOES[e.id].moves[e.move].n end
 -- A stunned monster loses its next move, then can't be stunned for 2 turns.
+function E.Steady(b, i) return b.e[i] and b.e[i].hp > 0 and b.e[i].steady > 0 end
 function E.Stun(b, i, word)
     local e = b.e[i]
     if e.hp <= 0 or e.stun then return end
@@ -805,7 +807,7 @@ function E.Values(id, rank) return D.CARDS[id].v[rank or 1] end
 -- What it takes right now; an ability that spends everything needs at least 1.
 function E.Price(id, rank) local c = D.CARDS[id]; return c.costs and c.costs[rank or 1] or c.cost end
 function E.Cost(b, id)
-    if D.CARDS[id].x then return max(1, b.h.energy) end
+    if D.CARDS[id].x then return b.free and 0 or max(1, b.h.energy) end
     return b.free and 0 or E.Price(id, b.ranks[id])
 end
 function E.CanPlay(b, slot)
@@ -829,13 +831,14 @@ function E.Play(b, slot, t)
     local c = D.CARDS[id]
     if c.aim and not (b.e[t] and b.e[t].hp > 0) then return end
     local x = E.Cost(b, id)
-    if b.free and (c.x or E.Price(id, b.ranks[id]) > 0) then b.free = nil; if c.x then x = b.h.energy end else b.h.energy = b.h.energy - x end
+    if b.free and (c.x or E.Price(id, b.ranks[id]) > 0) then b.free = nil; if c.x then x = max(1, b.h.energy) end else b.h.energy = b.h.energy - x end
     table.remove(b.hand, slot)
     b.played = b.played + 1
     E.Feat(b, "played", b.played)
     if not b.seen[id] then b.seen[id] = true; b.h.charge = min(E.CHARGE, b.h.charge + 1) end
-    local twice = b.echo
-    b.echo = nil
+    local echo = b.echo == true and 1 or b.echo or 0 -- how many uses of Written Twice still wait
+    local twice = echo > 0
+    b.echo = max(0, echo - 1)
     E.Say(b, {k = "play", card = id, slot = slot, e = c.aim and t or nil})
     if c.last then b.last[#b.last + 1] = {id = id, rank = b.ranks[id] or 1} end
     if c.idol then
@@ -1018,7 +1021,7 @@ end
 -- slot is a place in the hand, or the hero's special move act.
 function E.Try(b, slot, t, act)
     local c = clone(b)
-    c.ev, c.quiet = {}, true
+    c.ev, c.quiet, c.dry = {}, true, true -- dry: a hit on a monster picked by chance stays a secret
     if act then if E.Act(c, act, t) then return c end elseif E.Play(c, slot, t) then return c end
 end
 -- What the coming monster turn will cost: what gets through, the hits before

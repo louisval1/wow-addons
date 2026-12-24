@@ -128,6 +128,7 @@ end
 
 function M.Toggle()
     M.Create()
+    M.reopen = nil -- opened or closed by hand: the end of combat changes nothing any more
     if M.window:IsShown() then M.window:Hide(); GameTooltip:Hide(); return end
     M.window:Show()
     ns.Sound("open")
@@ -185,9 +186,9 @@ function M.Ask(title, text, stay, go, fn)
 end
 -- Shows the abilities of a deck as whole cards to choose one from.
 -- kind = "train" or "forget"; fn(id) runs once the choice is confirmed.
-function M.PickCard(kind, fn)
+function M.PickCard(kind, fn, cost)
     local p, run = M.picker, ns.db.run
-    p.kind, p.fn, p.page = kind, fn, p:IsShown() and p.page or 0
+    p.kind, p.fn, p.cost, p.page = kind, fn, cost, p:IsShown() and p.page or 0
     local list, n = E.Known(run)
     local st = E.Stats(run)
     if kind == "train" then
@@ -244,12 +245,12 @@ function M.CreateBoxes(stage)
             ns.Sound("click")
             local id, fn = self.id, p.fn
             local name = D.CARDS[id].name
-            M.Ask(name, p.kind == "train" and "Train " .. name .. " to Rank " .. ns.db.run.ranks[id] + 1 .. "?" or "Forget one " .. name .. "? It leaves your deck for this run.",
+            M.Ask(name, p.kind == "train" and "Train " .. name .. " to Rank " .. ns.db.run.ranks[id] + 1 .. "?" or "Forget one " .. name .. (p.cost and " for " .. p.cost .. " gold" or "") .. "? It leaves your deck for this run.",
                 "Go back", p.kind == "train" and "Train" or "Forget", function() p:Hide(); fn(id) end)
         end)
         p.cards[i] = c
     end
-    p.more = W.Button(r, "", 60, 784, 220, 48, function() p.page = p.page + 1; M.PickCard(p.kind, p.fn) end)
+    p.more = W.Button(r, "", 60, 784, 220, 48, function() p.page = p.page + 1; M.PickCard(p.kind, p.fn, p.cost) end)
     W.Button(r, "Cancel", 510, 780, 220, 54, function() p:Hide() end)
 
     local b = veil(stage, 90)
@@ -305,7 +306,7 @@ local function lower(p, h)
     low:SetVertexColor(0.05, 0.08, 0.2)
 end
 -- A price, or how much gold is missing for it.
-local function price(run, c, what) return run.gold >= c and (what or "") .. c .. " gold" or "Need " .. c - run.gold .. " more" end
+local function price(run, c, what) return run.gold >= c and (what or "") .. c .. " gold" or c .. " gold, " .. c - run.gold .. " short" end
 local function itemLines(it) return table.concat(E.ItemText(it), "\n") end
 local function tint(c, text) return string.format("|cff%02x%02x%02x%s|r", c[1] * 255, c[2] * 255, c[3] * 255, text) end
 local function itemName(it) return tint(D.QUALITY[it.q].color, E.ItemName(it)) end
@@ -785,7 +786,7 @@ local function itemPanel(p, x, y, onClick)
     b.name = W.Text(b, 21, W.CREAM, 14, 142, 302, 54)
     b.slot = W.Text(b, 16, W.DIM, 14, 194, 302, 22, "CENTER", "")
     b.stats = W.Text(b, 19, W.GREEN, 18, 218, 294, 92, "CENTER", "")
-    b.old = W.Text(b, 16, W.DIM, 22, 310, 286, 100, "CENTER", "")
+    b.old = W.Text(b, 15, W.DIM, 22, 300, 286, 104, "CENTER", "")
     if onClick then
         b:SetScript("OnEnter", function(self) self.glow:Show(); self.rim:SetShown(true) end)
         b:SetScript("OnLeave", function(self) self.glow:Hide(); self.rim:SetShown(false) end)
@@ -1077,6 +1078,7 @@ function M.ShowCamp()
             r.next:SetText(c and table.concat(E.Grows(id, rank, st), "\n") or "Highest rank")
             r.train:SetShown(c ~= nil)
             r.train:Label(c and price(run, c, "Train: ") or "")
+            W.Font(r.train.label, c and run.gold < c and 13 or 16)
             r.train:Enable2(c and run.gold >= c or false)
         end
     end
@@ -1123,7 +1125,7 @@ function M.CreateShop(stage)
         f.text:SetJustifyV("TOP")
         f.buy = W.Button(f, "", 128, 178, 240, 50, function()
             if w[1] ~= "forget" then buy(w[1]); return end
-            M.PickCard("forget", function(id) if E.Forget(ns.db.run, id) then ns.Log("forget", id); ns.Sound("slain"); M.ShowShop() end end)
+            M.PickCard("forget", function(id) if E.Forget(ns.db.run, id) then ns.Log("forget", id); ns.Sound("slain"); M.ShowShop() end end, E.FORGET_PRICE)
         end)
         p.wares[w[1]] = f
     end
@@ -1163,7 +1165,7 @@ function M.ShowShop()
         f.buy:Label(sold or price(run, cost))
         f.buy:Enable2(not sold and can ~= false and run.gold >= cost)
     end
-    ware("heal", "Heal " .. math.min(run.max - run.hp, math.ceil(run.max * 0.25)) .. " health now. You have " .. run.hp .. " of " .. run.max .. ".", E.HEAL_PRICE, s.healed and "Used" or run.hp >= run.max and "Full health")
+    ware("heal", run.hp >= run.max and "You are at full health." or "Heal " .. math.min(run.max - run.hp, math.ceil(run.max * 0.25)) .. " health now. You have " .. run.hp .. " of " .. run.max .. ".", E.HEAL_PRICE, s.healed and "Used" or run.hp >= run.max and "Full health")
     local oil = s.oil or run.oil
     ware("oil", oil and "Your hits also count as " .. tint(D.SCHOOLS[oil].color, D.SCHOOLS[oil].name) .. " against weak spots, for the next fight only." or "None left.", E.OIL_PRICE, not s.oil and "Sold")
     ware("forget", "Take one card out of your deck. A smaller deck brings your best abilities around sooner.", E.FORGET_PRICE, not s.forget and "Used" or #run.deck <= E.LEAST and "Deck too small")

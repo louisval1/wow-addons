@@ -11,9 +11,9 @@ local stop, steps = tonumber(arg[2]) or 3, 0
 while ended.won + ended.lost < stop do
     steps = steps + 1
     assert(steps < 60000, "stuck")
+    if M.shield:IsShown() then mock.advance(0.5, 0.05) end -- a walk on the map may end meanwhile
     local run = ns.db.run
     local st = run and run.state
-    if M.shield:IsShown() then mock.advance(0.5, 0.05) end
     if M.box:IsShown() then mock.click(math.random(3) == 1 and M.box.stay or M.box.go)
     elseif M.picker:IsShown() then
         local c = M.picker.cards[math.random(10)]

@@ -79,7 +79,6 @@ ev:RegisterEvent("PLAYER_LOGIN")
 ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:RegisterEvent("PLAYER_LOGOUT")
-local reopen
 ev:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
         local db = ns.InitDB()
@@ -92,10 +91,11 @@ ev:SetScript("OnEvent", function(_, event)
     elseif not ns.db then return
     elseif event == "PLAYER_REGEN_DISABLED" then -- real combat comes first
         M.Keys(false)
-        if ns.db.settings.combatHide and M.window and M.window:IsShown() then reopen = true; M.window:Hide() end
+        if M.report then M.report.box:ClearFocus() end
+        if ns.db.settings.combatHide and M.window and M.window:IsShown() then M.reopen = true; M.window:Hide() end
     elseif event == "PLAYER_REGEN_ENABLED" then
         M.Keys(true)
-        if reopen then reopen = nil; if not M.window:IsShown() then M.window:Show() end end
+        if M.reopen then M.reopen = nil; if not M.window:IsShown() then M.window:Show() end end
     elseif event == "PLAYER_LOGOUT" then
         if ns.db.run and ns.db.run.b then ns.db.run.b.ev = {} end
     end

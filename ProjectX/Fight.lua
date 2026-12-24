@@ -225,7 +225,7 @@ function F.Create(stage)
         c.x, c.y = 0, 28
         c:SetFrameLevel(32 + i * 2)
         c:SetHitRectInsets(0, 0, 0, -30) -- so it doesn't slip off the mouse as it rises
-        c:SetScript("OnEnter", function(self) F.over = i; F.sure = nil; F.Hover(); if not busy() then W.Explain(self) end end)
+        c:SetScript("OnEnter", function(self) F.over = i; F.Unsure(); F.Hover(); if not busy() then W.Explain(self) end end)
         c:SetScript("OnLeave", function() GameTooltip:Hide(); if F.over == i then F.over = nil; F.Hover() end end)
         c:SetScript("OnClick", function() F.PlaySlot(i) end)
         c:Hide()
@@ -761,7 +761,7 @@ local function ready()
     F.foesMoved = nil
     local id = F.waiting
     F.waiting = nil
-    if id then for i, x in ipairs(F.b.hand) do if x == id then F.PlaySlot(i); return end end end
+    if id then for i, x in ipairs(F.b.hand) do if x == id then F.used = nil; F.PlaySlot(i); return end end end
     under()
     F.Hover()
     if F.looking then F.Look(F.looking) elseif F.lookingHero then F.LookHero() end
@@ -776,7 +776,7 @@ function F.Update(dt)
     if not F.b then return end
     F.clock = (F.clock or 0) + dt
     if F.lock and F.lock <= F.clock then F.lock = nil; if view and not busy() then F.Hand() end end
-    if F.sure and F.clock - F.sure > 3 then F.sure = nil; S.finish:Label("End turn") end
+    if F.sure and F.clock - F.sure > 3 then F.Unsure() end
     if F.rush then dt = dt * 8; if not busy() then F.rush = nil end end
     local fast = dt * speed()
     local real = dt
@@ -897,7 +897,7 @@ end
 function F.Target(i)
     F.Rush()
     if not view or not view.e[i] or view.e[i].hp <= 0 then return end
-    F.target, F.sure = i, nil
+    F.target = i; F.Unsure()
     F.Tip("aim")
     ns.Sound("click")
     F.Aim(); F.Hand(); F.Hover()
@@ -905,9 +905,10 @@ end
 
 function F.PlaySlot(slot)
     local b = F.b
+    if F.clock - (F.used or -1) < 0.3 then return F.Rush() end -- the second half of a double-click
     local c = S.cards[slot]
-    if busy() and b and b.mine and not F.foesMoved and c:IsShown() and F.clock - (F.used or 0) > 0.3 then
-        F.waiting = c.id -- picked while the last one is still playing: it goes next. Sooner than that is a double-click
+    if busy() and b and b.mine and not F.foesMoved and c:IsShown() then
+        F.waiting = c.id -- picked while the last one is still playing: it goes next
         c:Hot(true)
     end
     if early() then return end
@@ -922,7 +923,7 @@ function F.PlaySlot(slot)
     F.used = F.clock
     local used = ns.db.run.used
     used[id] = (used[id] or 0) + 1
-    F.over, F.sure = nil, nil
+    F.over = nil; F.Unsure()
     F.Tip("play")
     flush()
     F.Hover()
@@ -938,28 +939,40 @@ function F.Act(k)
         float(x, y - 60, "The meter is not full", W.RED, 28)
         return
     end
+    if D.CARDS[id].stuns and E.Steady(b, F.target) and F.clock - (F.warned or -9) > 4 then -- the meter would be half wasted: say so first
+        F.warned = F.clock
+        local x, y = foeMid(F.target)
+        float(x, y - 60, "Can't be stunned yet", W.RED, 28, 2)
+        return
+    end
     if not E.Act(b, k, F.target) then return end
+    F.used = F.clock
     local used = ns.db.run.used
     used[id] = (used[id] or 0) + 1
-    F.over, F.sure = nil, nil
+    F.over = nil; F.Unsure()
     flush()
     F.Hover()
 end
 
+-- The question on the End turn button is off the table.
+function F.Unsure() F.sure = nil; S.finish:Label("End turn") end
 function F.EndTurn()
     if early() then return end
     local b = F.b
     if not b or not b.mine then return end
     local _, _, ask = E.Foresee(b)
     if b.played == 0 then for i in ipairs(b.hand) do ask = ask or E.CanPlay(b, i) end end
-    if ask and not (F.sure and F.clock - F.sure > 0.4) then -- a turn that would kill, or in which nothing was done, asks once more
-        F.sure = F.sure or F.clock
-        S.finish:Label("|cffff5040End anyway?|r")
-        ns.Sound("rage")
-        return
+    if ask then -- a turn that would kill, or in which nothing was done, asks once more
+        local yes = F.sure and F.clock - F.sure > 0.6 -- every press that comes sooner starts the wait again
+        F.sure = F.clock
+        if not yes then
+            S.finish:Label("|cffff5040End anyway?|r")
+            ns.Sound("rage")
+            return
+        end
     end
     E.EndTurn(F.b)
-    F.over, F.sure, F.waiting = nil, nil, nil
+    F.over, F.waiting = nil, nil; F.Unsure()
     F.Tip("end")
     flush()
     F.Hover()
@@ -1017,12 +1030,13 @@ local function says(e, m, n, times)
     if #t == 0 then t[1] = "does nothing" end
     return m.name .. ", " .. table.concat(t, ", ")
 end
-local function showLook(x, name, t)
+local function showLook(x, name, t, tall)
     local k = S.look
     k.name:SetText(name)
     k.body:SetText(table.concat(t, "\n"))
     k:SetHeight(66 + k.body:GetStringHeight())
     k:ClearAllPoints()
+    if tall and k:GetHeight() > 330 then x = x - 250 - tall * 0.42 end -- a long one stands beside the monster, not on it
     k:SetPoint("TOPLEFT", F.frame, "TOPLEFT", ns.Clamp(x - 230, 204, 1066), -math.max(90, math.min(GROUND - 106, 708 - 66 - k.body:GetStringHeight()))) -- never over the hand
     k:Show()
 end
@@ -1054,7 +1068,7 @@ function F.Look(i)
     if (e.fed or 0) > 0 then t[#t + 1] = "Its Burn does not fall. Turns: " .. e.fed .. "." end
     if (e.chill or 0) > 0 then t[#t + 1] = W.Glyph("frost") .. "Chill " .. e.chill .. ": freezes at " .. E.Freezes(e) .. " and loses a turn." end
     if (e.steady or 0) > 0 then t[#t + 1] = "Can't be stunned or chilled for now. Turns: " .. e.steady .. "." end
-    showLook(S.foe[i].x, F.Named(e.id, e.trait), t)
+    showLook(S.foe[i].x, F.Named(e.id, e.trait), t, W.TALL[e.id])
 end
 -- The same for the hero.
 function F.LookHero()
@@ -1065,7 +1079,7 @@ function F.LookHero()
     if h.guard > 0 then t[#t + 1] = W.Glyph("guard") .. "Guard stops the next " .. h.guard .. " damage, until your next turn." end
     if h.dodge > 0 then t[#t + 1] = W.Glyph("wait") .. "Dodge: until your next turn, hits on you miss. Hits: " .. h.dodge .. "." end
     if h.spikes > 0 then t[#t + 1] = W.Glyph("phys") .. "Spikes: a hit your Guard stops in full deals " .. h.spikes .. " back." end
-    if h.poison > 0 then t[#t + 1] = W.Glyph("nature") .. "Poison: " .. h.poison .. " damage as your turn starts. Guard does not stop it." end
+    if h.poison > 0 then t[#t + 1] = W.Glyph("nature") .. "Poison: " .. E.Soak(F.b, h.poison, "nature") .. " damage as your turn starts. Guard does not stop it." end
     if h.weak > 0 then t[#t + 1] = W.Glyph("shadow", W.TINT.weak) .. "Weakened: your hits do a quarter less. Turns: " .. h.weak .. "." end
     if h.tough > 0 then t[#t + 1] = W.Glyph("guard") .. "This fight: +" .. h.tough .. " Armor and resistances." end
     if F.b.oil then t[#t + 1] = "Weapon oil: every hit also counts as " .. D.SCHOOLS[F.b.oil].name .. " against weak spots." end
@@ -1080,7 +1094,7 @@ local TIPS = {
     {484, 130, "Next moves", "Above each monster is what it does next. The number is what every hit will do to you."},
     {484, 464, "Your cards", "Point at a card and the health bars show what it will do. Click to use it. The gem is its Energy cost.", "play"},
     {484, 130, "Aiming", "Click a monster to aim at it. Point at it to see its weak spot.", "aim"},
-    {1120, 464, "End turn", "When you are done, end your turn. Guard you gained now stops the hits that follow.", "end"},
+    {1120, 464, "End turn", "When you are done, end your turn. Your Guard stops the hits that follow. Keys: 1 to 8 and Space, see ? above.", "end"},
 }
 function F.CreateTip(f)
     local t = W.Frame(f, 0, 0, 350, 232, 62)

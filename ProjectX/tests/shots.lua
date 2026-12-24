@@ -95,7 +95,7 @@ io.write("save, reopen and combat hiding ok\n")
 do
     local b = ns.db.run.b
     b.played = 0; local turn = b.turn
-    F.EndTurn(); assert(b.turn == turn and F.sure, "an idle turn has to ask"); mock.advance(0.5, 0.05); F.EndTurn()
+    F.EndTurn(); assert(b.turn == turn and F.sure, "an idle turn has to ask"); mock.advance(0.7, 0.05); F.EndTurn()
     assert(b.turn == turn + 1)
     for _ = 1, 40 do mock.advance(0.25, 0.05); M.Key(M.window, "SPACE") end
     assert(b.turn == turn + 1 and not F.Busy(), "hurrying ended another turn")
@@ -106,12 +106,14 @@ do
     local b = ns.db.run.b
     local function round(gap)
         b.hand, b.h.energy, b.played, b.over = {}, 3, 0, nil
-        for i = 1, 3 do b.hand[i] = table.remove(b.draw) or table.remove(b.discard) end
+        for i = 1, 3 do b.hand[i] = D.HEROES[hero].deck[i == 2 and 4 or 1] end
         for _, e in ipairs(b.e) do if e.hp > 0 then e.hp, e.max = 500, 500 end end
         b.h.hp = b.h.max; F.frame:Hide(); F.b = nil; M.Refresh(); settle()
         F.PlaySlot(1); mock.advance(gap, 0.05); F.PlaySlot(1); settle()
         return b.played
     end
+    for speed = 1, 3 do ns.db.settings.speed = speed; if b.mine then for _, gap in ipairs({0.1, 0.15, 0.25}) do assert(round(gap) == 1, "a double-click played two cards") end end end
+    ns.db.settings.speed = 1
     if b.mine then assert(round(0.1) == 1, "a double-click played two cards"); assert(round(0.4) == 2, "the second card was lost") end
 end
 -- the fullest screens: a champion with every effect, eight cards, and a turn that would kill
@@ -128,7 +130,10 @@ E.Draw(b, 3); b.ev = {}; F.frame:Hide(); F.b = nil; M.Refresh(); settle(); mock.
 F.Look(1); shot("95-look"); F.LookHero(); shot("95-hero"); F.Look(nil)
 if F.deadly then
     F.EndTurn(); assert(b.turn == 1, "a deadly turn has to ask"); F.EndTurn(); assert(b.turn == 1, "a double-click must not count"); shot("95-deadly")
-    mock.advance(0.6); F.EndTurn(); assert(b.over == "lost"); settle()
+    for _, gap in ipairs({0.1, 0.25, 0.4}) do for _ = 1, 12 do mock.advance(gap, 0.05); M.Key(M.window, "SPACE") end end
+    assert(b.turn == 1 and not b.over, "hammering confirmed a deadly turn")
+    F.S.cards[1].scripts.OnEnter(F.S.cards[1]); assert(F.S.finish.label.text == "End turn"); F.EndTurn()
+    mock.advance(0.8); F.EndTurn(); assert(b.over == "lost"); settle()
 end
 run.state, run.b, run.gold = "road", nil, 90; run.hp = 20; M.inCamp = true; M.Refresh(); shot("96-camp")
 M.PickCard("train", function() end); shot("97-pick"); M.picker:Hide()

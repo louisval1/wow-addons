@@ -5,7 +5,7 @@
 Two independent reviews, a game designer's and an interface designer's, and everything they found.
 
 Safer and clearer
-- Hurrying the monsters along with clicks or the space bar can no longer play a card or end your next turn. Ending a turn that would kill you, or one in which you did nothing, asks first.
+- Hurrying the monsters along with clicks or the space bar can no longer play a card or end your next turn. Ending a turn that would kill you, or one in which you did nothing, asks first, and tapping on does not count as a yes.
 - Giving up, forgetting an ability and training at camp ask first. Double clicks no longer buy, sell or train twice. Sold gear can be bought back, up to eight pieces.
 - Your own health bar shows what you are about to lose, Poison included. Pointing at a card shows what it will do to every bar.
 - Pointing at a monster explains its next two moves and everything on it. Pointing at a card explains the words on it.
@@ -31,6 +31,8 @@ Rules
 - The map branches evenly: about nine real choices on every way through, on both sides.
 - Events that cost health need you to have it. A gift that doesn't fit in the bag is announced.
 - Written Twice waits for your next ability, also in a later turn. Night Owl and Patient Eyes act at once.
+- Last Word counts how empty your hand is. Free cards made in a fight get half of your Power. Borrowed Strength is one use. Tazji is a little tougher.
+- Pointing at a card no longer gives away which monster a random hit will strike.
 - The first boss is tougher. From turn 10 on monsters gain Power, so no fight goes on for ever.
 
 ## 0.6.0-dev6
