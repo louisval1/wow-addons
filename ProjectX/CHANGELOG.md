@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0-dev2
+
+- All nine enemies are redesigned and animated again: scarred, savage raiders and beasts in torn hide and bone.
+- The dragon on the title picture matches the new Vornaxis.
+- The place or boss name now shows at the top, clear of the monsters.
+- Fixed effects flashing for a moment in the wrong place.
+
 ## 0.3.0-dev1
 
 A new look. The rules of the game are the same.

@@ -178,7 +178,7 @@ function F.Create(stage)
     cut.name = W.Title(cut, 66, {1, 1, 1}, 700, 60, 760, 110, "LEFT")
     cut:Hide()
     S.cut = cut
-    S.banner = W.Title(fx, 64, W.GOLD, 168, 300, 1200, 90)
+    S.banner = W.Title(fx, 64, W.GOLD, 168, 40, 1200, 90)
     S.banner:Hide()
     f:Hide()
 end
@@ -196,7 +196,7 @@ local function float(x, y, text, color, size, life)
         for _, o in ipairs(S.floats) do
             if o.t and o ~= pick and o.t < 0.8 then
                 local up = o.y - 60 * (1 - (1 - o.t / o.life) ^ 3)
-                if math.abs(o.x - x) < 60 and math.abs(up - y) < 40 then
+                if math.abs(o.x - x) < 60 and math.abs(up - y) < 56 then
                     if #tostring(text) <= 4 then x = x + 64 else y = up - 42 end
                 end
             end
@@ -206,7 +206,7 @@ local function float(x, y, text, color, size, life)
     pick.text:SetFont(STANDARD_TEXT_FONT, size or 40, "THICKOUTLINE")
     pick.text:SetText(text)
     pick.text:SetTextColor(color[1], color[2], color[3])
-    pick.text:Show()
+    pick.text:SetAlpha(0); pick.text:Show() -- the next tick puts it in place
 end
 
 local function burst(name, x, y, size, color, life, grow, spin)
@@ -216,7 +216,7 @@ local function burst(name, x, y, size, color, life, grow, spin)
     pick.tex:SetTexture(ns.PATH .. name)
     pick.tex:SetBlendMode("ADD")
     pick.tex:SetVertexColor(color[1], color[2], color[3])
-    pick.tex:Show()
+    pick.tex:SetAlpha(0); pick.tex:Show()
     return pick
 end
 

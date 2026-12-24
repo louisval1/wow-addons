@@ -12,14 +12,12 @@ SRC, OUT = os.path.join(HERE, "../art-source/anime"), os.path.join(HERE, "../Med
 CELL, FOOT, TALL = 512, 490, 400
 HEROES = ["krugga", "selwyn", "tazji"]
 FIGS = HEROES + ["gnoll", "spinner", "goblin", "wight", "hexer", "golem", "ogre", "skarn", "wyrm"]
-# where the face is in the first frame: centre x, centre y and size, in parts of the figure's height
-FACES = {"gnoll": (.365, .17, .42), "golem": (.39, .10, .3), "spinner": (.26, .56, .75),
-         "goblin": (.45, .16, .42)}
-
-HEADS = {"hexer": (191, 132, 150), "wyrm": (98, 222, 150)} # the same in pixels of the painted cell
+# the enemies' heads in the first frame, in pixels of the painted cell: centre x, centre y and size of the round portrait
+HEADS = {"gnoll": (128, 208, 140), "goblin": (146, 212, 135), "spinner": (140, 372, 150), "wight": (155, 128, 125), "hexer": (122, 208, 145),
+         "golem": (122, 140, 125), "ogre": (174, 172, 130), "skarn": (204, 118, 185), "wyrm": (84, 226, 145)}
 
 # wide frames were painted a little to the right to fit their cell: frame -> source pixels to move back
-SLID = {"gnoll": {5: 7}, "goblin": {6: 12}, "golem": {6: 24}, "ogre": {6: 5}, "wyrm": {1: 6}}
+SLID = {"goblin": {6: 9}, "hexer": {6: 19}, "ogre": {5: 10}, "wyrm": {5: 1, 6: 4}}
 # where the ground lies in each scene, brought to the same height in all fights
 GROUND = {"bg-canyon": 765, "bg-keep": 765, "bg-boss": 765}
 
@@ -36,14 +34,19 @@ def save(im, name):
 
 
 def unkey(im):
-    """Green or magenta screen to alpha, with the spill taken out of the edges."""
+    """Green, cyan or magenta screen to alpha, with the spill taken out of the edges."""
     a = np.array(im.convert("RGB")).astype(np.int32)
     r, g, b = a[..., 0], a[..., 1], a[..., 2]
-    green = a[:12, :12].mean((0, 1))[1] > 128
-    d = g - np.maximum(r, b) if green else np.minimum(r, b) - g
+    corner = a[:12, :12].mean((0, 1))
+    cyan = corner[1] > 128 and corner[2] > 128
+    green = corner[1] > 128 and not cyan
+    d = g - np.maximum(r, b) if green else np.minimum(g, b) - r if cyan else np.minimum(r, b) - g
     alpha = np.clip((150 - d) * 255 // 100, 0, 255)
     near = nd.binary_dilation(alpha < 255, iterations=6) & (d > 4)
     if green: a[..., 1] = np.where(near, np.maximum(r, b) + 4, g)
+    elif cyan:
+        a[..., 1] = np.where(near, np.minimum(g, r + 4 + np.maximum(g - b, 0) * .4), g)
+        a[..., 2] = np.where(near, np.minimum(b, r + 4 + np.maximum(b - g, 0) * .4), b)
     else:
         a[..., 0] = np.where(near, np.minimum(r, g + 4 + np.maximum(r - b, 0) * .4), r)
         a[..., 2] = np.where(near, np.minimum(b, g + 4 + np.maximum(b - r, 0) * .4), b)
@@ -92,7 +95,7 @@ def sprites():
         save(sheet, "fig_" + name)
         print(name, "figure is", round(tall * scale), "of 512")
         s = fr[0].crop(boxes[0])
-        fx, fy, size = FACES.get(name, (.5, .15, .36))
+        fx, fy, size = .5, .15, .36
         r = s.height * size / 2
         cx, cy = s.width * fx, s.height * fy
         if name in HEADS: cx, cy, r = HEADS[name][0] - boxes[0][0], HEADS[name][1] - boxes[0][1], HEADS[name][2] / 2

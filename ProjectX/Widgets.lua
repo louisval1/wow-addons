@@ -215,7 +215,7 @@ end
 ---------------------------------------------------------------------------
 W.TALL = {krugga = 370, selwyn = 385, tazji = 360, gnoll = 300, spinner = 225, goblin = 230, wight = 345, hexer = 345, golem = 385, ogre = 400, skarn = 440, wyrm = 450}
 -- how tall each first frame is in its 512 cell, as tools/art.py prints it
-local FILL = {spinner = 318, goblin = 389, wight = 383, skarn = 395}
+local FILL = {spinner = 318, goblin = 382, ogre = 387, wyrm = 372}
 local FOOT = 490 / 512
 local IDLE = {0, 1, 2, 1}
 

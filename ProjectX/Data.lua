@@ -178,7 +178,7 @@ D.ITEM_ORDER = {"axe", "maul", "staff", "orb", "daggers", "claws", "helm_fire", 
 ---------------------------------------------------------------------------
 D.FOES = {
     gnoll = {name = "Gnoll Raider", hp = 23, weak = "fire", moves = {
-        {name = "Club", n = 8, school = "phys"}, {name = "Frenzy", n = 4, times = 2, school = "phys"}, {name = "Howl", buff = 2}}},
+        {name = "Bone Knife", n = 8, school = "phys"}, {name = "Frenzy", n = 4, times = 2, school = "phys"}, {name = "Howl", buff = 2}}},
     spinner = {name = "Venom Spinner", hp = 40, weak = "fire", tough = "nature", moves = {
         {name = "Venom Spit", n = 6, school = "nature", poison = 3}, {name = "Bite", n = 11, school = "nature"}, {name = "Harden", guard = 9}}},
     goblin = {name = "Goblin Bomber", hp = 19, weak = "shadow", tough = "fire", moves = {
