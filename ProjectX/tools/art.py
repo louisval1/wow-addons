@@ -418,7 +418,7 @@ def gear():
     # the order of D.ITEM_ORDER in Data.lua, 8 to a row
     atlas = Image.new("RGB", (1024, 512))
     i = 0
-    for sheet in ("gear-1", "gear-2"):
+    for sheet in ("gear-1", "gear-2", "gear-3"):
         im = source(sheet)
         for pic in panels(im, 4, 3) if im else blank(12, 128, 128):
             atlas.paste(fit(pic, 128, 128), (i % 8 * 128, i // 8 * 128))
