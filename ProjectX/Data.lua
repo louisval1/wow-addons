@@ -1,0 +1,156 @@
+-- Project X: heroes, cards, monsters and the path of one run.
+-- Card and spell functions only change the fight through the Engine helpers,
+-- so the same rules drive the real game, the forecast and the tests.
+local ADDON, ns = ...
+local D = {}
+ns.Data = D
+
+D.HEROES = {
+    brakka = {name = "Brakka", title = "Lamp-keeper", hp = 46, threat = 6,
+        help = "Damage your wards block turns into Light. Flare and Dawnbreak spend it.",
+        deck = {"slam", "slam", "lamp", "lamp", "hold", "hold", "flare"},
+        pool = {"comeon", "doorstop", "brass", "oil", "beam", "dawnbreak"}},
+    zefti = {name = "Zefti", title = "Clockmaker", hp = 30, threat = 0,
+        help = "Plants bombs on later beats. Time them to go off before a spell lands.",
+        deck = {"clock", "clock", "fuse", "fuse", "wrench", "wrench", "windup"},
+        pool = {"bigtick", "hurry", "cluster", "boomnow", "smoke", "chain"}},
+    ilvane = {name = "Ilvane", title = "Duellist", hp = 34, threat = 2,
+        help = "Pushes enemy spells back, then hits hardest while they are late.",
+        deck = {"snag", "snag", "twin", "twin", "between", "between", "sidestep"},
+        pool = {"cutcast", "thread", "flurry", "borrowed", "edge", "perfect"}},
+}
+D.PARTY = {"brakka", "zefti", "ilvane"}
+
+-- cost = beats the hero waits afterwards. aim = "enemy" needs a target.
+D.CARDS = {
+    -- Brakka
+    slam = {hero = "brakka", name = "Shield Slam", cost = 3, aim = "enemy", anim = "attack",
+        text = "7 damage.\nDraws threat.",
+        play = function(E, b, h, t) E.Hit(b, h, t, 7); E.Threat(b, h, 4) end},
+    lamp = {hero = "brakka", name = "Raise the Lamp", cost = 3, anim = "cast",
+        text = "Ward 5 on everyone.\nDraws threat.",
+        play = function(E, b, h) E.WardAll(b, 5); E.Threat(b, h, 6) end},
+    hold = {hero = "brakka", name = "Hold the Line", cost = 2, anim = "cast",
+        text = "Ward 9 on Brakka.\nDraws threat.",
+        play = function(E, b, h) E.Ward(b, h, 9); E.Threat(b, h, 4) end},
+    flare = {hero = "brakka", name = "Flare", cost = 2, aim = "enemy", anim = "attack",
+        text = "3 damage, plus all your Light. Spends it.",
+        play = function(E, b, h, t) local l = E.SpendLight(b, h); E.Hit(b, h, t, 3 + l) end},
+    comeon = {hero = "brakka", name = "Come On, Then", cost = 1, anim = "cast",
+        text = "Take the most threat.\nWard 5 on Brakka.",
+        play = function(E, b, h) E.Taunt(b, h); E.Ward(b, h, 5) end},
+    doorstop = {hero = "brakka", name = "Door Stop", cost = 2, aim = "enemy", anim = "attack",
+        text = "5 damage. Push the spell back 1 beat.",
+        play = function(E, b, h, t) E.Hit(b, h, t, 5); E.Delay(b, t, 1) end},
+    brass = {hero = "brakka", name = "Wall of Brass", cost = 4, anim = "cast",
+        text = "Ward 11 on everyone.",
+        play = function(E, b, h) E.WardAll(b, 11); E.Threat(b, h, 6) end},
+    oil = {hero = "brakka", name = "Lamp Oil", cost = 1, anim = "cast",
+        text = "Gain 7 Light.",
+        play = function(E, b, h) E.Light(b, h, 7) end},
+    beam = {hero = "brakka", name = "Blinding Beam", cost = 4, anim = "attack",
+        text = "6 damage to all. Push every spell back 1 beat.",
+        play = function(E, b, h) E.HitAll(b, h, 6); for i in ipairs(b.e) do E.Delay(b, i, 1) end end},
+    dawnbreak = {hero = "brakka", name = "Dawnbreak", cost = 5, aim = "enemy", anim = "attack",
+        text = "10 damage, plus double your Light. Spends it.",
+        play = function(E, b, h, t) local l = E.SpendLight(b, h); E.Hit(b, h, t, 10 + 2 * l) end},
+    -- Zefti
+    clock = {hero = "zefti", name = "Set the Clock", cost = 2, aim = "enemy", anim = "attack",
+        text = "Bomb in 3 beats: 9 damage.",
+        play = function(E, b, h, t) E.Bomb(b, h, t, 3, 9) end},
+    fuse = {hero = "zefti", name = "Quick Fuse", cost = 1, aim = "enemy", anim = "attack",
+        text = "Bomb in 1 beat: 4 damage.",
+        play = function(E, b, h, t) E.Bomb(b, h, t, 1, 4) end},
+    wrench = {hero = "zefti", name = "Wrench Throw", cost = 2, aim = "enemy", anim = "attack",
+        text = "6 damage.",
+        play = function(E, b, h, t) E.Hit(b, h, t, 6) end},
+    windup = {hero = "zefti", name = "Wind Up", cost = 1, anim = "cast",
+        text = "Bombs do 2 more damage for this fight.",
+        play = function(E, b, h) b.h[h].power = (b.h[h].power or 0) + 2; E.Say(b, {k = "buff", h = h, text = "Bombs +2"}) end},
+    bigtick = {hero = "zefti", name = "Big Tick", cost = 3, aim = "enemy", anim = "attack",
+        text = "Bomb in 5 beats: 22 damage.",
+        play = function(E, b, h, t) E.Bomb(b, h, t, 5, 22) end},
+    hurry = {hero = "zefti", name = "Hurry Up", cost = 1, anim = "cast",
+        text = "All bombs go off 2 beats sooner.",
+        play = function(E, b, h) E.HurryBombs(b, h, 2) end},
+    cluster = {hero = "zefti", name = "Rattle Bag", cost = 3, anim = "attack",
+        text = "3 bombs on random enemies, in 2, 3 and 4 beats: 6 damage each.",
+        play = function(E, b, h) for i = 2, 4 do E.Bomb(b, h, E.RandomEnemy(b), i, 6) end end},
+    boomnow = {hero = "zefti", name = "Boom, Now", cost = 2, anim = "cast",
+        text = "Every bomb goes off now with 3 more damage.",
+        play = function(E, b, h) E.BlowAll(b, 3) end},
+    smoke = {hero = "zefti", name = "Smoke Pop", cost = 1, anim = "cast",
+        text = "Lose all threat.\nWard 6 on Zefti.",
+        play = function(E, b, h) E.DropThreat(b, h); E.Ward(b, h, 6) end},
+    chain = {hero = "zefti", name = "Chain Reaction", cost = 3, anim = "attack",
+        text = "Bomb in 3 beats:\n8 damage to all enemies.",
+        play = function(E, b, h) E.Bomb(b, h, 0, 3, 8) end},
+    -- Ilvane
+    snag = {hero = "ilvane", name = "Snag", cost = 2, aim = "enemy", anim = "attack",
+        text = "3 damage. Push the spell back 2 beats.",
+        play = function(E, b, h, t) E.Hit(b, h, t, 3); E.Delay(b, t, 2) end},
+    twin = {hero = "ilvane", name = "Twin Cut", cost = 2, aim = "enemy", anim = "attack",
+        text = "3 damage, twice.",
+        play = function(E, b, h, t) E.Hit(b, h, t, 3); E.Hit(b, h, t, 3) end},
+    between = {hero = "ilvane", name = "Between Beats", cost = 3, aim = "enemy", anim = "attack",
+        text = "7 damage. 7 more if the spell was pushed back.",
+        play = function(E, b, h, t) E.Hit(b, h, t, E.Delayed(b, t) and 14 or 7) end},
+    sidestep = {hero = "ilvane", name = "Side Step", cost = 1, anim = "cast",
+        text = "Dodge the next hit.\nLose all threat.",
+        play = function(E, b, h) E.Dodge(b, h); E.DropThreat(b, h) end},
+    cutcast = {hero = "ilvane", name = "Cut the Cast", cost = 2, aim = "enemy", anim = "attack",
+        text = "4 damage. Counts triple toward Break.",
+        play = function(E, b, h, t) E.Hit(b, h, t, 4, 3) end},
+    thread = {hero = "ilvane", name = "Long Thread", cost = 2, anim = "attack",
+        text = "2 damage to all. Push every spell back 1 beat.",
+        play = function(E, b, h) E.HitAll(b, h, 2); for i in ipairs(b.e) do E.Delay(b, i, 1) end end},
+    flurry = {hero = "ilvane", name = "Flurry", cost = 4, aim = "enemy", anim = "attack",
+        text = "4 damage, four times.",
+        play = function(E, b, h, t) for _ = 1, 4 do E.Hit(b, h, t, 4) end end},
+    borrowed = {hero = "ilvane", name = "Borrowed Time", cost = 1, anim = "cast",
+        text = "The friend with the longest wait acts 2 beats sooner.",
+        play = function(E, b, h) E.Hasten(b, h, 2) end},
+    edge = {hero = "ilvane", name = "Glass Edge", cost = 1, anim = "cast",
+        text = "Ilvane's next damage card hits for double.",
+        play = function(E, b, h) b.h[h].edge = true; E.Say(b, {k = "buff", h = h, text = "Double damage"}) end},
+    perfect = {hero = "ilvane", name = "Perfect Moment", cost = 3, aim = "enemy", anim = "attack",
+        text = "9 damage. 20 if the spell lands within 2 beats.",
+        play = function(E, b, h, t) E.Hit(b, h, t, E.Soon(b, t, 2) and 20 or 9) end},
+}
+
+-- Monster spells. aim: "threat" hits whoever has the most threat when it
+-- lands, "weak" the lowest health, "all" everyone, "self" nobody.
+D.FOES = {
+    wickling = {name = "Wickling", hp = 24, spells = {
+        {name = "Hot Wax", time = 4, brk = 17, aim = "threat", dmg = 20},
+        {name = "Singe", time = 3, brk = 14, aim = "weak", dmg = 11},
+    }},
+    fogjaw = {name = "Fogjaw", hp = 63, spells = {
+        {name = "Snap", time = 3, brk = 26, aim = "threat", dmg = 26},
+        {name = "Swallow Light", time = 5, brk = 38, aim = "threat", dmg = 44, text = "Eats Brakka's Light.", eat = true},
+        {name = "Fog Breath", time = 6, brk = 41, aim = "all", dmg = 20},
+    }},
+    tollkeeper = {name = "Tollkeeper", hp = 93, spells = {
+        {name = "The Toll", time = 6, brk = 44, aim = "all", dmg = 26},
+        {name = "Barnacle Guard", time = 3, brk = 23, aim = "self", ward = 14, text = "Gains 14 ward."},
+        {name = "Drag Under", time = 5, brk = 41, aim = "weak", dmg = 30},
+    }},
+    regent = {name = "The Moth Regent", hp = 250, boss = true, spells = {
+        {name = "Call the Moths", time = 4, brk = 38, aim = "self", summon = "wickling", text = "Calls a Wickling."},
+        {name = "Dust the Lamps", time = 5, brk = 44, aim = "all", dmg = 20, wait = 1, text = "Everyone waits 1 more beat."},
+        {name = "Stolen Dusk", time = 7, brk = 61, aim = "threat", dmg = 65},
+    }, rage = {
+        {name = "Lightless Crown", time = 6, brk = 55, aim = "all", dmg = 38},
+        {name = "Stolen Dusk", time = 6, brk = 61, aim = "threat", dmg = 65},
+        {name = "Call the Moths", time = 4, brk = 38, aim = "self", summon = "wickling", text = "Calls a Wickling."},
+    }},
+}
+
+-- One run: a line-up is picked at random for each stop.
+D.PATH = {
+    {name = "The Causeway", foes = {{"wickling", "wickling"}, {"fogjaw"}}},
+    {name = "The Reed Market", foes = {{"fogjaw", "wickling"}, {"wickling", "wickling", "wickling"}}},
+    {name = "The Toll Bridge", foes = {{"tollkeeper"}, {"tollkeeper", "wickling"}}},
+    {name = "The Sunken Bell", foes = {{"fogjaw", "fogjaw"}, {"tollkeeper", "fogjaw"}}},
+    {name = "The Moth Palace", boss = true, foes = {{"regent"}}},
+}

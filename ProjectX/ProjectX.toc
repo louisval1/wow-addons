@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: Project X (prototype)
+## Notes: A turn-based party roguelike fought on one shared cast bar. Type /px.
+## Version: 0.1.0-dev1
+## Author: Tsuda
+## IconTexture: Interface\AddOns\ProjectX\Media\icon
+## SavedVariables: ProjectXDB
+Core.lua
+Data.lua
+Engine.lua
+Widgets.lua
+Fight.lua
+Screens.lua
+Main.lua
