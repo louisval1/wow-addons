@@ -81,6 +81,16 @@ function E.Sell(run, i)
     if not it then return end
     run.gold = run.gold + E.Worth(it)
     table.remove(run.bag, i)
+    run.sold = it
+    return true
+end
+-- The last piece sold can be had back for what it brought.
+function E.BuyBack(run)
+    local it = run.sold
+    if not it or run.gold < E.Worth(it) or #run.bag >= E.BAG or run.state == "fight" then return end
+    run.gold = run.gold - E.Worth(it)
+    run.sold = nil
+    run.bag[#run.bag + 1] = it
     return true
 end
 local FORGE, TRAIN = {25, 40, 60}, {35, 65}
@@ -101,10 +111,11 @@ function E.Train(run, id)
     run.ranks[id] = (run.ranks[id] or 1) + 1
     return true
 end
--- Everything a hero can still learn; tokens only exist inside a fight.
+-- Everything a hero can still learn; tokens only exist inside a fight. run.shut
+-- holds the abilities whose feat has not been done yet.
 function E.Pool(run)
     local h, t = D.HEROES[run.hero], {}
-    for _, l in ipairs({h.pool, h.more}) do for _, id in ipairs(l) do if not D.CARDS[id].token then t[#t + 1] = id end end end
+    for _, l in ipairs({h.pool, h.more}) do for _, id in ipairs(l) do if not D.CARDS[id].token and not (run.shut and run.shut[id]) then t[#t + 1] = id end end end
     return t
 end
 -- The rank an ability has once learned: from the first boss on, new ones come at Rank 2.
@@ -136,10 +147,10 @@ end
 ---------------------------------------------------------------------------
 -- The run: roads, loot, merchant
 ---------------------------------------------------------------------------
-function E.NewRun(seed, hero, war)
+function E.NewRun(seed, hero, war, shut)
     local h = D.HEROES[hero]
     local run = {rng = seed % 2147483646 + 1, hero = hero, war = war or 0, step = 1, state = "road", gold = 20,
-        hp = h.hp, max = h.hp, deck = copy(h.deck), ranks = {}, gear = {}, bag = {}, turns = 0, slain = 0}
+        hp = h.hp, max = h.hp, deck = copy(h.deck), ranks = {}, gear = {}, bag = {}, turns = 0, slain = 0, charge = 0, shut = shut}
     for _ = 1, 5 do E.Rand(run, 9) end
     local extra = shuffle(run, E.Pool(run)) -- two abilities that differ each run
     run.deck[#run.deck + 1], run.deck[#run.deck + 2] = extra[1], extra[2]
@@ -158,6 +169,7 @@ function E.Begin(run)
     run.state, run.event = "event", {id = "start", picks = {t[1], t[2], t[3]}}
 end
 function E.Event(run) return run.event.id == "start" and D.START or D.EVENTS[run.event.id] end
+function E.Pick(run, i) return (E.Options(run)[i] or {}).pick end -- "train" or "forget": this choice also needs an ability
 function E.Options(run)
     local ev = run.event
     if ev.id ~= "start" then return D.EVENTS[ev.id].options end
@@ -190,7 +202,12 @@ local function joinUp(run, from, to) -- no two paths cross, and no stop is left 
     for i, node in ipairs(from) do
         local a = i == 1 and 1 or min(m, last + E.Rand(run, 2) - 1)
         local b = max(a, floor(i * m / n + 0.5))
-        if a == b and b < m and E.Rand(run, 10) <= 7 then b = b + 1 end
+        if a == b and b < m then b = b + 1 -- two ways on wherever there is room
+        elseif a == b and a > 1 and i > 1 and last == a then
+            local p = from[i - 1].to
+            if #p > 1 or p[1] == a - 1 then a = a - 1 end
+            if p[#p] > a then a = a + 1 end
+        end
         if i == n or n == 1 then b = m end
         node.to = {}
         for k = n == 1 and 1 or a, b do node.to[#node.to + 1] = k end
@@ -223,8 +240,8 @@ function E.MakeMap(run)
         local gear = E.Rand(run, 2)
         for i, node in ipairs(col) do
             if node.kind == "boss" then
-                node.foes, node.x, node.y = {D.BOSSES[s]}, 0, 0
-                if run.war >= 2 then node.trait = trait() end
+                node.foes, node.x, node.y = {D.BOSSES[s][E.Rand(run, #D.BOSSES[s])]}, 0, 0
+                if run.war >= 2 and s > 5 then node.trait = trait() end
             elseif node.kind == "elite" then
                 local list = D.ELITES[D.Land(s)]
                 node.foes = {list[E.Rand(run, #list)]}
@@ -239,7 +256,7 @@ function E.MakeMap(run)
                 local list = {}
                 for _, g in ipairs(D.GROUPS[D.Land(s)]) do if not met[table.concat(g, "+")] then list[#list + 1] = g end end
                 node.foes = copy(list[E.Rand(run, #list)])
-                if run.war >= 5 then node.trait = trait() end
+                if run.war >= 5 and s > 5 then node.trait = trait() end
             end
         end
         map[s] = col
@@ -250,7 +267,7 @@ end
 function E.MakeRoads(run)
     local s = run.step
     run.state, run.roads = "road", {}
-    if D.BOSSES[s] and run.war < 4 then run.hp = min(run.max, run.hp + ceil(run.max * E.BREATHER)) end
+    if D.BOSSES[s] then run.hp = min(run.max, run.hp + ceil(run.max * E.BREATHER * (run.war < 4 and 1 or 0.5))) end
     local before = s > 1 and run.path[s - 1] and run.map[s - 1][run.path[s - 1]]
     if before then for _, k in ipairs(before.to) do run.roads[#run.roads + 1] = run.map[s][k] end
     else for i, node in ipairs(run.map[s]) do run.roads[i] = node end end
@@ -297,6 +314,7 @@ function E.NextStep(run)
     E.MakeRoads(run)
 end
 
+local OILS = {"fire", "frost", "nature", "shadow"}
 function E.RestHeals(run) return min(run.max - run.hp, ceil(run.max * (run.war >= 3 and 0.3 or 0.45))) end
 function E.Take(run, i)
     local road = run.roads[i]
@@ -304,20 +322,19 @@ function E.Take(run, i)
     run.road = i
     run.path[run.step] = road.i
     if road.kind == "rest" then
-        local n = E.RestHeals(run)
-        run.hp = run.hp + n
-        E.NextStep(run)
-        return "rest", n
+        run.state, run.event = "event", {id = "rest"}
+        return "rest"
     elseif road.kind == "merchant" then
-        local q = D.Land(run.step)
+        local q = max(2, D.Land(run.step))
         run.state = "shop"
-        run.shop = {items = rollItems(run, 3, q, min(4, q + 2)), cards = rollCards(run, 2), forget = true}
+        run.shop = {items = rollItems(run, 3, q, min(4, q + 2)), cards = rollCards(run, 2), forget = true, oil = OILS[E.Rand(run, #OILS)]}
         for _, it in ipairs(run.shop.items) do it.price = 20 + it.q * 22 end
         return "merchant"
     elseif road.kind == "event" then
         run.met = run.met or {}
         local list = {}
         for _, id in ipairs(D.EVENT_ORDER) do if not run.met[id] then list[#list + 1] = id end end
+        if #list == 0 then run.met = {}; for i, id in ipairs(D.EVENT_ORDER) do list[i] = id end end -- all seen: they may come again
         local id = list[E.Rand(run, #list)]
         run.met[id] = true
         run.state, run.event = "event", {id = id}
@@ -353,6 +370,18 @@ local function trainable(run)
     return t
 end
 function E.CanFreeTrain(run) return #trainable(run) > 0 end
+-- The three things a rest can be used for.
+E.LEAST = 5 -- a deck never gets smaller than a hand
+function E.Sleep(run) local n = E.RestHeals(run); run.hp = run.hp + n; return n end
+function E.Practice(run, id)
+    if not id or not run.ranks[id] or run.ranks[id] >= D.MAX_RANK then return end
+    run.ranks[id] = run.ranks[id] + 1
+    return "You go through the motions until they are yours. " .. D.CARDS[id].name .. " is now Rank " .. run.ranks[id] .. "."
+end
+function E.LetGo(run, id)
+    if #run.deck <= E.LEAST or not E.Drop(run, id) then return end
+    return "By morning you no longer reach for it. You forget one " .. D.CARDS[id].name .. "."
+end
 function E.FreeTrain(run)
     local t = trainable(run)
     local id = t[E.Rand(run, #t)]
@@ -378,14 +407,14 @@ function E.FreeForget(run) -- a basic attack, or the oldest ability once those a
     return D.CARDS[id].name
 end
 -- Picks a choice; the page then shows what happened until E.NextStep.
-function E.Choose(run, i)
+function E.Choose(run, i, id)
     local ev = run.event
     local o = run.state == "event" and not ev.done and E.Options(run)[i]
     if not o or (o.can and not o.can(E, run)) then return end
-    ev.done = o[3](E, run)
-    return true
+    ev.done = o[3](E, run, id)
+    return ev.done ~= nil
 end
-E.CARD_PRICE, E.FORGET_PRICE, E.HEAL_PRICE = 35, 30, 25
+E.CARD_PRICE, E.FORGET_PRICE, E.HEAL_PRICE, E.OIL_PRICE = 35, 30, 25, 20
 function E.Buy(run, kind, i)
     local s = run.shop
     if run.state ~= "shop" then return end
@@ -406,12 +435,16 @@ function E.Buy(run, kind, i)
         run.gold = run.gold - E.HEAL_PRICE
         run.hp = min(run.max, run.hp + ceil(run.max * 0.25))
         s.healed = true
+    elseif kind == "oil" then
+        if not s.oil or run.gold < E.OIL_PRICE then return end
+        run.gold = run.gold - E.OIL_PRICE
+        run.oil, s.oil = s.oil, nil
     end
     return true
 end
 -- Take one copy of an ability out of the deck, once per merchant.
 function E.Forget(run, id)
-    if run.state ~= "shop" or not run.shop.forget or run.gold < E.FORGET_PRICE or #run.deck <= 5 then return end
+    if run.state ~= "shop" or not run.shop.forget or run.gold < E.FORGET_PRICE or #run.deck <= E.LEAST then return end
     for i, x in ipairs(run.deck) do
         if x == id then
             table.remove(run.deck, i)
@@ -422,12 +455,26 @@ function E.Forget(run, id)
     end
 end
 
+-- The feats this won fight has done, as the abilities they open.
+function E.FeatsDone(run)
+    local b, t = run.b, {}
+    if b.over ~= "won" or not b.feat then return t end
+    local got = b.feat
+    got.boss = D.BOSSES[run.step] and 1 or 0
+    got.clean = b.h.hp >= (b.from or 1e9) and 1 or 0
+    got.scarred = b.h.hp * 3 < b.h.max and 1 or 0
+    got.swift = b.turn <= 3 and 1 or 0
+    for _, f in ipairs(D.HEROES[run.hero].feats) do if (got[f[2]] or 0) >= f[3] then t[#t + 1] = f[1] end end
+    return t
+end
 function E.EndFight(run)
     local b = run.b
     local road = run.roads[run.road]
     run.turns = run.turns + b.turn
     for _, e in ipairs(b.e) do if e.hp <= 0 then run.slain = run.slain + 1 end end
     run.hp = b.h.hp
+    run.charge = min(E.CARRY, b.h.charge)
+    run.oil = nil
     run.gold = run.gold + (b.stolen or 0)
     if b.over == "lost" then run.state = "lost"; return end
     if run.step == D.STEPS then run.state = "won"; return end
@@ -442,10 +489,11 @@ function E.EndFight(run)
     run.loot = l
     run.state = "loot"
 end
+function E.SkipPays(run, kind) return kind == "items" and 15 + 5 * D.Land(run.step) or 10 end
 function E.Loot(run, kind, i)
     local l = run.loot
     if run.state ~= "loot" or not l[kind] then return end
-    if i == 0 then run.gold = run.gold + 10
+    if i == 0 then run.gold = run.gold + E.SkipPays(run, kind)
     elseif not l[kind][i] then return
     elseif kind == "cards" then E.Learn(run, l.cards[i])
     else E.Wear(run, l.items[i]) end
@@ -476,15 +524,15 @@ function E.Plate(e) return floor(4 * e.k + 0.5) end
 function E.StartFight(run, road)
     local st = E.Stats(run)
     local b = {rng = run.rng, st = st, ranks = copy(run.ranks), turn = 0, ev = {}, hand = {}, discard = {}, draw = {}, e = {}, played = 0, step = run.step, kind = road.kind,
-        h = {hp = run.hp, max = run.max, guard = 0, energy = 0, power = st.power, weak = 0, poison = 0, tough = 0, dodge = 0, spikes = 0, charge = 0},
-        hero = run.hero, last = {}, held = {}, uses = {}, seen = {}}
+        h = {hp = run.hp, max = run.max, guard = 0, energy = 0, power = st.power, weak = 0, poison = 0, tough = 0, dodge = 0, spikes = 0, charge = min(E.CARRY, run.charge or 0)}, oil = run.oil, feat = {}, later = {},
+        hero = run.hero, from = run.hp, last = {}, held = {}, uses = {}, seen = {}}
     for _, id in ipairs(D.HEROES[run.hero].actions) do b.ranks[id] = D.Land(run.step) end
     local war = 1.23 + 0.037 * run.war
     local k = (road.kind == "boss" and 1 or 1 + 0.057 * (run.step - 1)) * war
     for i, id in ipairs(road.foes) do
         local d = D.FOES[id]
         local hp = floor(d.hp * k * (0.95 + E.Rand(b, 11) / 100) + 0.5)
-        b.e[i] = {id = id, uid = i, hp = hp, max = hp, k = k, guard = 0, power = 0, sunder = 0, bleed = 0, burn = 0, poison = 0, chill = 0, weak = 0, steady = 0,
+        b.e[i] = {id = id, uid = i, hp = hp, max = hp, k = k, guard = 0, power = 0, sunder = 0, bleed = 0, burn = 0, poison = 0, chill = 0, weak = 0, steady = 0, fed = 0,
             move = d.boss and 1 or E.Rand(b, #d.moves)}
         if i == 1 and road.trait then
             local e = b.e[1]
@@ -521,24 +569,46 @@ function E.Draw(b, n)
     end
     if b.mine then E.Say(b, {k = "draw", n = n}) end
 end
+local use
+E.TIRE = 10 -- the turn from which monsters gain 2 Power a turn, so that no fight can go on for ever
 function E.StartTurn(b)
     local h = b.h
     b.turn = b.turn + 1
-    b.played, b.fang, b.echo, b.seen, b.hits = 0, false, nil, {}, 0
+    b.played, b.fang, b.echo, b.seen, b.hits, b.landed, b.kills = 0, false, nil, {}, 0, 0, 0
+    b.free, b.grudge = nil, nil
     h.spikes = 0
     h.guard = b.turn == 1 and b.st.heart or 0
-    h.energy = E.ENERGY + (b.turn == 1 and b.st.drum or 0)
+    h.energy = max(0, E.ENERGY + (b.turn == 1 and b.st.drum or 0) - (b.owe or 0))
+    b.owe = nil
     b.mine = false
     if h.poison > 0 then
         local n = E.Soak(b, h.poison, "nature")
         h.poison = h.poison - 1
         h.hp = max(0, h.hp - n)
         E.Say(b, {k = "hurt", n = n, stop = 0, school = "nature", dot = "Poison"})
+        b.fromPoison = n
         if finish(b) then return end
+    end
+    if not b.peek then E.Opening(b) end -- peek: only a look ahead, see E.Foresee
+end
+-- The part of a turn the hero is awake for.
+function E.Opening(b)
+    if b.turn == E.TIRE - 2 then E.Say(b, {k = "warn", text = "The monsters grow restless: from turn " .. E.TIRE .. " they hit harder every turn"}) end
+    if b.turn >= E.TIRE then
+        for i in ipairs(b.e) do E.FoePower(b, i, 2) end
     end
     E.Draw(b, E.HAND)
     b.mine = true
     E.Lasting(b, "turn")
+    local later = b.later
+    b.later = {}
+    for _, l in ipairs(later or {}) do -- what Written Twice kept for this turn
+        if E.Alive(b) then
+            E.Say(b, {k = "play", card = l.id, e = D.CARDS[l.id].aim and (b.e[l.t].hp > 0 and l.t or E.Alive(b)) or nil})
+            if D.CARDS[l.id].last then b.last[#b.last + 1] = {id = l.id, rank = b.ranks[l.id] or 1} end
+            use(b, l.id, l.t, l.x)
+        end
+    end
     if not finish(b) then E.Say(b, {k = "turn"}) end
 end
 
@@ -547,20 +617,22 @@ function E.Soak(b, n, school)
     return n - min(floor(n / 2), b.st[D.SCHOOLS[school].stat] + b.h.tough)
 end
 -- What a hit from the hero does, before the monster's Guard.
-function E.Worked(b, t, base, school, mult)
+function E.Worked(b, t, base, school, mult, id)
     local h, e = b.h, t and b.e[t]
-    local n = base + h.power + (not b.fang and b.st.fang or 0) + (e and e.sunder or 0)
+    local n = base + floor(h.power * (id and D.Share(id) or 1)) + (not b.fang and b.st.fang or 0) + (e and e.sunder or 0)
     n = n * (mult or 1)
     if h.weak > 0 then n = n * 0.75 end
     if e then
         local d = D.FOES[e.id]
-        if d.weak == school then n = n * 1.5 elseif d.tough == school then n = n * 0.67 end
+        if d.weak == school or d.weak and d.weak == b.oil then n = n * 1.5 elseif d.tough == school then n = n * 0.67 end
     end
     return max(0, floor(n))
 end
 local function slain(b, i)
     local e = b.e[i]
     e.guard, e.bleed, e.burn, e.poison, e.stun = 0, 0, 0, 0, nil
+    b.kills = (b.kills or 0) + 1
+    E.Feat(b, "slain", b.kills)
     E.Say(b, {k = "slain", e = i})
     if b.st.tooth > 0 and b.h.hp > 0 and b.h.hp < b.h.max then
         local n = min(b.st.tooth, b.h.max - b.h.hp)
@@ -574,15 +646,18 @@ local function damage(b, i, n, school, dot)
     e.guard = e.guard - stop
     e.hp = max(0, e.hp - (n - stop))
     local d = D.FOES[e.id]
-    E.Say(b, {k = "hit", e = i, n = n - stop, stop = stop, school = school, dot = dot, wide = b.wide, mark = d.weak == school and 1 or d.tough == school and -1 or 0})
+    E.Say(b, {k = "hit", e = i, n = n - stop, stop = stop, school = school, dot = dot, wide = b.wide, mark = (d.weak == school or not dot and d.weak and d.weak == b.oil) and 1 or d.tough == school and -1 or 0})
     if e.hp <= 0 then slain(b, i) end
 end
 function E.Hit(b, i, base, school, mult)
     local e = b.e[i]
     if not e or e.hp <= 0 then return end
-    damage(b, i, E.Worked(b, i, base, school, mult), school)
-    b.struck = true
-    E.Lasting(b, "land", i)
+    local n = E.Worked(b, i, base, school, mult, b.now)
+    b.fang = true
+    E.Feat(b, "hit", n)
+    damage(b, i, n, school)
+    b.landed = (b.landed or 0) + 1
+    E.Lasting(b, "land", i, b.landed)
     if e.trait == "barbed" and b.h.hp > 1 then E.Pay(b, 1) end
 end
 function E.HitAll(b, base, school)
@@ -595,14 +670,28 @@ function E.Dot(b, i, kind, n, raw)
     if e.hp <= 0 then return end
     n = n + (raw and 0 or b.st.feather)
     e[kind] = e[kind] + n
+    E.Feat(b, kind, e[kind])
     E.Say(b, {k = "mark", e = i, text = kind:gsub("^%l", string.upper) .. " " .. n, school = E.DOT_SCHOOL[kind]})
 end
 function E.Sunder(b, i, n)
     local e = b.e[i]
     if e.hp <= 0 then return end
     e.sunder = e.sunder + n
-    E.Say(b, {k = "mark", e = i, text = "Armor cracked", school = "phys"})
+    E.Feat(b, "marked", e.sunder)
+    E.Say(b, {k = "mark", e = i, text = b.hero == "maelis" and "Marked" or "Armor cracked", school = "phys"})
 end
+-- Its Burn does not fall for n turns.
+function E.Feed(b, i, n)
+    local e = b.e[i]
+    if e.hp <= 0 then return end
+    e.fed = (e.fed or 0) + n
+    E.Say(b, {k = "mark", e = i, text = "Burn holds", school = "fire"})
+end
+-- The best the hero did in this fight, for the feats that open new abilities.
+function E.Feat(b, what, n) if b.feat and n > (b.feat[what] or 0) then b.feat[what] = n end end
+function E.Living(b) local n = 0; for _, e in ipairs(b.e) do if e.hp > 0 then n = n + 1 end end return n end
+-- Is this monster about to do something other than hit?
+function E.Harmless(b, i) local e = b.e[i]; return e.stun ~= nil or not D.FOES[e.id].moves[e.move].n end
 -- A stunned monster loses its next move, then can't be stunned for 2 turns.
 function E.Stun(b, i, word)
     local e = b.e[i]
@@ -611,12 +700,14 @@ function E.Stun(b, i, word)
     e.stun = word or "Stunned"
     E.Say(b, {k = "mark", e = i, text = e.stun .. "!", school = word and "frost" or "phys"})
 end
+-- Champions and bosses take one Chill more.
+function E.Freezes(e) local d = D.FOES[e.id]; return (d.boss or d.elite) and 3 or 2 end
 function E.Chill(b, i, n)
     local e = b.e[i]
     if e.hp <= 0 or e.stun then return end
     if e.steady > 0 then E.Say(b, {k = "mark", e = i, text = "Resists Chill", school = "frost"}); return end
     e.chill = e.chill + n
-    if e.chill >= 3 then e.chill = 0; E.Stun(b, i, "Frozen") else E.Say(b, {k = "mark", e = i, text = "Chill " .. e.chill, school = "frost"}) end
+    if e.chill >= E.Freezes(e) then e.chill = 0; b.frozen = (b.frozen or 0) + 1; E.Feat(b, "frozen", b.frozen); E.Stun(b, i, "Frozen") else E.Say(b, {k = "mark", e = i, text = "Chill " .. e.chill, school = "frost"}) end
 end
 function E.Weaken(b, i, n)
     local e = b.e[i]
@@ -624,7 +715,7 @@ function E.Weaken(b, i, n)
     e.weak = max(e.weak, n)
     E.Say(b, {k = "mark", e = i, text = "Weakened", school = "shadow"})
 end
-function E.Guard(b, n) b.h.guard = b.h.guard + n; E.Say(b, {k = "guard", n = n}) end
+function E.Guard(b, n) b.h.guard = b.h.guard + n; E.Feat(b, "guard", b.h.guard); E.Say(b, {k = "guard", n = n}) end
 function E.Power(b, n) b.h.power = b.h.power + n; E.Say(b, {k = "buff", text = "+" .. n .. " Power"}) end
 function E.Toughen(b, n) b.h.tough = b.h.tough + n; E.Say(b, {k = "buff", text = "+" .. n .. " Armor and resistances"}) end
 function E.Energy(b, n) b.h.energy = b.h.energy + n; E.Say(b, {k = "buff", text = "+" .. n .. " Energy"}) end
@@ -637,6 +728,8 @@ end
 function E.Heal(b, n)
     n = min(n, b.h.max - b.h.hp)
     b.h.hp = b.h.hp + n
+    b.healed = (b.healed or 0) + n
+    E.Feat(b, "healed", b.healed)
     if n > 0 then E.Say(b, {k = "heal", n = n}) end
 end
 function E.Dodge(b, n) b.h.dodge = b.h.dodge + n; E.Say(b, {k = "buff", text = "Dodge " .. b.h.dodge}) end
@@ -660,27 +753,44 @@ function E.Cycle(b, more)
     b.hand = {}
     E.Draw(b, n + more)
 end
--- Runs what the abilities that last do at this moment: "turn", "hurt", "land" or "used".
-function E.Lasting(b, when, ...)
-    for _, x in ipairs(b.last) do
-        local f = D.CARDS[x.id][when]
-        if f then f(E, b, E.Values(x.id, x.rank), ...) end
+function E.Retrieve(b, n) -- the top of the discard pile back into the hand
+    for _ = 1, n do
+        if #b.discard == 0 or #b.hand >= E.MAX_HAND then break end
+        b.hand[#b.hand + 1] = table.remove(b.discard)
     end
+    E.Say(b, {k = "draw", n = n})
+end
+-- Runs what the abilities that last do at this moment: "turn", "hurt", "land" or
+-- "used"; with only = "idol", just the idols.
+function E.Lasting(b, when, ...)
+    local now, only = b.now, when == "turn" and ... or nil
+    b.now = nil -- the hero's Power counts in full for what they do
+    for _, x in ipairs(b.last) do
+        local c = D.CARDS[x.id]
+        if c[when] and (not only or c[only]) then c[when](E, b, E.Values(x.id, x.rank), ...) end
+    end
+    b.now = now
 end
 
 function E.Values(id, rank) return D.CARDS[id].v[rank or 1] end
 -- What it takes right now; an ability that spends everything needs at least 1.
-function E.Cost(b, id) local c = D.CARDS[id]; return c.x and max(1, b.h.energy) or c.cost end
+function E.Price(id, rank) local c = D.CARDS[id]; return c.costs and c.costs[rank or 1] or c.cost end
+function E.Cost(b, id)
+    if D.CARDS[id].x then return max(1, b.h.energy) end
+    return b.free and 0 or E.Price(id, b.ranks[id])
+end
 function E.CanPlay(b, slot)
     local id = b.hand[slot]
     return b.mine and not b.over and id and E.Cost(b, id) <= b.h.energy
 end
-local function use(b, id, t, x)
+function use(b, id, t, x)
     local c = D.CARDS[id]
     if c.aim and b.e[t].hp <= 0 then t = E.Alive(b) end -- the second of two uses finds a new target
     if t then
-        local n = b.uses[id] or 0
+        local n, now = b.uses[id] or 0, b.now
+        b.now = id
         c.play(E, b, E.Values(id, b.ranks[id]), t, x, n, b.ranks[id] or 1)
+        b.now = now
         b.uses[id] = n + 1
     end
 end
@@ -691,39 +801,39 @@ function E.Play(b, slot, t)
     if c.aim and not (b.e[t] and b.e[t].hp > 0) then return end
     local x = E.Cost(b, id)
     b.h.energy = b.h.energy - x
+    if b.free and not c.x and E.Price(id, b.ranks[id]) > 0 then b.free = nil end
     table.remove(b.hand, slot)
     b.played = b.played + 1
-    b.struck = false
+    E.Feat(b, "played", b.played)
     if not b.seen[id] then b.seen[id] = true; b.h.charge = min(E.CHARGE, b.h.charge + 1) end
     local twice = b.echo
     b.echo = nil
     E.Say(b, {k = "play", card = id, slot = slot, e = c.aim and t or nil})
     if c.last then b.last[#b.last + 1] = {id = id, rank = b.ranks[id] or 1} end
-    use(b, id, t or 1, x)
-    if twice and E.Alive(b) then
-        E.Say(b, {k = "buff", text = "Again!"})
-        if c.last then b.last[#b.last + 1] = {id = id, rank = b.ranks[id] or 1} end
-        use(b, id, t or 1, x)
+    if c.idol then
+        local n = 0
+        for _, l in ipairs(b.last) do if D.CARDS[l.id].idol then n = n + 1 end end
+        E.Feat(b, "idols", n)
     end
-    if E.Alive(b) then E.Lasting(b, "used") end
-    if b.struck then b.fang = true end
+    use(b, id, t or 1, x)
+    if twice then b.later = b.later or {}; b.later[#b.later + 1] = {id = id, t = t or 1, x = x}; E.Say(b, {k = "buff", text = "Written down"}) end
+    if E.Alive(b) then E.Lasting(b, "used", id) end
     if c.once or c.last then b.gone = (b.gone or 0) + 1 else drop(b, id) end
     if not finish(b) then E.Say(b, {k = "turn"}) end
     return true
 end
 -- The hero's two special moves share one meter. Each different ability used in a
 -- turn fills it by one; a full meter pays for either move.
-E.CHARGE = 8
+-- Up to half a meter is kept for the next fight.
+E.CHARGE, E.CARRY = 8, 4
 function E.CanAct(b) return b.mine and not b.over and b.h.charge >= E.CHARGE end
 function E.Act(b, k, t)
     local id = D.HEROES[b.hero].actions[k]
     local c = D.CARDS[id]
     if not E.CanAct(b) or c.aim and not (b.e[t] and b.e[t].hp > 0) then return end
     b.h.charge = 0
-    b.struck = false
     E.Say(b, {k = "play", card = id, e = c.aim and t or nil})
     use(b, id, t or 1, 0)
-    if b.struck then b.fang = true end
     if not finish(b) then E.Say(b, {k = "turn"}) end
     return true
 end
@@ -747,7 +857,7 @@ local function act(b, i)
         if e[k] > 0 and e.hp > 0 then
             local n, school = e[k], E.DOT_SCHOOL[k]
             if d.weak == school then n = floor(n * 1.5) elseif d.tough == school then n = floor(n * 0.67) end
-            e[k] = e[k] - 1
+            if k == "burn" and (e.fed or 0) > 0 then e.fed = e.fed - 1 else e[k] = e[k] - 1 end
             damage(b, i, n, school, k)
         end
     end
@@ -758,9 +868,11 @@ local function act(b, i)
     else
         local m, n, times, raw = E.Intent(b, i)
         E.Say(b, {k = "act", e = i, name = m.name, hits = m.n ~= nil, school = m.school})
+        local touched = not m.n -- a move that is dodged in full brings no Poison or Weaken either
         for _ = 1, m.n and times or 0 do
             local missed = h.dodge > 0
-            if missed then h.dodge = h.dodge - 1; E.Say(b, {k = "dodge", e = i}) end
+            if missed then h.dodge = h.dodge - 1; b.dodged = (b.dodged or 0) + 1; E.Feat(b, "dodged", b.dodged); E.Say(b, {k = "dodge", e = i}) end
+            touched = touched or not missed
             local n = missed and 0 or n
             local stop = min(h.guard, n)
             h.guard = h.guard - stop
@@ -769,8 +881,9 @@ local function act(b, i)
                 E.Say(b, {k = "hurt", n = n - stop, stop = stop, soak = raw - n, school = m.school, e = i})
                 if finish(b) then return end
                 b.hits = b.hits + 1
-                E.Lasting(b, "hurt", i, b.hits)
-                if h.spikes > 0 then
+                E.Lasting(b, "hurt", i, b.hits, n - stop)
+                if e.hp <= 0 then return end -- a snare or an idol got it first
+                if h.spikes > 0 and n > 0 and stop == n then
                     damage(b, i, h.spikes, "phys", "thorn")
                     if e.hp <= 0 then return end
                 end
@@ -785,8 +898,8 @@ local function act(b, i)
                 if e.hp <= 0 then return end
             end
         end
-        if m.poison then h.poison = h.poison + m.poison; E.Say(b, {k = "curse", text = "Poison " .. m.poison, school = "nature"}) end
-        if m.weaken then h.weak = max(h.weak, m.weaken + 1); E.Say(b, {k = "curse", text = "Weakened", school = "shadow"}) end
+        if m.poison and touched then h.poison = h.poison + m.poison; E.Say(b, {k = "curse", text = "Poison " .. m.poison, school = "nature"}) end
+        if m.weaken and touched then h.weak = max(h.weak, m.weaken + 1); E.Say(b, {k = "curse", text = "Weakened", school = "shadow"}) end
         if m.guard then e.guard = floor(m.guard * e.k + 0.5); E.Say(b, {k = "foeguard", e = i, n = e.guard}) end
         if m.buff then e.power = e.power + m.buff; E.Say(b, {k = "mark", e = i, text = "+" .. m.buff .. " Power", school = "fire"}) end
         if m.buffall then
@@ -823,10 +936,10 @@ end
 -- b is a fight, or nil with the hero's Power in st.
 function E.Text(id, rank, b, st, t)
     local c, v = D.CARDS[id], E.Values(id, rank)
-    return (c.text:gsub("{(d?)(%d)}", function(dmg, i)
+    return (c.text:gsub("{([ds]?)(%d)}", function(dmg, i)
         local base = v[tonumber(i)]
         if dmg == "" then return tostring(base) end
-        local n = b and E.Worked(b, t, base, c.school) or base + (st and st.power or 0)
+        local n = b and E.Worked(b, t, base, dmg == "s" and "shadow" or c.school, nil, not c.last and id or nil) or base + floor((st and st.power or 0) * (c.last and 1 or D.Share(id)))
         if n == base then return tostring(n) end
         return (n > base and "|cff7dff5a" or "|cffff6a50") .. n .. "|r"
     end))
@@ -851,22 +964,59 @@ function E.Compare(it, old)
     end
     return t
 end
+local function clone(x)
+    if type(x) ~= "table" then return x end
+    local o = {}
+    for k, v in pairs(x) do if k ~= "ev" then o[k] = clone(v) end end
+    return o
+end
 -- What a card would do to a fight if it were played now.
 -- slot is a place in the hand, or the hero's special move act.
 function E.Try(b, slot, t, act)
-    local function clone(x) if type(x) ~= "table" then return x end local o = {}; for k, v in pairs(x) do if k ~= "ev" then o[k] = clone(v) end end return o end
     local c = clone(b)
     c.ev, c.quiet = {}, true
     if act then if E.Act(c, act, t) then return c end elseif E.Play(c, slot, t) then return c end
 end
--- The damage the monsters are about to deal, after armor, resistances and Guard.
+-- What the coming monster turn will cost: what gets through, the hits before
+-- Guard and Dodge, and how much of it is Poison. Quick and close; E.Foresee is exact.
 function E.Incoming(b)
-    local total, dodge = 0, b.h.dodge
+    local total, dodge, poison, all = 0, b.h.dodge, b.h.poison, 0
     for i, e in ipairs(b.e) do
         if e.hp > 0 and not e.stun then
             local m, n, times = E.Intent(b, i)
-            for _ = 1, m.n and times or 0 do if dodge > 0 then dodge = dodge - 1 else total = total + n end end
+            local touched = not m.n
+            for _ = 1, m.n and times or 0 do
+                all = all + n
+                if dodge > 0 then dodge = dodge - 1 else total = total + n; touched = true end
+            end
+            if m.poison and touched then poison = poison + m.poison end
         end
     end
-    return max(0, total - b.h.guard), total
+    poison = poison > 0 and E.Soak(b, poison, "nature") or 0
+    return max(0, total - b.h.guard) + poison, all, poison
+end
+-- Plays the monster turn on a copy: the health lost, how much of it to Poison, and whether the hero falls.
+function E.Foresee(b)
+    local c = clone(b)
+    c.ev, c.quiet, c.mine, c.peek, c.fromPoison = {}, true, true, true, nil
+    E.EndTurn(c)
+    return max(0, b.h.hp - c.h.hp), min(c.fromPoison or 0, b.h.hp), c.over == "lost"
+end
+-- What a rank adds, in words: {"Damage 8 to 11", ...}.
+local WORDS = {more = "Extra", ["for"] = "Damage", ["less"] = "Less"}
+function E.Grows(id, rank, st)
+    local c, t = D.CARDS[id], {}
+    local a, z = c.v[rank], c.v[rank + 1]
+    if not z then return t end
+    if E.Price(id, rank) ~= E.Price(id, rank + 1) then t[1] = "Cost " .. E.Price(id, rank) .. " to " .. E.Price(id, rank + 1) end
+    for k in ipairs(a) do
+        if a[k] ~= z[k] then
+            local before, kind, after = c.text:match("(%a*):? ?{([ds]?)" .. k .. "}%%? ?(%a*)")
+            local add = kind ~= "" and floor((st and st.power or 0) * (c.last and 1 or D.Share(id))) or 0
+            local word = kind ~= "" and "Damage" or c.text:find("Turns: {" .. k .. "}", 1, true) and "Turns" or WORDS[after] or after
+            word = c.grow and c.grow[k] or word
+            t[#t + 1] = word:gsub("^%l", string.upper) .. " " .. a[k] + add .. " to " .. z[k] + add
+        end
+    end
+    return t
 end

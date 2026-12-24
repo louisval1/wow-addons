@@ -1,5 +1,5 @@
 -- Plays many runs with three kinds of player and checks the rules hold.
---   lua5.1 tests/sim.lua [runs] [seed]
+--   lua5.1 tests/sim.lua [runs] [seed] [war] [tally]     HERO=selwyn HOW=good pick one
 local ns = {}
 for _, f in ipairs{"Data.lua", "Engine.lua"} do assert(loadfile(f))("ProjectX", ns) end
 local E, D = ns.Engine, ns.Data
@@ -102,7 +102,9 @@ end
 local function play(hero, how, seed, war)
     local p = players[how]
     math.randomseed(seed)
-    local run = E.NewRun(seed, hero, war)
+    local shut
+    if not p.all then shut = {}; for _, f in ipairs(D.HEROES[hero].feats) do shut[f[1]] = true end end
+    local run = E.NewRun(seed, hero, war, seed % 2 == 0 and shut or nil)
     for s = 2, D.STEPS do -- every stop has a way in, and no path crosses another
         local into, last = {}, 0
         for _, node in ipairs(run.map[s - 1]) do
@@ -138,6 +140,12 @@ local function play(hero, how, seed, war)
                     local id = o[3] and D.HEROES[hero].actions[o[3]] or b.hand[o[1]]
                     tally[id] = (tally[id] or 0) + 1
                     assert(o[3] and E.Act(b, o[3], o[2]) or not o[3] and E.Play(b, o[1], o[2]))
+                elseif math.random(6) == 1 then -- now and then: the warning on the screen has to come true
+                    local lost, _, dead = E.Foresee(b)
+                    local hp = b.h.hp
+                    b.peek = true; E.EndTurn(b); b.peek = nil
+                    assert(math.max(0, hp - b.h.hp) == lost and dead == (b.over == "lost"), "the warning was wrong")
+                    if not b.over then E.Opening(b) end
                 else E.EndTurn(b) end
                 check(run, b)
                 turns = turns + 1; assert(turns < 3000, "endless fight")
@@ -152,12 +160,21 @@ local function play(hero, how, seed, war)
             end
         elseif run.state == "event" then
             local k = math.random(3)
-            while not E.Choose(run, k) do k = k % 3 + 1 end
+            if run.event.id == "rest" then k = run.hp < run.max * 0.7 and 1 or 2 end
+            while true do
+                local id
+                if E.Pick(run, k) == "train" then
+                    local list, n = E.Known(run)
+                    for _, x in ipairs(list) do if run.ranks[x] < 3 and (not id or n[x] > n[id]) then id = x end end
+                elseif E.Pick(run, k) then id = D.HEROES[hero].deck[1]; if not run.ranks[id] then id = run.deck[1] end end
+                if E.Choose(run, k, id) then break end
+                k = k % #E.Options(run) + 1
+            end
             assert(type(run.event.done) == "string" and run.hp > 0)
             E.Leave(run)
         else
             if run.shop.items[1] then E.Buy(run, "item", 1) end
-            E.Buy(run, "heal"); E.Forget(run, run.deck[1])
+            E.Buy(run, "heal"); E.Buy(run, "oil"); E.Forget(run, run.deck[1])
             E.NextStep(run)
         end
         assert(run.gold >= 0 and run.hp <= run.max)
@@ -165,17 +182,19 @@ local function play(hero, how, seed, war)
     return run
 end
 
-for _, how in ipairs{"random", "novice", "simple", "good"} do
-    for _, hero in ipairs(D.HERO_ORDER) do
-        local n = how == "good" and math.ceil(N / 3) or N
-        local wins, turns, died, slain = 0, 0, {}, 0
+for _, how in ipairs(os.getenv("HOW") and {os.getenv("HOW")} or {"random", "novice", "simple", "good"}) do
+    for _, hero in ipairs(os.getenv("HERO") and {os.getenv("HERO")} or D.HERO_ORDER) do
+        local n = how == "good" and (os.getenv("HOW") and N or math.ceil(N / 3)) or N
+        local wins, turns, died, by = 0, 0, {}, {}
         for s = 1, n do
             local run = play(hero, how, seed0 * 1000 + s, tonumber(arg[3]))
-            if run.state == "won" then wins = wins + 1; turns = turns + run.turns else died[run.step] = (died[run.step] or 0) + 1 end
+            if run.state == "won" then wins = wins + 1; turns = turns + run.turns else died[run.step] = (died[run.step] or 0) + 1; local f = run.b.e[1].id; if D.FOES[f].boss then by[f] = (by[f] or 0) + 1 end end
         end
         local d = {}
         for i = 1, D.STEPS do d[i] = died[i] or 0 end
-        io.write(string.format("%-7s %-7s wins %3d%%  turns per win %5.1f  deaths by stop %s\n", how, hero, wins / n * 100 + 0.5, wins > 0 and turns / wins or 0, table.concat(d, " ")))
+        local bosses = ""
+        for _, s in ipairs({5, 14, 16}) do for _, f in ipairs(D.BOSSES[s]) do bosses = bosses .. "  " .. f .. " " .. (by[f] or 0) end end
+        io.write(string.format("%-7s %-7s wins %3d%%  turns per win %5.1f  deaths by stop %s%s\n", how, hero, wins / n * 100 + 0.5, wins > 0 and turns / wins or 0, table.concat(d, " "), bosses))
     end
 end
 
