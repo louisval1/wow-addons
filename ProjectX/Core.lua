@@ -1,6 +1,6 @@
 -- Project X: shared helpers, settings and the playtest log.
 local ADDON, ns = ...
-ns.VERSION = "0.5.0-dev1"
+ns.VERSION = "0.5.0-dev2"
 ns.PATH = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
 
 function ns.Print(msg) print("|cffe04030Project X:|r " .. tostring(msg)) end
@@ -12,7 +12,7 @@ function ns.InitDB()
     local s = db.settings
     if s.sound == nil then s.sound = true end
     if s.combatHide == nil then s.combatHide = true end
-    s.scale = s.scale or 0.68
+    if s.scale == 0.68 then s.scale = nil end -- the old fixed size; no size now means "fit the screen"
     s.speed = s.speed or 1
     s.minimap = s.minimap or {angle = 215}
     db.stats = db.stats or {runs = 0, wins = 0, best = 0}

@@ -11,7 +11,7 @@ local function minimapButton()
     b:RegisterForDrag("LeftButton")
     b:RegisterForClicks("AnyUp")
     local t = b:CreateTexture(nil, "ARTWORK")
-    t:SetTexture(ns.PATH .. "logo")
+    ns.W.Pic(t, "logo")
     t:SetAllPoints(b)
     local function place()
         local a = math.rad(ns.db.settings.minimap.angle)
@@ -48,13 +48,13 @@ SlashCmdList.PROJECTX = function(msg)
     local s = ns.db.settings
     if cmd == "" then M.Toggle()
     elseif cmd == "scale" and tonumber(arg) then
-        s.scale = ns.Clamp(tonumber(arg), 0.35, 1.2)
-        if M.window then M.window:SetScale(s.scale) end
+        s.scale = ns.Clamp(tonumber(arg), 0.35, 1.6)
+        if M.window then M.FitWindow() end
         ns.Print("Window size " .. s.scale .. ".")
     elseif cmd == "reset" then
         if M.window then M.window:ClearAllPoints(); M.window:SetPoint("CENTER") end
-        s.scale = 0.68
-        if M.window then M.window:SetScale(s.scale) end
+        s.scale = nil
+        if M.window then M.FitWindow() end
     elseif cmd == "minimap" then
         s.minimap.hide = not s.minimap.hide
         ns.PlaceMinimap()

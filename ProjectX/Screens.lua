@@ -8,18 +8,55 @@ ns.Screens = M
 ---------------------------------------------------------------------------
 -- The window
 ---------------------------------------------------------------------------
+-- The size the player chose, or nearly the full height of the screen.
+function M.FitWindow()
+    local most = math.min(UIParent:GetWidth() / W.WIDTH, UIParent:GetHeight() / W.HEIGHT)
+    M.window:SetScale(math.min(ns.db.settings.scale or most * 0.9, most * 0.98))
+end
+
+-- Drag the corner to resize; the top left corner stays where it is.
+local function grip(w, stage)
+    local g = W.Frame(stage, W.WIDTH - 34, W.HEIGHT - 34, 34, 34, 92)
+    g:EnableMouse(true)
+    for i = 1, 3 do
+        for k = 1, i do W.Solid(g, 34 - k * 9, 34 - (4 - i) * 9, 5, 5, 1, 1, 1, 0.75, "OVERLAY") end
+    end
+    local function drag()
+        local x = GetCursorPosition() / UIParent:GetEffectiveScale()
+        ns.db.settings.scale = ns.Clamp((x - g.left) / W.WIDTH, 0.35, 1.6)
+        M.FitWindow()
+        local s = w:GetScale()
+        w:ClearAllPoints()
+        w:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", g.left / s, g.top / s)
+    end
+    local function stop() g:SetScript("OnUpdate", nil) end
+    g:SetScript("OnMouseDown", function()
+        local s = w:GetScale()
+        g.left, g.top = w:GetLeft() * s, w:GetTop() * s
+        g:SetScript("OnUpdate", drag)
+    end)
+    g:SetScript("OnMouseUp", stop)
+    g:SetScript("OnHide", stop)
+    g:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("Drag to change the window size")
+        GameTooltip:Show()
+    end)
+    g:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
 function M.Create()
     if M.window then return end
     local w = CreateFrame("Frame", "ProjectXFrame", UIParent)
     w:SetSize(W.WIDTH, W.HEIGHT)
     w:SetPoint("CENTER")
-    w:SetScale(ns.db.settings.scale)
     w:SetFrameStrata("HIGH")
     w:SetMovable(true)
     w:SetClampedToScreen(true)
     w:EnableMouse(true)
     w:SetClipsChildren(false)
     M.window = w
+    M.FitWindow()
     tinsert(UISpecialFrames, "ProjectXFrame") -- Escape closes it
     W.Solid(w, -8, -8, W.WIDTH + 16, W.HEIGHT + 16, 0.06, 0.08, 0.18, 1, "BACKGROUND")
     W.Solid(w, -5, -5, W.WIDTH + 10, W.HEIGHT + 10, 0.93, 0.91, 0.86, 1, "BORDER")
@@ -43,6 +80,8 @@ function M.Create()
     drag:RegisterForDrag("LeftButton")
     drag:SetScript("OnDragStart", function() w:StartMoving() end)
     drag:SetScript("OnDragStop", function() w:StopMovingOrSizing() end)
+
+    grip(w, stage)
 
     local bar = W.Frame(stage, 1344, 6, 190, 46, 91)
     local function small(label, x, tip, fn)
@@ -134,13 +173,13 @@ local function strip(p)
     s.hp = W.Bar(s, 98, 46, 230, 24, {0.3, 0.68, 0.24}, 17)
     s.nums = {}
     for i, k in ipairs({"gold", "power", "armor", "fire", "frost", "nature", "shadow"}) do
-        local x = 352 + (i - 1) * 78
-        W.Icon(s, k == "armor" and "guard" or k, x, 26, 36)
-        s.nums[k] = W.Text(s, 22, k == "gold" and W.GOLD or W.CREAM, x + 40, 26, 40, 36, "LEFT")
+        local x = i == 1 and 346 or 440 + (i - 2) * 76
+        W.Icon(s, k == "armor" and "guard" or k, x - 2, 24, 40)
+        s.nums[k] = W.Text(s, 22, k == "gold" and W.GOLD or W.CREAM, x + 42, 26, i == 1 and 52 or 30, 36, "LEFT")
     end
     function s:Fill(run)
         local st = E.Stats(run)
-        self.face:SetTexture(ns.PATH .. "face_" .. run.hero)
+        W.Pic(self.face, "face_" .. run.hero)
         self.name:SetText(D.HEROES[run.hero].name)
         self.hp:Set(run.hp / run.max, run.hp .. " / " .. run.max, true)
         self.nums.gold:SetText(run.gold)
@@ -377,8 +416,8 @@ function M.StopInfo(s, i)
     for j, t in ipairs(k.pics) do
         t:SetShown(j <= n)
         if j <= n then
-            if r.foes then t:SetTexture(ns.PATH .. "face_" .. r.foes[j]); t:SetTexCoord(0, 1, 0, 1)
-            else t:SetTexture(ns.PATH .. "mapicons"); setMark(t, r.kind) end
+            if r.foes then W.Pic(t, "face_" .. r.foes[j]); t:SetTexCoord(0, 1, 0, 1)
+            else W.Pic(t, "mapicons"); setMark(t, r.kind) end
             t:ClearAllPoints()
             t:SetPoint("TOPLEFT", k, "TOPLEFT", 190 - n * 46 + (j - 1) * 92 + 4, -58)
         end
@@ -566,7 +605,7 @@ function M.ShowLoot()
         c:SetShown(id and true or false)
         if id then
             local have = run.ranks[id]
-            c:Set(id, have or 1, E.Text(id, have or 1, nil, st), have and "You have this at Rank " .. have or "New ability")
+            c:Set(id, have or 1, E.Text(id, have or 1, nil, st), have and "Yours is Rank " .. have or "New ability")
             c.glow:Hide()
         end
     end
@@ -605,16 +644,16 @@ function M.CreateCamp(stage)
     -- gear: three slots left of the hero, two right
     p.slots = {}
     for i, slot in ipairs(D.SLOTS) do
-        local s = W.Frame(p, i <= 3 and 24 or 478, 112 + ((i - 1) % 3) * 206, 224, 198, 10)
-        W.Tex(s, "panel", 0, 0, 224, 198, "BACKGROUND")
-        s.item = W.Item(s, 12, 12, 60)
-        s.name = W.Text(s, 17, W.DIM, 80, 6, 140, 72, "LEFT")
-        s.stats = W.Text(s, 17, W.CREAM, 12, 78, 204, 68, "LEFT", "")
+        local s = W.Frame(p, i <= 3 and 24 or 478, 112 + ((i - 1) % 3) * 262, 224, 254, 10)
+        W.Tex(s, "panel", 0, 0, 224, 254, "BACKGROUND")
+        s.item = W.Item(s, 12, 12, 64)
+        s.name = W.Text(s, 17, W.DIM, 86, 6, 134, 76, "LEFT")
+        s.stats = W.Text(s, 17, W.CREAM, 12, 90, 204, 104, "LEFT", "")
         s.stats:SetJustifyV("TOP")
-        s.forge = W.Button(s, "", 10, 148, 204, 42, function()
+        s.forge = W.Button(s, "", 10, 202, 204, 42, function()
             if E.Forge(ns.db.run, slot) then ns.Log("forge", E.ItemName(ns.db.run.gear[slot])); ns.Sound("block"); M.ShowCamp() end
         end)
-        s.forge.label:SetFont(STANDARD_TEXT_FONT, 18, "OUTLINE")
+        W.Font(s.forge.label, 18)
         p.slots[slot] = s
     end
     p.stats = {}
@@ -622,17 +661,17 @@ function M.CreateCamp(stage)
     local s = W.Frame(p, 0, 0, 480, 480, 8)
     for i, k in ipairs({"power", "armor", "health", "fire", "frost", "nature", "shadow"}) do
         local y = 118 + (i - 1) * 50
-        W.Icon(s, k == "armor" and "guard" or k, 262, y, 40)
-        W.Text(s, 16, W.DIM, 308, y, 116, 40, "LEFT"):SetText((D.STAT_NAMES[k]:gsub("Resistance", "resist")))
-        p.stats[k] = W.Text(s, 24, W.CREAM, 412, y, 52, 40, "RIGHT")
+        W.Icon(s, k == "armor" and "guard" or k, 260, y - 4, 48)
+        W.Text(s, 16, W.CREAM, 314, y, 124, 40, "LEFT"):SetText((D.STAT_NAMES[k]:gsub(" Resistance", "")))
+        p.stats[k] = W.Text(s, 24, W.CREAM, 424, y, 42, 40, "RIGHT")
     end
     -- the bag
-    local g = W.Frame(p, 478, 524, 224, 198, 10)
-    W.Tex(g, "panel", 0, 0, 224, 198, "BACKGROUND")
+    local g = W.Frame(p, 478, 636, 224, 254, 10)
+    W.Tex(g, "panel", 0, 0, 224, 254, "BACKGROUND")
     p.bagTitle = W.Text(g, 18, W.GOLD, 12, 6, 200, 26, "LEFT")
     p.bag = {}
     for i = 1, E.BAG do
-        local b = W.Item(g, 14 + (i - 1) % 4 * 51, 38 + math.floor((i - 1) / 4) * 54, 44, "Button")
+        local b = W.Item(g, 13 + (i - 1) % 4 * 51, 46 + math.floor((i - 1) / 4) * 62, 46, "Button")
         b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         b:SetScript("OnClick", function(self, button)
             local run = ns.db.run
@@ -655,7 +694,7 @@ function M.CreateCamp(stage)
         b:SetScript("OnLeave", function() GameTooltip:Hide() end)
         p.bag[i] = b
     end
-    W.Text(g, 16, W.DIM, 8, 146, 208, 44, "CENTER", ""):SetText("Click to wear\nRight-click to sell")
+    W.Text(g, 16, W.DIM, 6, 176, 212, 66, "CENTER", ""):SetText("Click to wear\nRight-click to sell")
     -- abilities
     local a = W.Frame(p, 716, 62, 800, 836, 10)
     W.Tex(a, "panel_big", 0, 0, 800, 836, "BACKGROUND")
@@ -664,7 +703,7 @@ function M.CreateCamp(stage)
     p.rows = {}
     for i = 1, 12 do
         local r = W.Frame(a, 16 + (i - 1) % 2 * 386, 56 + math.floor((i - 1) / 2) * 128, 382, 122, 12)
-        W.Solid(r, 0, 0, 382, 122, 0.07, 0.1, 0.24, 0.8, "BACKGROUND")
+        r.back = W.Solid(r, 0, 0, 382, 122, 0.07, 0.1, 0.24, 0.8, "BACKGROUND")
         r.pic = W.Tex(r, "cards", 6, 6, 104, 68)
         r.name = W.Text(r, 18, W.CREAM, 118, 4, 200, 24, "LEFT")
         r.rank = W.Text(r, 16, W.DIM, 262, 5, 114, 22, "RIGHT", "")
@@ -674,7 +713,7 @@ function M.CreateCamp(stage)
         r.train = W.Button(r, "", 246, 78, 130, 38, function()
             if E.Train(ns.db.run, r.id) then ns.Log("train", r.id, ns.db.run.ranks[r.id]); ns.Sound("pick"); M.ShowCamp() end
         end)
-        r.train.label:SetFont(STANDARD_TEXT_FONT, 17, "OUTLINE")
+        W.Font(r.train.label, 17)
         p.rows[i] = r
     end
     p.strip = strip(p)
@@ -692,8 +731,8 @@ function M.ShowCamp()
     for slot, s in pairs(p.slots) do
         local it = run.gear[slot]
         s.item:Set(it)
-        s.name:SetText(it and itemName(it) or "No " .. D.SLOT_NAMES[slot]:lower() .. " yet")
-        s.stats:SetText(it and table.concat(E.ItemText(it, true), "\n") or "")
+        s.name:SetText(it and itemName(it):gsub(" %+%d", "") or "No " .. D.SLOT_NAMES[slot]:lower() .. " yet")
+        s.stats:SetText(it and (table.concat(E.ItemText(it, true), "\n"):gsub("Resistance", "resist")) or "")
         local c = it and E.ForgeCost(it)
         s.forge:SetShown(it ~= nil)
         s.forge:Label(c and "Forge +" .. it.up + 1 .. ": " .. c .. " gold" or "Fully forged")
@@ -709,11 +748,30 @@ function M.ShowCamp()
         r:SetShown(id ~= nil)
         if id then
             r.id = id
+            -- few abilities get big rows; past eight they close up to fit
+            local big = #list <= 8
+            if r.big ~= big then
+                r.big = big
+                local rh, pw = big and 186 or 122, big and 160 or 86
+                local function at(t, x, y, w, h, to)
+                    t:ClearAllPoints(); t:SetPoint("TOPLEFT", to or r, "TOPLEFT", x, -y); t:SetSize(w, h)
+                end
+                at(r, 16 + (i - 1) % 2 * 386, 56 + math.floor((i - 1) / 2) * (rh + 6), 382, rh, r:GetParent())
+                r.back:SetHeight(rh)
+                r.pic:SetSize(pw, big and 104 or 56)
+                W.Font(r.now, big and 17 or 14, "")
+                at(r.name, pw + 14, 4, 204, 26)
+                at(r.now, pw + 14, big and 56 or 28, 382 - pw - 18, big and 80 or 50)
+                at(r.rank, big and pw + 14 or 322, big and 30 or 5, big and 200 or 54, 24)
+                r.rank:SetJustifyH(big and "LEFT" or "RIGHT")
+                at(r.next, 8, rh - 46, 236, 42)
+                r.train:ClearAllPoints(); r.train:SetPoint("TOPLEFT", r, "TOPLEFT", 246, -(rh - 46))
+            end
             local d, rank = D.CARDS[id], run.ranks[id]
             W.CardArt(r.pic, id)
             r.name:SetText(d.name .. (n[id] > 1 and " x" .. n[id] or ""))
             r.name:SetTextColor(unpack(rank == 3 and W.RANK3 or rank == 2 and W.RANK2 or W.CREAM))
-            r.rank:SetText("Rank " .. rank .. "/3")
+            r.rank:SetText((r.big and "Rank " or "") .. rank .. "/3")
             r.now:SetText(E.Text(id, rank, nil, st))
             local c = E.TrainCost(run, id)
             local v, w, t = D.CARDS[id].v[rank], c and D.CARDS[id].v[rank + 1], {}
@@ -721,7 +779,7 @@ function M.ShowCamp()
                 local add = c and d.text:find("{d" .. k .. "}", 1, true) and st.power or 0
                 if c and w[k] ~= v[k] then t[#t + 1] = v[k] + add .. " to " .. w[k] + add end
             end
-            r.next:SetText(c and "Next rank: " .. table.concat(t, ", ") or "Highest rank")
+            r.next:SetText(c and (r.big and "Next rank: " or "Next: ") .. table.concat(t, ", ") or "Highest rank")
             r.train:SetShown(c ~= nil)
             r.train:Label(c and "Train: " .. c or "")
             r.train:Enable2(c and run.gold >= c or false)
@@ -769,7 +827,7 @@ function M.CreateShop(stage)
         local b = W.Button(f, "", 24 + (i - 1) % 4 * 356, 54 + math.floor((i - 1) / 4) * 68, 340, 58, function(self)
             if E.Forget(ns.db.run, self.id) then ns.Log("forget", self.id); ns.Sound("slain"); M.ShowShop() end
         end)
-        b.label:SetFont(STANDARD_TEXT_FONT, 19, "OUTLINE")
+        W.Font(b.label, 19)
         p.forget[i] = b
     end
     p.strip = strip(p)
@@ -794,7 +852,7 @@ function M.ShowShop()
         c:SetShown(id and true or false)
         if id then
             local have = run.ranks[id]
-            c:Set(id, have or 1, E.Text(id, have or 1, nil, st), have and "You have this at Rank " .. have or "New ability")
+            c:Set(id, have or 1, E.Text(id, have or 1, nil, st), have and "Yours is Rank " .. have or "New ability")
             c.glow:Hide()
         end
         b:Label(id and E.CARD_PRICE .. " gold" or "Sold")
@@ -842,12 +900,12 @@ end
 function M.ShowEvent()
     local p, run = M.event, ns.db.run
     local ev = E.Event(run)
-    p.bg:SetTexture(ns.PATH .. (run.step > 5 and "bg_keep" or "bg_canyon"))
+    W.Pic(p.bg, (run.step > 5 and "bg_keep" or "bg_canyon"))
     p.done = run.event.done
     p.title:SetText(ev.name)
     p.text:SetText(p.done or ev.text)
-    if ev.face then p.pic:SetTexture(ns.PATH .. ev.face); p.pic:SetTexCoord(0, 1, 0, 1)
-    else p.pic:SetTexture(ns.PATH .. "icons"); W.SetIcon(p.pic, ev.icon) end
+    if ev.face then W.Pic(p.pic, ev.face); p.pic:SetTexCoord(0, 1, 0, 1)
+    else W.Pic(p.pic, "icons"); W.SetIcon(p.pic, ev.icon) end
     for i, b in ipairs(p.options) do
         local o = E.Options(run)[i]
         if p.done then o = i == 1 and {run.event.id == "start" and "Set out" or "Move on", ""} or nil end
@@ -927,20 +985,20 @@ local TIPS = {
     {"forge", "Get stronger between fights", "Spend gold under Hero and gear: train abilities to Rank 3 and forge your gear up to +3."},
 }
 function M.CreateHelp(stage)
-    local h = W.Frame(stage, 308, 130, 920, 760, 95)
+    local h = W.Frame(stage, 308, 100, 920, 830, 95)
     h:EnableMouse(true)
     M.help = h
-    W.Solid(h, 8, 8, 904, 744, 0.1, 0.14, 0.3, 1, "BACKGROUND")
-    W.Tex(h, "panel_big", 0, 0, 920, 760, "BORDER")
+    W.Solid(h, 8, 8, 904, 814, 0.1, 0.14, 0.3, 1, "BACKGROUND")
+    W.Tex(h, "panel_big", 0, 0, 920, 830, "BORDER")
     W.Title(h, 42, W.GOLD, 30, 24, 860, 54):SetText("How to play")
     for i, t in ipairs(TIPS) do
-        local y = 96 + (i - 1) * 112
+        local y = 92 + (i - 1) * 126
         W.Icon(h, t[1], 44, y + 6, 76)
         W.Text(h, 23, W.GOLD, 142, y, 740, 30, "LEFT"):SetText(t[2])
-        local b = W.Text(h, 19, W.CREAM, 142, y + 30, 740, 60, "LEFT", "")
+        local b = W.Text(h, 19, W.CREAM, 142, y + 30, 750, 86, "LEFT", "")
         b:SetJustifyV("TOP"); b:SetText(t[3])
     end
-    W.Button(h, "Got it", 350, 668, 220, 66, function() h:Hide() end)
+    W.Button(h, "Got it", 350, 740, 220, 66, function() h:Hide() end)
     h:Hide()
 end
 

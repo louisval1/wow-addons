@@ -397,7 +397,10 @@ def gear():
     im = source("icons-1")
     out = Image.new("RGBA", (512, 512))
     for i, pic in enumerate(panels(im, 4, 3) if im else blank(12, 128, 128)):
-        out.paste(coin(fit(pic, 256, 256).convert("RGBA")), (i % 4 * 128, i // 4 * 128))
+        pic = fit(pic, 256, 256).convert("RGB")
+        room = Image.new("RGB", (256, 256), pic.getpixel((8, 8))) # so the rim doesn't cut the corners of the picture
+        room.paste(pic.resize((232, 232), Image.LANCZOS), (12, 12))
+        out.paste(coin(room.convert("RGBA")), (i % 4 * 128, i // 4 * 128))
     save(out, "icons")
 
 
@@ -463,12 +466,12 @@ def soft(w, h, fn):
 
 
 def chrome():
-    P0, P1 = (38, 58, 112, 238), (18, 26, 62, 238)
+    P0, P1 = (38, 58, 112, 252), (18, 26, 62, 252)
     save(metal(206, 286, 12, 5, (44, 66, 128, 255), (20, 28, 66, 255), 512, 512), "card")
     save(metal(300, 196, 14, 4, P0, P1, 512, 256), "panel")
     save(metal(900, 88, 14, 4, P0, P1, 1024, 128), "strip")
     save(metal(1460, 270, 14, 4, P0, P1, 1024, 256), "wide")
-    save(metal(760, 620, 16, 5, (38, 58, 112, 246), (18, 26, 62, 246), 1024, 1024), "panel_big")
+    save(metal(760, 620, 16, 5, (38, 58, 112, 252), (18, 26, 62, 252), 1024, 1024), "panel_big")
     save(metal(240, 56, 14, 4, (255, 104, 72, 255), (206, 38, 62, 255), 512, 128), "button")
     save(metal(240, 56, 14, 4, (96, 108, 140, 255), (64, 74, 106, 255), 512, 128, line=(170, 180, 204)), "button_dim")
     save(metal(40, 40, 10, 3, (66, 98, 178, 255), (34, 50, 106, 255), 128, 128), "button_small")

@@ -21,9 +21,16 @@ function W.Frame(parent, x, y, w, h, level, kind)
     return f
 end
 
+-- TRILINEAR makes the client use the smaller copies stored in each picture.
+-- Without it, big pictures drawn small come out jagged.
+function W.Pic(t, name)
+    t:SetTexture(ns.PATH .. name, "CLAMP", "CLAMP", "TRILINEAR")
+end
+
 function W.Tex(parent, name, x, y, w, h, layer, blend)
     local t = parent:CreateTexture(nil, layer or "ARTWORK")
-    if name then t:SetTexture(ns.PATH .. name) end
+    if name then W.Pic(t, name) end
+    if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false); t:SetTexelSnappingBias(0) end
     if w then
         t:SetSize(w, h)
         t:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
@@ -44,10 +51,15 @@ function W.Center(r, parent, x, y)
     r:SetPoint("CENTER", parent, "TOPLEFT", x, -y)
 end
 
+-- Small writing is drawn a step larger than asked, so it stays easy to read.
+function W.Font(t, size, flags)
+    t:SetFont(STANDARD_TEXT_FONT, size <= 19 and size + 4 or math.max(size, 23), flags or "OUTLINE")
+end
 function W.Text(parent, size, color, x, y, w, h, justify, flags)
     local t = parent:CreateFontString(nil, "OVERLAY")
-    t:SetFont(STANDARD_TEXT_FONT, size, flags or "OUTLINE")
     local c = color or W.CREAM
+    -- an outline fills in small letters; the white numbers lie on pictures and need it
+    W.Font(t, size, flags or size < 20 and c[3] < 1 and "" or nil)
     t:SetTextColor(c[1], c[2], c[3])
     t:SetShadowOffset(1, -1)
     t:SetShadowColor(0, 0, 0, 0.8)
@@ -91,7 +103,7 @@ function W.Button(parent, label, x, y, w, h, onClick, small)
     function b:Label(t) self.label:SetText(t) end
     function b:Enable2(v)
         self.on = v
-        if not small then self.bg:SetTexture(ns.PATH .. (v and "button" or "button_dim")) end
+        if not small then W.Pic(self.bg, v and "button" or "button_dim") end
         self.label:SetAlpha(v and 1 or 0.45)
         if not v then self.hot:Hide() end
     end
@@ -160,7 +172,8 @@ function W.CardArt(t, id, top, low)
 end
 function W.SetIcon(t, id)
     local i = ICON_AT[id]
-    t:SetTexCoord(i % 4 / 4, (i % 4 + 1) / 4, math.floor(i / 4) / 4, (math.floor(i / 4) + 1) / 4)
+    local l, y = i % 4 / 4, math.floor(i / 4) / 4
+    t:SetTexCoord(l + 0.004, l + 0.246, y + 0.004, y + 0.246)
 end
 function W.Icon(parent, id, x, y, size, layer)
     local t = W.Tex(parent, "icons", x, y, size, size, layer)
@@ -183,7 +196,9 @@ function W.Item(parent, x, y, size, kind)
         local c = ns.Data.QUALITY[it.q].color
         self.rim:SetColorTexture(c[1], c[2], c[3], 1)
         local i = ITEM_AT[it.id]
-        self.pic:SetTexCoord(i % 8 / 8, (i % 8 + 1) / 8, math.floor(i / 8) / 4, (math.floor(i / 8) + 1) / 4)
+        -- a hair inside the cell, so the neighbours don't show at the edge
+        local l, y = i % 8 / 8, math.floor(i / 8) / 4
+        self.pic:SetTexCoord(l + 0.003, l + 0.122, y + 0.006, y + 0.244)
     end
     return f
 end
@@ -196,19 +211,19 @@ function W.Card(parent)
     c.glow:SetVertexColor(1, 0.85, 0.35, 0.95)
     c.glow:Hide()
     c.bg = W.Tex(c, "card", 0, 0, W.CARD_W, W.CARD_H, "BORDER")
-    c.art = W.Tex(c, "cards", 11, 11, 184, 118, "ARTWORK")
-    c.edge = W.Solid(c, 11, 129, 184, 4, 0.4, 0.44, 0.5, 1, "ARTWORK")
-    c.name = W.Text(c, 19, W.CREAM, 6, 136, W.CARD_W - 12, 28)
-    c.body = W.Text(c, 17, W.CREAM, 12, 168, W.CARD_W - 24, 84, "CENTER", "")
+    c.art = W.Tex(c, "cards", 11, 11, 184, 100, "ARTWORK")
+    c.edge = W.Solid(c, 11, 111, 184, 4, 0.4, 0.44, 0.5, 1, "ARTWORK")
+    c.name = W.Text(c, 19, W.CREAM, 6, 116, W.CARD_W - 12, 28)
+    c.body = W.Text(c, 17, W.CREAM, 10, 146, W.CARD_W - 20, 108, "CENTER", "")
     c.body:SetJustifyV("TOP")
-    c.rank = W.Text(c, 14, W.DIM, 12, 256, W.CARD_W - 24, 18, "CENTER", "")
+    c.rank = W.Text(c, 14, W.DIM, 8, 256, W.CARD_W - 16, 20, "CENTER", "")
     c.coin = W.Tex(c, "cost", -12, -12, 50, 50, "OVERLAY")
     c.cost = W.Text(c, 27, {1, 1, 1}, -12, -13, 50, 50)
     -- text: the finished description; note: replaces the rank line
     function c:Set(id, rank, text, note)
         local d = ns.Data.CARDS[id]
         self.id = id
-        W.CardArt(self.art, id)
+        W.CardArt(self.art, id, 0.07, 0.86)
         self.name:SetText(d.name)
         self.body:SetText(text)
         self.cost:SetText(d.cost)
@@ -267,7 +282,7 @@ function W.Figure(parent)
     function f:Sheets()
         self.gear.body = ns.LOOKS[self.look]
         for slot, c in pairs(self.gear) do
-            for _, t in ipairs(self.pieces[slot]) do t:SetTexture(ns.PATH .. c.tex) end
+            for _, t in ipairs(self.pieces[slot]) do W.Pic(t, c.tex) end
         end
         self.frame = nil
     end
@@ -347,7 +362,7 @@ function W.Figure(parent)
         self.nextGhost = (self.nextGhost or 1) % 3 + 1
         local look = self.gear.body
         local q, cell = self.pieces.body.q, self.pieces.body.cell
-        g:SetTexture(ns.PATH .. look.tex)
+        W.Pic(g, look.tex)
         g:SetTexCoord(q[1] / look.w, (q[1] + q[3]) / look.w, q[2] / look.h, (q[2] + q[4]) / look.h)
         local s = self.size * (self.frame > 7 and ns.BIG[self.id] or 1)
         g:ClearAllPoints(); g:SetSize(q[3] / cell * s, q[4] / cell * s)

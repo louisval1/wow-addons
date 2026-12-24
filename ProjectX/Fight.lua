@@ -35,8 +35,8 @@ local function plate(parent, wide, kind)
     p.marks = {}
     for i = 1, 7 do
         local m = {}
-        m.i = W.Tex(p, "icons", 0, 0, 25, 25)
-        m.n = W.Text(p, 17, {1, 1, 1}, 0, 0, 30, 25, "LEFT")
+        m.i = W.Tex(p, "icons", 0, 0, 34, 34)
+        m.n = W.Text(p, 17, {1, 1, 1}, 0, 0, 34, 34, "LEFT")
         p.marks[i] = m
     end
     -- who = a hero or monster from a snapshot
@@ -48,7 +48,7 @@ local function plate(parent, wide, kind)
         end
         if who.stun then list[#list + 1] = {"wait", who.stun} end
         local w = 0
-        for _, l in ipairs(list) do w = w + (type(l[2]) == "string" and 100 or 56) end
+        for _, l in ipairs(list) do w = w + (type(l[2]) == "string" and 126 or 66) end
         local x = (wide - w) / 2
         for i, m in ipairs(self.marks) do
             local l = list[i]
@@ -56,10 +56,10 @@ local function plate(parent, wide, kind)
             if l then
                 W.SetIcon(m.i, l[1])
                 m.i:ClearAllPoints(); m.i:SetPoint("TOPLEFT", self, "TOPLEFT", x, -102)
-                m.n:SetWidth(type(l[2]) == "string" and 80 or 30)
+                m.n:SetWidth(type(l[2]) == "string" and 96 or 34)
                 m.n:SetText(l[2])
-                m.n:ClearAllPoints(); m.n:SetPoint("TOPLEFT", self, "TOPLEFT", x + 28, -102)
-                x = x + (type(l[2]) == "string" and 100 or 56)
+                m.n:ClearAllPoints(); m.n:SetPoint("TOPLEFT", self, "TOPLEFT", x + 37, -102)
+                x = x + (type(l[2]) == "string" and 126 or 66)
             end
         end
     end
@@ -124,7 +124,7 @@ function F.Create(stage)
     S.stats = {}
     for i, k in ipairs({"power", "armor", "fire", "frost", "nature", "shadow"}) do
         local x, y = 18 + (i - 1) % 2 * 104, 98 + math.floor((i - 1) / 2) * 48
-        W.Icon(L, k == "armor" and "guard" or k, x, y, 38)
+        W.Icon(L, k == "armor" and "guard" or k, x - 4, y - 3, 44)
         S.stats[k] = W.Text(L, 23, W.CREAM, x + 46, y, 56, 38, "LEFT")
     end
     local tip = W.Frame(L, 14, 94, 204, 148, 34)
@@ -168,10 +168,10 @@ function F.Create(stage)
     S.flown:SetFrameLevel(57); S.flown:EnableMouse(false); S.flown:Hide()
 
     -- what a monster is weak to, under the mouse
-    local k = W.Frame(f, 0, 0, 380, 134, 58)
-    k.bg = W.Tex(k, "panel", 0, 0, 380, 134, "BACKGROUND")
-    k.name = W.Text(k, 20, W.GOLD, 16, 8, 350, 26, "LEFT")
-    k.body = W.Text(k, 17, W.CREAM, 16, 36, 350, 90, "LEFT", "")
+    local k = W.Frame(f, 0, 0, 420, 150, 58)
+    k.bg = W.Tex(k, "panel", 0, 0, 420, 150, "BACKGROUND")
+    k.name = W.Text(k, 20, W.GOLD, 16, 8, 390, 28, "LEFT")
+    k.body = W.Text(k, 17, W.CREAM, 16, 38, 390, 104, "LEFT", "")
     k.body:SetJustifyV("TOP")
     k:Hide()
     S.look = k
@@ -229,7 +229,7 @@ local function burst(name, x, y, size, color, life, grow, spin)
     for _, o in ipairs(S.bursts) do if not o.t then pick = o; break end end
     pick.t, pick.x, pick.y, pick.size, pick.life, pick.grow, pick.spin, pick.to = 0, x, y, size, life or 0.4, grow or 0.6, spin or 0, nil
     pick.film, pick.flip = nil, nil
-    pick.tex:SetTexture(ns.PATH .. name)
+    W.Pic(pick.tex, name)
     pick.tex:SetTexCoord(0, 1, 0, 1)
     pick.tex:SetBlendMode("ADD")
     pick.tex:SetVertexColor(color[1], color[2], color[3])
@@ -778,7 +778,7 @@ function F.Look(i)
     k:SetHeight(hgt)
     if k.bg then k.bg:SetHeight(hgt) end
     k:ClearAllPoints()
-    k:SetPoint("TOPLEFT", F.frame, "TOPLEFT", ns.Clamp(S.foe[i].x - 190, 10, 1146), -(GROUND - 90))
+    k:SetPoint("TOPLEFT", F.frame, "TOPLEFT", ns.Clamp(S.foe[i].x - 210, 10, 1106), -(GROUND - 106))
 end
 
 ---------------------------------------------------------------------------
@@ -793,7 +793,7 @@ function F.Open(b, step)
     b.ev = b.ev or {}
     F.summit = step == D.STEPS
     S.flash:SetAlpha(0)
-    S.bg:SetTexture(ns.PATH .. (F.summit and "bg_boss" or step > 5 and "bg_keep" or "bg_canyon"))
+    W.Pic(S.bg, F.summit and "bg_boss" or step > 5 and "bg_keep" or "bg_canyon")
     S.where:SetText(D.PLACES[step])
     local hero = ns.db.run.hero
     S.hero:Set(hero, HERO_X, GROUND, 1)

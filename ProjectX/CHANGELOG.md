@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0-dev2
+
+Sharper pictures and easier reading.
+
+- Pictures drawn small no longer come out jagged: the game now uses the smoothed copies stored in each file.
+- All twelve symbols are repainted as big simple shapes, and are drawn larger.
+- Small writing is larger on every screen. Panels are darker, and their small writing has no outline to fill in the letters.
+- Hero and gear has larger ability pictures and roomier gear panels.
+- The window opens at nine tenths of the screen's height. Drag its bottom right corner to change the size; `/px reset` goes back.
+
 ## 0.5.0-dev1
 
 A world map with paths to choose from.
