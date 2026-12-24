@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0-dev5
+
+A trial of the new art style. Only part of the game is repainted so far.
+
+- Krugga is repainted in a rougher, grimmer fantasy style: all her poses, her attack, both weapons and all four armour sets.
+- The Gnoll Raider is repainted the same way, with coarse grey-brown fur and a meaner face.
+- The Red Canyon has a richer painted background, with its own clouds and flags.
+- Everything else (the other heroes and monsters, cards, icons, the map) still has the old brighter look and will follow.
+
 ## 0.6.0-dev4
 
 Two new heroes, and the first Epic hero.

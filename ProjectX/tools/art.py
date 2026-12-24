@@ -34,6 +34,9 @@ GROUND = {"bg-canyon": 765, "bg-keep": 765, "bg-boss": 765, "bg-wilds": 765}
 EDGE = 604 # where the far edge of the floor lies in the game; the feet stand on y 690, well inside it
 
 
+def painted(name):
+    return os.path.exists(f"{NEW}/{name}.png") or os.path.exists(f"{SRC}/{name}.png")
+
 def source(name):
     new = f"{NEW}/{name}.png" # the repainted picture, where there is one
     path = new if os.path.exists(new) else f"{SRC}/{name}.png"
@@ -252,7 +255,7 @@ def wear(name, fa, fb, a, b, charms, looks):
             second = cells(f"wpn-{name}-{part}")
             hand[part] = [lab > 0 for lab, _ in changed(base, second, 250, False)] # where the weapon is held
             for tail, own in (("c", base), ("co", second)):
-                if not os.path.exists(f"{SRC}/gear-{name}-fire-{tail}-{part}.png"): continue
+                if not painted(f"gear-{name}-fire-{tail}-{part}"): continue
                 new = [cells(f"gear-{name}-{kind}-{tail}-{part}") for kind in kinds]
                 loose[tail + part] = []
                 for i, a_ in enumerate(own):
@@ -262,7 +265,7 @@ def wear(name, fa, fb, a, b, charms, looks):
         res = []
         tail = sheet.rsplit("-", 1)[1]
         for base, (k, mids), part in ((fa, a, "a"), (fb, b, "b")):
-            if not os.path.exists(f"{SRC}/{sheet}-{part}.png"): return None
+            if not painted(f"{sheet}-{part}"): return None
             if tail == "co": base = cells(f"wpn-{name}-{part}")
             for i, (lab, pic) in enumerate(changed(base, cells(f"{sheet}-{part}"), least, not sheet.startswith("wpn"))):
                 if tail == "hb" and hand: lab[hand[part][i]] = 0
