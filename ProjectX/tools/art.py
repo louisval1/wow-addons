@@ -215,7 +215,9 @@ def figure(name):
     fa, fb = cells("anim-" + name), cells("atk-" + name)
     ka, _, ma, tall = place(name, "fig", fa)
     kb, big, mb, _ = place(name, "atk", fb, ka)
-    looks = {name: pack(film(fa, fb, (ka, ma), (kb, mb)), "fig_" + name)}
+    frames = film(fa, fb, (ka, ma), (kb, mb))
+    if name not in HEROES: frames[4:8] = [None] * 4 # the enemies' old attack, which the attack sheet replaces
+    looks = {name: pack(frames, "fig_" + name)}
     portrait(name, fa[0])
     return tall * ka, big, wear(name, fa, fb, (ka, ma), (kb, mb), cells("trinkets"), looks) if name in HEROES else None, looks
 

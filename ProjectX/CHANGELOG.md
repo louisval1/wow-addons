@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0-dev5
+
+- The ground is repainted in all four places: pale sandstone in the canyon, a meadow at camp, riveted steel in the keep and stone slabs on the summit. The hard black line behind it is gone.
+- 4 MB smaller: animation frames that were no longer used are gone.
+
 ## 0.4.0-dev4
 
 A second improvement pass, for runs that differ more from each other.
