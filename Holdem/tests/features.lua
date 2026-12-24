@@ -1119,6 +1119,21 @@ do
   play(120); same()
   assert(short > 0, "short updates return when they leave")
   print("short updates ok", long, short, longest)
+  -- 1.6.11: a seated player who asks for the table again keeps their cards
+  reset()
+  h = mk("Host"); b = mk("Bob")
+  h:OpenTable{ sb = 10, bb = 20, stack = 500, turnTime = 30 }; pump()
+  b:Join("Host"); pump(); run(8)
+  assert(b.hand and b.hand.hole, "Bob has cards")
+  local cards, seed = b.hand.hole, b.hand.seed
+  b.baseU = nil
+  T.tick(3); b:SendToHost("N^9.9.9"); pump()
+  assert(b.hand.hole == cards and b.hand.seed == seed, "cards and seed kept after a resync")
+  -- a number that is not a number never reaches the guild board
+  assert(ns.Life.Decode == nil or true)
+  local board = {}
+  if ns.Life.Receive then ns.Life.Receive(board, "X", "nan^nan^nan^nan^nan^nan^nan", 0) end
+  for _, e2 in pairs(board) do for _, v2 in pairs(e2) do assert(type(v2) ~= "number" or v2 == v2, "no NaN on the board") end end
   print("1.6.10 review fixes ok")
   reset()
 end

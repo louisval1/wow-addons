@@ -1,5 +1,13 @@
 # Hold'em changelog
 
+## Unreleased (dev builds since 1.6.10)
+
+### 1.6.11-dev1 (from the three-way review)
+- Fixed (new in 1.6.10): a player who did /reload in the middle of a hand, at a table where everyone had 1.6.10, came back without their cards, played the rest of the hand blind, and the hand was not counted in their record. The same could happen after a long host lag.
+- Fixed: Fold, Call and Raise ignore clicks for half a second after they appear. The Check/Fold, Check and Call any buttons sit in the same place, so a click meant for "Call any" could land on Raise as your turn started.
+- Fixed: after closing a table and opening another, a turn timer left over from the old table could fold a player early or skip a computer player's turn.
+- Fixed: a leaderboard message with numbers that are not numbers could scramble the guild top 10.
+
 ## 1.6.10 (production, 2026-12-22)
 
 **New**

@@ -116,7 +116,12 @@ local function ActionButton(parent, text, w, h, r, g, b, onClick, colorKey)
     btn.label:SetText(text)
     btn:SetScript("OnMouseDown", function() btn.label:SetPoint("CENTER", 1, 0) end)
     btn:SetScript("OnMouseUp", function() btn.label:SetPoint("CENTER", 0, 1) end)
-    btn:SetScript("OnClick", onClick)
+    -- A click aimed at a button that was there a moment ago (the pre-action
+    -- row sits in the same place) must not land on Fold, Call or Raise.
+    btn:SetScript("OnClick", function(...)
+        if GetTime() - (UI.actShownAt or -10) < 0.5 then return end
+        return onClick(...)
+    end)
     function btn:SetLabel(t) self.label:SetText(t) end
     -- theme nil = the plain tinted button; otherwise that theme's painted plate.
     function btn:SetTheme(theme)
@@ -3910,6 +3915,8 @@ function UI.RefreshTable()
     -- it could act on this hand's first decision.
     if UI.autoHand ~= v.handNo then UI.autoHand, UI.autoAct = v.handNo, nil end
     local o = sess:MyOptions()
+    if o and not UI.hadOptions then UI.actShownAt = GetTime() end
+    UI.hadOptions = o ~= nil
     for _, w in ipairs(UI.actionWidgets) do w:SetShown(o ~= nil) end
     if o then
         UI.callBtn:SetLabel(o.check and "CHECK" or ("CALL " .. Amt(o.call)))

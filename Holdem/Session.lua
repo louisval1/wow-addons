@@ -136,6 +136,7 @@ function Session:ResetTable()
     self.versionSeen = {}    -- host: players already told about a version gap
     self.clientVer = {}      -- host: the Hold'em version of each player and watcher
     self.fullOnly, self.hostBase, self.baseU, self.resyncAt = nil, nil, nil, nil
+    self.timerKey, self.deadline = nil, nil
     self.scope = "group"     -- "group" or "guild"
     self.me = self.env.net.Me()   -- the host may tell us how it spells our name
 end
@@ -934,8 +935,10 @@ function Session:StartTurnTimer()
     local quick = self.engine.tourney > 0 and cur and cur.seat.away
     local turnTime = quick and 1.5 or self.turnTime
     self.deadline = self.env.now() + turnTime
+    local e = self.engine
     self.env.after(turnTime + 0.2, function()
-        if self.timerKey ~= key or not self.isHost then return end
+        -- same table, same turn: a timer from a table since closed means nothing
+        if self.timerKey ~= key or not self.isHost or self.engine ~= e or e.hand ~= h then return end
         local o = self.engine:Options()
         if not o then return end
         local name = o.name
@@ -1304,6 +1307,10 @@ function Session:OnHostMessage(body, sender)
             for _, q in ipairs(h.order) do order[#order + 1] = q.name end
             self:HostSendTo(sender, join("H", h.no, h.commit, "r"))
             self:HostSendTo(sender, join("D", h.no, table.concat(order, ","), table.concat(h.seedList, ",")))
+            -- a seated player catching up gets their own cards again too
+            for _, p in ipairs(h.order) do
+                if p.hole and self:Same(p.name, sender) then self:HostSendTo(sender, join("C", h.no, p.hole)) end
+            end
         end
         self:HostSendTo(sender, self:EncodeState())
     elseif kind == "G" then
@@ -1752,6 +1759,11 @@ function Session:OnPlayerMessage(body, sender)
         self:Changed("state")
     elseif kind == "H" then
         local no = tonumber(f[2])
+        if f[4] == "r" and self.hand and self.hand.no == no and self.hand.commit == f[3] then
+            -- the hand I'm already in, sent again: my cards and seed stay
+            self:Changed("hand")
+            return
+        end
         if self.hand and self.hand.no ~= no then self.lastHand = self.hand end
         self.hand = { no = no, commit = f[3], seed = self.env.random(), resync = f[4] == "r" }
         if not self.hand.resync and not self.spectating then self:SendToHost(join("K", no, self.hand.seed)) end

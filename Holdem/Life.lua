@@ -126,7 +126,9 @@ function Life.Encode(db)
 end
 
 local function num(x, max)
-    x = math.floor(tonumber(x) or 0)
+    x = tonumber(x) or 0
+    if x ~= x or x == math.huge then x = 0 end      -- not a number: nothing
+    x = math.floor(x)
     if x < 0 then x = 0 end
     if max and x > max then x = max end
     return x
