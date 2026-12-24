@@ -257,11 +257,13 @@ function W.Figure(parent)
         self.t = (x * 0.013) % 3
         self.pose, self.dx, self.dy, self.shake, self.flash, self.squash, self.trail = nil, 0, 0, 0, 0, 0, 0
         self.gear, self.look = {}, id
+        self:Tint(1, 1, 1)
         self:Sheets()
         self.shadow:SetSize(self.size * 0.55, self.size * 0.09)
         for _, g in ipairs(self.ghosts) do g:Hide() end
         self:Tick(0)
     end
+    function f:Tint(r, g, b) for _, p in pairs(self.pieces) do p[1]:SetVertexColor(r, g, b) end end
     function f:Sheets()
         self.gear.body = ns.LOOKS[self.look]
         for slot, c in pairs(self.gear) do

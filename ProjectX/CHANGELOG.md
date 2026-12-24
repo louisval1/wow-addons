@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0-dev4
+
+A second improvement pass, for runs that differ more from each other.
+
+- Before the first stop you choose one of three boons, out of eight.
+- One of your four basic attacks is swapped for a random ability at the start of each run.
+- Champions can have one of five traits: Plated, Furious, Barbed, Leeching or Hulking. The road and the monster's panel say what it does. On War Rank 0 they start after the first boss.
+- Each War Rank now adds a twist of its own. Their health and damage bonus is smaller to make up for it.
+- Cards slide in from the pile, the played card rises and fades, and the rest of the hand closes up.
+- Fixed End turn glowing while a move was still playing.
+
 ## 0.4.0-dev3
 
 - The addon takes 88 MB unpacked instead of 157, and the download is 27 MB instead of 35. Animation frames are packed tightly, without the empty space around them. Everything looks the same.

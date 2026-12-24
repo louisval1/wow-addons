@@ -185,6 +185,7 @@ function M.CreateHeroes(stage)
     p.go = W.Button(p, "Begin", 1210, 906, 290, 78, function()
         local run = E.NewRun(math.floor((time() * 97 + GetTime() * 1000) % 2147483646), M.hero, M.war)
         run.used = {}
+        E.Begin(run)
         ns.db.run = run
         ns.db.lastHero = M.hero
         ns.Log("run", M.hero, "war " .. M.war, run.rng)
@@ -202,7 +203,7 @@ function M.ShowHeroes()
         b.record:SetText(not r and "Not played yet" or r.wins > 0 and "Wins: " .. r.wins or "Best: stop " .. r.best)
     end
     p.war:SetText("War Rank " .. M.war)
-    p.warHelp:SetText(M.war == 0 and "Win a run to unlock a harder War Rank." or "Monsters have " .. M.war * 7 .. "% more health and damage.")
+    p.warHelp:SetText(M.war == 0 and "Win a run to unlock a harder War Rank." or "Monsters have " .. M.war * 4 .. "% more health and damage. " .. (M.war > 1 and "All earlier twists, and: " or "") .. D.WAR[M.war])
     p.less:SetShown(M.war > 0); p.more:SetShown(M.war < db.war)
     p.go:Label("Begin with " .. D.HEROES[M.hero].name)
     p.stats:SetText("Runs: " .. db.stats.runs .. "     Wins: " .. db.stats.wins)
@@ -269,7 +270,7 @@ function M.ShowRoad()
     local p, run = M.road, ns.db.run
     p.bg:SetTexture(ns.PATH .. (run.step == 10 and "bg_boss" or run.step > 5 and "bg_keep" or "bg_canyon"))
     p.title:SetText(D.PLACES[run.step])
-    p.sub:SetText(D.BOSSES[run.step] and "There is no way around this one. You caught your breath on the way and healed a little." or "Stop " .. run.step .. " of " .. D.STEPS .. ". Choose your road.")
+    p.sub:SetText(D.BOSSES[run.step] and "There is no way around this one. " .. (run.war < 4 and "You caught your breath on the way and healed a little." or "") or "Stop " .. run.step .. " of " .. D.STEPS .. ". Choose your road.")
     for i, d in ipairs(p.dots) do
         d.glow:SetShown(i == run.step)
         local c = i < run.step and 0.35 or 1
@@ -305,19 +306,19 @@ function M.ShowRoad()
                     for _, m in ipairs(D.FOES[id].moves) do if m.school then deals[m.school] = true end end
                     if D.FOES[id].weak then weak[D.FOES[id].weak] = true end
                 end
-                for k, id in ipairs(names) do names[k] = F.Short(id) .. (count[id] > 1 and " x" .. count[id] or "") end
+                for k, id in ipairs(names) do names[k] = (k == 1 and r.trait and D.TRAITS[r.trait].name .. " " or "") .. F.Short(id) .. (count[id] > 1 and " x" .. count[id] or "") end
                 local function list(set)
                     local t = {}
                     for _, s in ipairs({"phys", "fire", "frost", "nature", "shadow"}) do if set[s] then t[#t + 1] = tint(D.SCHOOLS[s].color, D.SCHOOLS[s].name) end end
                     return table.concat(t, ", ")
                 end
                 b.who:SetText(table.concat(names, " and "))
-                b.lines:SetText("Attacks with " .. list(deals) .. "\n\nWeak to " .. list(weak))
+                b.lines:SetText("Attacks with " .. list(deals) .. (r.trait and "\n" or "\n\n") .. "Weak to " .. list(weak) .. (r.trait and "\n\n" .. tint(W.GOLD, D.TRAITS[r.trait].name) .. ": " .. D.TRAITS[r.trait].text or ""))
                 b.gets:SetText(r.kind == "boss" and (run.step == 10 and "Win the run" or "Rare gear, an ability, lots of gold")
                     or r.kind == "elite" and "Better gear, an ability and extra gold" or r.loot == "gear" and "Reward: gear and gold" or "Reward: a new ability and gold")
             elseif r.kind == "rest" then
                 b.who:SetText("Make camp")
-                b.lines:SetText(run.hp >= run.max and "You are already at full health." or "Heal " .. math.min(run.max - run.hp, math.ceil(run.max * 0.45)) .. " health.")
+                b.lines:SetText(run.hp >= run.max and "You are already at full health." or "Heal " .. E.RestHeals(run) .. " health.")
                 b.gets:SetText("No fight, no reward")
             elseif r.kind == "event" then
                 b.who:SetText("Smoke on the horizon")
@@ -350,7 +351,7 @@ function M.FightDone()
     local run = ns.db.run
     local b = run.b
     local foes = {}
-    for i, e in ipairs(b.e) do foes[i] = e.id end
+    for i, e in ipairs(b.e) do foes[i] = (e.trait and e.trait .. " " or "") .. e.id end
     ns.Log("fight " .. run.step, b.over, table.concat(foes, "+"), b.turn .. " turns", "health " .. b.h.hp .. "/" .. b.h.max)
     E.EndFight(run)
     if run.state == "won" or run.state == "lost" then
@@ -729,8 +730,9 @@ function M.CreateEvent(stage)
     p.options = {}
     for i = 1, 3 do
         local b = W.Button(r, "", 120, 292 + (i - 1) * 138, 660, 74, function()
-            if M.event.done then E.NextStep(ns.db.run); M.AfterStop()
-            elseif E.Choose(ns.db.run, i) then ns.Log("choice", ns.db.run.event.id, i); ns.Sound("pick"); M.ShowEvent() end
+            if M.event.done then
+                if ns.db.run.event.id == "start" then E.Leave(ns.db.run); M.Refresh() else E.Leave(ns.db.run); M.AfterStop() end
+            elseif E.Choose(ns.db.run, i) then ns.Log("choice", ns.db.run.event.id, E.Options(ns.db.run)[i][1]); ns.Sound("pick"); M.ShowEvent() end
         end)
         b.gets = W.Text(r, 19, W.GREEN, 70, 369 + (i - 1) * 138, 760, 34, "CENTER", "")
         p.options[i] = b
@@ -739,7 +741,7 @@ function M.CreateEvent(stage)
 end
 function M.ShowEvent()
     local p, run = M.event, ns.db.run
-    local ev = D.EVENTS[run.event.id]
+    local ev = E.Event(run)
     p.bg:SetTexture(ns.PATH .. (run.step > 5 and "bg_keep" or "bg_canyon"))
     p.done = run.event.done
     p.title:SetText(ev.name)
@@ -747,8 +749,8 @@ function M.ShowEvent()
     if ev.face then p.pic:SetTexture(ns.PATH .. ev.face); p.pic:SetTexCoord(0, 1, 0, 1)
     else p.pic:SetTexture(ns.PATH .. "icons"); W.SetIcon(p.pic, ev.icon) end
     for i, b in ipairs(p.options) do
-        local o = ev.options[i]
-        if p.done then o = i == 1 and {"Move on", ""} or nil end
+        local o = E.Options(run)[i]
+        if p.done then o = i == 1 and {run.event.id == "start" and "Set out" or "Move on", ""} or nil end
         b:SetShown(o ~= nil); b.gets:SetShown(o ~= nil)
         if o then
             b:Label(o[1]); b.gets:SetText(o[2])

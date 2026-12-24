@@ -35,6 +35,7 @@ function E.Stats(run)
     local s = {power = 0, armor = 0, health = D.HEROES[run.hero].hp, fire = 0, frost = 0, nature = 0, shadow = 0,
         fang = 0, heart = 0, drum = 0, tooth = 0, thorn = 0, feather = 0}
     for _, it in pairs(run.gear) do for k, v in pairs(E.ItemStats(it)) do s[k] = s[k] + v end end
+    for k, v in pairs(run.extra or {}) do s[k] = s[k] + v end
     return s
 end
 -- Changing gear keeps the health you are missing the same.
@@ -43,6 +44,9 @@ local function refit(run, change)
     change()
     run.max = E.Stats(run).health
     run.hp = max(1, min(run.max, run.hp + run.max - before))
+end
+function E.Extra(run, stat, n) -- lasts for the whole run
+    refit(run, function() run.extra = run.extra or {}; run.extra[stat] = (run.extra[stat] or 0) + n end)
 end
 function E.Give(run, it)
     if not run.gear[D.ITEMS[it.id].slot] then
@@ -116,12 +120,30 @@ function E.NewRun(seed, hero, war)
     local run = {rng = seed % 2147483646 + 1, hero = hero, war = war or 0, step = 1, state = "road", gold = 20,
         hp = h.hp, max = h.hp, deck = copy(h.deck), ranks = {}, gear = {}, bag = {}, turns = 0, slain = 0}
     for _ = 1, 5 do E.Rand(run, 9) end
-    for _, id in ipairs(h.deck) do run.ranks[id] = 1 end
+    run.deck[4] = h.pool[E.Rand(run, #h.pool)] -- one basic attack makes room for something else each run
+    for _, id in ipairs(run.deck) do run.ranks[id] = 1 end
     E.Give(run, {id = h.weapons[1], q = 1, up = 0})
     E.Give(run, {id = "boots_iron", q = 1, up = 0})
     run.hp = run.max
     E.MakeRoads(run)
     return run
+end
+
+-- The choice before the first stop.
+function E.Begin(run)
+    local t = shuffle(run, copy(D.BOON_ORDER))
+    run.state, run.event = "event", {id = "start", picks = {t[1], t[2], t[3]}}
+end
+function E.Event(run) return run.event.id == "start" and D.START or D.EVENTS[run.event.id] end
+function E.Options(run)
+    local ev = run.event
+    if ev.id ~= "start" then return D.EVENTS[ev.id].options end
+    local t = {}
+    for i, id in ipairs(ev.picks) do t[i] = D.BOONS[id] end
+    return t
+end
+function E.Leave(run) -- a chance meeting is over
+    if run.event.id == "start" then run.event = nil; run.state = "road" else E.NextStep(run) end
 end
 
 local function pickSome(run, list, n)
@@ -134,8 +156,12 @@ E.BREATHER = 0.2 -- the share of health regained on the way to a boss
 function E.MakeRoads(run)
     local s = run.step
     run.state = "road"
-    if D.BOSSES[s] then run.hp = min(run.max, run.hp + ceil(run.max * E.BREATHER)) end
-    if D.BOSSES[s] then run.roads = {{kind = "boss", foes = {D.BOSSES[s]}}}; return end
+    local function trait() return D.TRAIT_ORDER[E.Rand(run, #D.TRAIT_ORDER)] end
+    if D.BOSSES[s] then
+        if run.war < 4 then run.hp = min(run.max, run.hp + ceil(run.max * E.BREATHER)) end
+        run.roads = {{kind = "boss", foes = {D.BOSSES[s]}, trait = run.war >= 2 and trait() or nil}}
+        return
+    end
     local list = {}
     for _, g in ipairs(D.GROUPS[s < 5 and 1 or 2]) do -- not the ones just met
         if table.concat(g, "+") ~= run.lastFoes then list[#list + 1] = g end
@@ -156,17 +182,20 @@ function E.MakeRoads(run)
     end
     run.lastThird = third
     if third then r[3] = {kind = third, foes = third == "elite" and {D.ELITES[E.Rand(run, 2)]} or nil} end
+    for _, x in ipairs(r) do -- the first champions a new player meets are plain ones
+        if x.kind == "elite" and (run.war >= 1 or s > 5) or x.kind == "fight" and run.war >= 5 then x.trait = trait() end
+    end
     run.roads = r
 end
 
-local function rollItem(run, low, high, slotNot)
+local function rollItem(run, low, high, slotNot, only)
     local ids = {}
     for _, id in ipairs(D.ITEM_ORDER) do
         local d = D.ITEMS[id]
         local ok = d.slot ~= "weapon"
         for _, w in ipairs(D.HEROES[run.hero].weapons) do ok = ok or w == id end
         -- weapons count twice, since only two of six suit a hero
-        if ok and not (slotNot and slotNot[d.slot]) then
+        if ok and not (slotNot and slotNot[d.slot]) and (not only or only == d.slot) then
             ids[#ids + 1] = id
             if d.slot == "weapon" then ids[#ids + 1] = id end
         end
@@ -191,12 +220,13 @@ function E.NextStep(run)
     E.MakeRoads(run)
 end
 
+function E.RestHeals(run) return min(run.max - run.hp, ceil(run.max * (run.war >= 3 and 0.3 or 0.45))) end
 function E.Take(run, i)
     local road = run.roads[i]
     if run.state ~= "road" or not road then return end
     run.road = i
     if road.kind == "rest" then
-        local n = min(run.max - run.hp, ceil(run.max * 0.45))
+        local n = E.RestHeals(run)
         run.hp = run.hp + n
         E.NextStep(run)
         return "rest", n
@@ -257,16 +287,19 @@ function E.FreeLearn(run)
     E.Learn(run, id)
     return D.CARDS[id].name
 end
-function E.FreeItem(run, q) -- into the bag when the slot is taken, so nothing better comes off
-    local it = rollItem(run, q, q)
+function E.FreeItem(run, q, slot) -- into the bag when the slot is taken, so nothing better comes off
+    local it = rollItem(run, q, q, nil, slot)
     E.Give(run, it)
     return E.ItemName(it)
+end
+function E.Drop(run, id)
+    for i, x in ipairs(run.deck) do if x == id then table.remove(run.deck, i); return true end end
 end
 function E.FreeForget(run) return D.CARDS[table.remove(run.deck, 1)].name end
 -- Picks a choice; the page then shows what happened until E.NextStep.
 function E.Choose(run, i)
     local ev = run.event
-    local o = run.state == "event" and not ev.done and D.EVENTS[ev.id].options[i]
+    local o = run.state == "event" and not ev.done and E.Options(run)[i]
     if not o or (o.can and not o.can(E, run)) then return end
     ev.done = o[3](E, run)
     return true
@@ -357,17 +390,24 @@ function E.Say(b, ev)
     b.ev[#b.ev + 1] = ev
 end
 
+function E.Plate(e) return floor(4 * e.k + 0.5) end
 function E.StartFight(run, road)
     local st = E.Stats(run)
     local b = {rng = run.rng, st = st, ranks = copy(run.ranks), turn = 0, ev = {}, hand = {}, discard = {}, draw = {}, e = {}, played = 0, step = run.step, kind = road.kind,
         h = {hp = run.hp, max = run.max, guard = 0, energy = 0, power = st.power, weak = 0, poison = 0, tough = 0}}
-    local war = 1.15 + 0.08 * run.war
+    local war = 1.15 + 0.045 * run.war
     local k = (road.kind == "boss" and 1 or 1 + 0.075 * (run.step - 1)) * war
     for i, id in ipairs(road.foes) do
         local d = D.FOES[id]
         local hp = floor(d.hp * k * (0.95 + E.Rand(b, 11) / 100) + 0.5)
         b.e[i] = {id = id, uid = i, hp = hp, max = hp, k = k, guard = 0, power = 0, sunder = 0, bleed = 0, burn = 0, poison = 0, chill = 0, weak = 0, steady = 0,
             move = d.boss and 1 or E.Rand(b, #d.moves)}
+        if i == 1 and road.trait then
+            local e = b.e[1]
+            e.trait = road.trait
+            if e.trait == "hulking" then e.max = floor(hp * 1.2 + 0.5); e.hp = e.max end
+            if e.trait == "plated" then e.guard = E.Plate(e) end
+        end
     end
     b.draw = shuffle(b, copy(run.deck))
     run.b, run.state = b, "fight"
@@ -456,6 +496,7 @@ function E.Hit(b, i, base, school, mult)
     if not e or e.hp <= 0 then return end
     damage(b, i, E.Worked(b, i, base, school, mult), school)
     b.struck = true
+    if e.trait == "barbed" and b.h.hp > 1 then E.Pay(b, 1) end
 end
 function E.HitAll(b, base, school) for i in ipairs(b.e) do E.Hit(b, i, base, school) end end
 function E.Dot(b, i, kind, n, raw)
@@ -560,6 +601,11 @@ local function act(b, i)
             h.hp = max(0, h.hp - (n - stop))
             E.Say(b, {k = "hurt", n = n - stop, stop = stop, soak = raw - n, school = m.school, e = i})
             if finish(b) then return end
+            if e.trait == "leeching" and e.hp < e.max and n - stop > 1 then
+                local heal = min(e.max - e.hp, floor((n - stop) / 2))
+                e.hp = e.hp + heal
+                E.Say(b, {k = "mark", e = i, text = "+" .. heal .. " health", school = "nature"})
+            end
             if b.st.thorn > 0 then
                 damage(b, i, b.st.thorn, "phys", "thorn")
                 if e.hp <= 0 then return end
@@ -572,6 +618,8 @@ local function act(b, i)
         if m.buffall then
             for j, x in ipairs(b.e) do if x.hp > 0 then x.power = x.power + m.buffall; E.Say(b, {k = "mark", e = j, text = "+" .. m.buffall .. " Power", school = "shadow"}) end end
         end
+        if e.trait == "plated" then e.guard = e.guard + E.Plate(e); E.Say(b, {k = "foeguard", e = i, n = E.Plate(e)}) end
+        if e.trait == "furious" then e.power = e.power + 1; E.Say(b, {k = "mark", e = i, text = "+1 Power", school = "fire"}) end
         e.move = e.move % #d.moves + 1
     end
     if e.weak > 0 then e.weak = e.weak - 1 end

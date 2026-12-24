@@ -244,3 +244,38 @@ D.EVENTS = {
         {"Deliver the satchel", "Gain 28 gold.", function(E, run) run.gold = run.gold + 28; return "The letter was a love poem. You are paid 28 gold." end}}},
 }
 D.EVENT_ORDER = {"statue", "forge", "soldier", "chest", "dice", "stone", "courier"}
+
+---------------------------------------------------------------------------
+-- Before the first stop the hero picks one of three of these.
+---------------------------------------------------------------------------
+D.START = {name = "Before You Set Out", icon = "train", text = "The road to the Shattered Summit is long. You have time to prepare for one thing only."}
+D.BOONS = {
+    purse = {"Empty the war chest", "Gain 55 gold.", function(E, run) run.gold = run.gold + 55; return "You leave with a heavy purse. +55 gold." end},
+    drill = {"Drill until dawn", "Your basic attack starts at Rank 2.", function(E, run) local id = D.HEROES[run.hero].deck[1]; run.ranks[id] = 2; return D.CARDS[id].name .. " is now Rank 2." end},
+    books = {"Read the old books", "Learn two new abilities.", function(E, run) return "Two pages stay with you: " .. E.FreeLearn(run) .. " and " .. E.FreeLearn(run) .. "." end},
+    keepsake = {"Take a keepsake", "Gain an Uncommon trinket.", function(E, run) return "You hang it from your belt: " .. E.FreeItem(run, 2, "trinket") .. "." end},
+    feast = {"Eat like a giant", "+10 Health for this run.", function(E, run) E.Extra(run, "health", 10); return "You can barely stand, but nothing will knock you over. +10 Health." end},
+    light = {"Travel light", "Forget one basic attack and one basic Guard ability.", function(E, run)
+        local d = D.HEROES[run.hero].deck
+        E.Drop(run, d[1]); E.Drop(run, d[5])
+        return "Less to carry, less to think about. You forget one " .. D.CARDS[d[1]].name .. " and one " .. D.CARDS[d[5]].name .. "."
+    end},
+    smith = {"Call in a favor", "Forge your weapon and boots once.", function(E, run) return "The smith owed you. You now wear " .. E.FreeForge(run) .. " and " .. E.FreeForge(run) .. "." end},
+    pact = {"Sign the blood pact", "+2 Power for this run, but 10 less Health.", function(E, run) E.Extra(run, "power", 2); E.Extra(run, "health", -10); return "The ink is red and the pen was sharp. +2 Power, -10 Health." end},
+}
+D.BOON_ORDER = {"purse", "drill", "books", "keepsake", "feast", "light", "smith", "pact"}
+
+---------------------------------------------------------------------------
+-- What sets one champion apart from the next.
+---------------------------------------------------------------------------
+D.TRAITS = {
+    plated = {name = "Plated", text = "Gains Guard every turn.", tint = {0.8, 0.88, 1}},
+    furious = {name = "Furious", text = "Hits for 1 more every turn.", tint = {1, 0.74, 0.7}},
+    barbed = {name = "Barbed", text = "You lose 1 health each time you hit it.", tint = {0.95, 0.9, 0.66}},
+    leeching = {name = "Leeching", text = "Heals for half the damage it deals.", tint = {0.9, 0.72, 1}},
+    hulking = {name = "Hulking", text = "Has a fifth more health.", tint = {0.78, 1, 0.76}},
+}
+D.TRAIT_ORDER = {"plated", "furious", "barbed", "leeching", "hulking"}
+
+-- Each War Rank adds its line to all those before it.
+D.WAR = {"Champions always have a trait.", "Bosses have a trait too.", "Resting heals a third less.", "You no longer heal on the way to a boss.", "One monster in every fight has a trait."}

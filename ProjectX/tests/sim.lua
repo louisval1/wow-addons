@@ -95,6 +95,7 @@ local function play(hero, how, seed, war)
     local p = players[how]
     math.randomseed(seed)
     local run = E.NewRun(seed, hero, war)
+    E.Begin(run)
     local guard = 0
     while run.state ~= "won" and run.state ~= "lost" do
         guard = guard + 1; assert(guard < 200, "stuck run")
@@ -132,7 +133,7 @@ local function play(hero, how, seed, war)
             local k = math.random(3)
             while not E.Choose(run, k) do k = k % 3 + 1 end
             assert(type(run.event.done) == "string" and run.hp > 0)
-            E.NextStep(run)
+            E.Leave(run)
         else
             if run.shop.items[1] then E.Buy(run, "item", 1) end
             E.Buy(run, "heal"); E.Forget(run, run.deck[1])

@@ -19,6 +19,7 @@ local function busy() return #queue > 0 or wait > 0 end
 F.Busy = busy
 local function short(id) return D.FOES[id].short or D.FOES[id].name end
 F.Short = short
+function F.Named(id, trait) return trait and D.TRAITS[trait].name .. " " .. short(id) or D.FOES[id].name end
 
 ---------------------------------------------------------------------------
 -- Building
@@ -162,6 +163,9 @@ function F.Create(stage)
         c:Hide()
         S.cards[i] = c
     end
+
+    S.flown = W.Card(low) -- the card just played, on its way out
+    S.flown:SetFrameLevel(57); S.flown:EnableMouse(false); S.flown:Hide()
 
     -- what a monster is weak to, under the mouse
     local k = W.Frame(f, 0, 0, 380, 134, 58)
@@ -417,6 +421,7 @@ function F.Hand()
     local x0 = HAND_X + (HAND_W - (step * (n - 1) + W.CARD_W)) / 2
     for i, c in ipairs(S.cards) do
         local id = view.hand[i]
+        local fresh = not c:IsShown() or not c.cx
         c:SetShown(id ~= nil)
         if id then
             c.x = x0 + (i - 1) * step
@@ -426,15 +431,27 @@ function F.Hand()
             c:Set(id, b.ranks[id], E.Text(id, b.ranks[id], b, nil, d.aim and F.target or nil))
             c:SetAlpha(can and 1 or 0.5)
             c.cost:SetTextColor(unpack(d.cost <= view.h.energy and {1, 1, 1} or W.RED))
-            if c.cx ~= c.x then c.cx, c.cy = c.x, c.cy or c.y; F.Place(c) end
+if fresh then c.cx, c.cy, c.late = 1080, c.y + 50, i * 0.05; F.Place(c) end -- dealt from the pile, one by one
         end
     end
     S.finish:Enable2(view.mine and not busy())
-    S.nudge:SetShown(view.mine and not any and not b.over)
+    S.nudge:SetShown(view.mine and not any and not b.over and not busy())
 end
 function F.Place(c)
     c:ClearAllPoints()
-    c:SetPoint("TOPLEFT", S.low, "TOPLEFT", c.x, -c.cy)
+    c:SetPoint("TOPLEFT", S.low, "TOPLEFT", c.cx, -c.cy)
+end
+-- The played card rises and fades, and the others close up from where they are.
+function F.Fly(slot, id)
+    local c, o = S.cards[slot], S.flown
+    if not c or not c:IsShown() then return end
+    o:Set(id, F.b.ranks[id], E.Text(id, F.b.ranks[id], F.b, nil, D.CARDS[id].aim and F.target or nil))
+    o.cx, o.cy, o.t = c.cx, c.cy, 0
+    o:SetAlpha(1); o:Show(); F.Place(o)
+    for i = slot, E.MAX_HAND - 1 do
+        local a, b = S.cards[i], S.cards[i + 1]
+        if b:IsShown() then a.cx, a.cy, a.late = b.cx, b.cy, b.late end
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -632,10 +649,21 @@ function F.Update(dt)
     for i, c in ipairs(S.cards) do -- the card under the mouse rises
         if c:IsShown() then
             local want = c.y - (F.over == i and not busy() and 34 or 0)
-            if math.abs(c.cy - want) > 0.2 then
-                c.cy = c.cy + (want - c.cy) * math.min(1, dt * 14)
+            if (c.late or 0) > 0 then c.late = c.late - dt * speed()
+            elseif math.abs(c.cy - want) > 0.2 or math.abs(c.cx - c.x) > 0.2 then
+                local k = math.min(1, dt * 14)
+                c.cx, c.cy = c.cx + (c.x - c.cx) * k, c.cy + (want - c.cy) * k
                 F.Place(c)
             end
+        end
+    end
+    local o = S.flown
+    if o.t then
+        o.t = o.t + dt * speed() / 0.34
+        if o.t >= 1 then o.t = nil; o:Hide()
+        else
+            o.cx, o.cy = o.cx + (HAND_X + HAND_W / 2 - W.CARD_W / 2 - o.cx) * math.min(1, dt * 5), o.cy - dt * 420 * (1 - o.t)
+            o:SetAlpha(1 - o.t * o.t); F.Place(o)
         end
     end
     if wait > 0 then
@@ -646,6 +674,7 @@ function F.Update(dt)
     end
     while #queue > 0 do
         local ev = table.remove(queue, 1)
+        if ev.k == "play" and not F.cutDone then F.Fly(ev.slot, ev.card) end
         draw(ev.s)
         local h = HANDLERS[ev.k]
         local t = h and h(ev) or 0
@@ -736,12 +765,13 @@ function F.Look(i)
     k:SetShown(e and e.hp > 0 or false)
     if not e or e.hp <= 0 then return end
     local d = D.FOES[e.id]
-    k.name:SetText(d.name)
+    k.name:SetText(F.Named(e.id, e.trait))
     local t = {}
+    if e.trait then t[#t + 1] = "|cffffd133" .. D.TRAITS[e.trait].name .. ":|r " .. D.TRAITS[e.trait].text end
     if d.weak then t[#t + 1] = "Weak to |cff60ff50" .. D.SCHOOLS[d.weak].name .. "|r: half as much again" end
     if d.tough then t[#t + 1] = "Resists |cffff7060" .. D.SCHOOLS[d.tough].name .. "|r: a third less" end
     for _, s in ipairs({"sunder", "burn", "bleed", "poison", "chill", "weak", "power"}) do
-        if #t < 5 and (e[s] or 0) > 0 then t[#t + 1] = EXPLAIN[s]:format(e[s]) end
+        if #t < 6 and (e[s] or 0) > 0 then t[#t + 1] = EXPLAIN[s]:format(e[s]) end
     end
     k.body:SetText(table.concat(t, "\n"))
     local hgt = 48 + #t * 22
@@ -758,7 +788,8 @@ function F.Open(b, step)
     F.b, F.target, F.over = b, nil, nil
     queue, wait = {}, 0
     F.cutDone, F.shake, S.cut.t, F.stop, F.actor = nil, 0.01, nil, 0, nil
-    S.cut:Hide()
+    S.cut:Hide(); S.flown:Hide(); S.flown.t = nil
+    for _, c in ipairs(S.cards) do c:Hide() end
     b.ev = b.ev or {}
     F.summit = step == D.STEPS
     S.flash:SetAlpha(0)
@@ -779,7 +810,8 @@ function F.Open(b, step)
         g.hit:SetPoint("TOPLEFT", F.frame, "TOPLEFT", g.x - w / 2, -(g.y - h))
         S.fplate[i].top = math.max(52, g.y - h - 142)
         S.fplate[i]:At(g.x, S.fplate[i].top)
-        S.fplate[i].name:SetText(D.FOES[e.id].name)
+        S.fplate[i].name:SetText(F.Named(e.id, e.trait))
+        if e.trait then g:Tint(unpack(D.TRAITS[e.trait].tint)) end
     end
     F.Look(nil)
     for _, o in ipairs(S.floats) do o.t = nil; o.text:Hide() end
