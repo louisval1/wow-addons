@@ -562,7 +562,7 @@ function E.Plate(e) return floor(4 * e.k + 0.5) end
 function E.StartFight(run, road)
     local st = E.Stats(run)
     local b = {rng = run.rng, st = st, ranks = copy(run.ranks), turn = 0, ev = {}, hand = {}, discard = {}, draw = {}, e = {}, played = 0, step = run.step, kind = road.kind,
-        h = {hp = run.hp, max = run.max, guard = 0, energy = 0, power = st.power, weak = 0, poison = 0, tough = 0, dodge = 0, spikes = 0, charge = min(E.CHARGE, min(E.CARRY, run.charge or 0) + st.drum)}, oil = run.oil, feat = {}, later = {},
+        h = {hp = run.hp, max = run.max, guard = 0, energy = 0, power = st.power, weak = 0, poison = 0, tough = 0, dodge = 0, spikes = 0, light = 0, wild = 0, moon = 0, charge = min(E.CHARGE, min(E.CARRY, run.charge or 0) + st.drum)}, oil = run.oil, feat = {}, later = {},
         hero = run.hero, early = run.war >= 7, from = run.hp, last = {}, held = {}, uses = {}, seen = {}}
     for _, id in ipairs(D.HEROES[run.hero].actions) do b.ranks[id] = D.Land(run.step) end
     local war = 1.23 + 0.037 * run.war
@@ -658,7 +658,7 @@ end
 -- What a hit from the hero does, before the monster's Guard.
 function E.Worked(b, t, base, school, mult, id)
     local h, e = b.h, t and b.e[t]
-    local n = base + floor(h.power * (id and D.Share(id) or 1)) + (id and not b.fang and b.st.fang or 0) + (e and e.sunder or 0)
+    local n = base + floor((h.power + (id and h.wild > 0 and E.WILD + h.moon or 0)) * (id and D.Share(id) or 1)) + (id and not b.fang and b.st.fang or 0) + (e and e.sunder or 0)
     n = n * (mult or 1)
     if h.weak > 0 then n = n * 0.75 end
     if e then
@@ -776,6 +776,29 @@ function E.Heal(b, n)
     b.healed = (b.healed or 0) + n
     E.Feat(b, "healed", b.healed)
     if n > 0 then E.Say(b, {k = "heal", n = n}) end
+end
+-- Dorrin's Light: gathered, held for the whole fight, and spent.
+E.LIGHT = 10
+function E.Light(b, n)
+    b.h.light = min(E.LIGHT, b.h.light + n)
+    E.Feat(b, "light", b.h.light)
+    E.Say(b, {k = "buff", text = "+" .. n .. " Light"})
+    E.Lasting(b, "light")
+end
+function E.Shine(b, n) -- spends it, all or n, and says how much that was
+    n = min(n or b.h.light, b.h.light)
+    b.h.light = b.h.light - n
+    return n
+end
+-- Fenna is Wild (1) or Calm (0) until something turns her.
+E.WILD = 2
+function E.Wild(b, on)
+    if b.h.wild == on then return end
+    b.h.wild = on
+    b.turned = (b.turned or 0) + 1
+    E.Feat(b, "turned", b.turned)
+    E.Say(b, {k = "buff", text = on == 1 and "Wild" or "Calm"})
+    E.Lasting(b, "shift")
 end
 function E.Dodge(b, n) b.h.dodge = b.h.dodge + n; E.Say(b, {k = "buff", text = "Dodge " .. b.h.dodge}) end
 function E.Spikes(b, n) b.h.spikes = b.h.spikes + n; E.Say(b, {k = "buff", text = "Spikes " .. b.h.spikes}) end

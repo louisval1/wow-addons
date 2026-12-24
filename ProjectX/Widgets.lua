@@ -254,7 +254,7 @@ function W.SetSign(t, id)
     local l, y = i % 4 / 4, math.floor(i / 4) / 4
     t:SetTexCoord(l, l + 0.25, y, y + 0.25)
 end
-W.TINT = {bleed = {1, 0.45, 0.4}, weak = {0.6, 0.8, 1}} -- two that share a picture with something else
+W.TINT = {bleed = {1, 0.45, 0.4}, weak = {0.6, 0.8, 1}, light = {1, 0.95, 0.6}} -- two that share a picture with something else
 -- The same picture inside a line of text.
 function W.Glyph(id, tint)
     local i, c = ICON_AT[id], tint or {1, 1, 1}
@@ -306,6 +306,8 @@ local WORDS = {
     {"[Ww]eaken", "Weakened", "Its hits do a quarter less."},
     {"[Mm]ark", "Marked", "Every hit on it does that much more, for the whole fight."},
     {"[Ii]dol", "Idol", "Stands beside you for the whole fight and acts each turn. Woken, it acts at once: Storm and Thorn Idols then strike a random monster."},
+    {"Light", "Light", "Gathered by some abilities and spent by others. You keep it for the whole fight, 10 at most."},
+    {"Wild", "Wild", "Your abilities' hits do 2 more, half that for many small hits, until something turns you Calm. You start each fight Calm."},
     {"Power", "Power", "Added to every hit. Twice for an ability that costs 2 and is aimed at one monster, half for many small hits."},
 }
 -- What the symbols of the hero's numbers stand for.
@@ -405,7 +407,7 @@ end
 -- Worn gear lies over them, piece by piece, as cut by tools/art.py.
 ---------------------------------------------------------------------------
 W.TALL = {krugga = 370, selwyn = 385, tazji = 360, gnoll = 300, spinner = 225, goblin = 230, wight = 345, hexer = 345, golem = 385, ogre = 400, gate = 440, kiln = 420, heron = 450, bell = 390,
-    stalker = 345, shaman = 330, treant = 400, hydra = 440, orrun = 385, maelis = 365}
+    stalker = 345, shaman = 330, treant = 400, hydra = 440, orrun = 385, maelis = 365, dorrin = 300, fenna = 375}
 local FOOT = 490 / 512
 local IDLE = {0, 1, 2, 1}
 local WORN = {"body", "boots", "chest", "trinket", "helm", "weapon"} -- drawn in this order

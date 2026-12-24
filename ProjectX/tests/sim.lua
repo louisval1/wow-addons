@@ -27,7 +27,7 @@ local function value(b)
     if b.over == "won" then return 1e5 + b.h.hp end
     if b.over == "lost" then return -1e5 end
     local through = E.Incoming(b)
-    local s = -through * 2.2 - (through >= b.h.hp and 500 or 0) + b.h.power * 5 + b.h.hp * 2 + b.h.tough * 6 + #b.hand * 0.5 + b.h.charge * 1.5 + math.min(b.h.dodge, 3) * 6 + math.min(b.h.spikes, 9) + #b.last * 14
+    local s = -through * 2.2 - (through >= b.h.hp and 500 or 0) + b.h.power * 5 + b.h.hp * 2 + b.h.tough * 6 + #b.hand * 0.5 + b.h.charge * 1.5 + math.min(b.h.dodge, 3) * 6 + math.min(b.h.spikes, 9) + #b.last * 14 + b.h.light * 2.5 + b.h.wild * 6 + b.h.moon * 3
     for _, e in ipairs(b.e) do
         if e.hp > 0 then
             s = s - e.hp - 30 + e.sunder * 4 + e.chill * 3 + e.weak * 3 - e.guard * 0.6

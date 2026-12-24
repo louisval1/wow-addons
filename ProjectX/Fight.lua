@@ -25,7 +25,7 @@ function F.Named(id, trait) return trait and D.TRAITS[trait].name .. " " .. shor
 ---------------------------------------------------------------------------
 -- Building
 ---------------------------------------------------------------------------
-local MARKS = {{"poison", "nature"}, {"burn", "fire"}, {"bleed", "phys"}, {"chill", "frost"}, {"sunder", "forge"}, {"weak", "shadow"}, {"power", "power"}, {"tough", "armor"}}
+local MARKS = {{"poison", "nature"}, {"burn", "fire"}, {"bleed", "phys"}, {"chill", "frost"}, {"sunder", "forge"}, {"weak", "shadow"}, {"power", "power"}, {"tough", "armor"}, {"light", "fire"}}
 
 local function plate(parent, wide, kind)
     local p = W.Frame(parent, 0, 0, wide, 130, 40, kind)
@@ -49,6 +49,7 @@ local function plate(parent, wide, kind)
             local v = (who[k[1]] or 0) - (k[1] == "power" and base or 0)
             if v ~= 0 then list[#list + 1] = {k[2], v, W.TINT[k[1]]} end
         end
+        if (who.wild or 0) > 0 then list[#list + 1] = {"train", "Wild"} end
         if (who.dodge or 0) > 0 then list[#list + 1] = {"wait", "Dodge " .. who.dodge} end
         if (who.spikes or 0) > 0 then list[#list + 1] = {"phys", "Spikes " .. who.spikes} end
         if who.stun then list[#list + 1] = {"wait", who.stun} end
@@ -1253,6 +1254,8 @@ function F.LookHero()
     local h, st, t = view.h, F.b.st, {}
     t[1] = "Power " .. h.power .. ": added to your hits, twice for an ability that costs 2 and hits one monster. Armor " .. st.armor + h.tough .. ": taken off Physical hits, up to half."
     if h.guard > 0 then t[#t + 1] = W.Glyph("guard") .. "Guard stops the next " .. h.guard .. " damage, until your next turn." end
+    if h.light > 0 then t[#t + 1] = W.Glyph("fire", W.TINT.light) .. "Light: kept until an ability spends it, " .. E.LIGHT .. " at most." end
+    if h.wild > 0 then t[#t + 1] = W.Glyph("train") .. "Wild: your abilities' hits do " .. E.WILD + h.moon .. " more, until something turns you Calm." end
     if h.dodge > 0 then t[#t + 1] = W.Glyph("wait") .. "Dodge: until your next turn, hits on you miss. Hits: " .. h.dodge .. "." end
     if h.spikes > 0 then t[#t + 1] = W.Glyph("phys") .. "Spikes: a hit your Guard stops in full deals " .. h.spikes .. " back." end
     if h.poison > 0 then t[#t + 1] = W.Glyph("nature") .. "Poison: " .. E.Soak(F.b, h.poison, "nature") .. " damage as your turn starts. Guard does not stop it." end
