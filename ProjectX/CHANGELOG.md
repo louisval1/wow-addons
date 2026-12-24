@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0-dev9
+
+- The card under the mouse only rises; the yellow frame around it is gone.
+- No numbers above the cards. The number keys still work, counted from the left.
+- Long names and button labels step down in size instead of ending in dots.
+
 ## 0.6.0-dev8
 
 - About 20 MB less on disk at the same picture quality: the frames of the heroes, monsters and gear share fewer, fuller pictures. Delete the old ProjectX folder before you copy this one in, or the old pictures stay behind.

@@ -502,7 +502,7 @@ local function draw(s, instant)
     for k, m in ipairs(S.moves) do
         local id = D.HEROES[b.hero].actions[k]
         local on = h.charge >= E.CHARGE and s.mine
-        if m.id ~= id then m.id = id; W.CardArt(m.pic, id); W.Font(m.name, #D.CARDS[id].name > 14 and 12 or 15); m.name:SetText(D.CARDS[id].name) end
+        if m.id ~= id then m.id = id; W.CardArt(m.pic, id); W.Font(m.name, #D.CARDS[id].name > 14 and 12 or 15); m.name:SetText(D.CARDS[id].name); W.Fit(m.name, 152) end
         local c = on and 1 or 0.45
         m.pic:SetVertexColor(c, c, c); m.name:SetAlpha(on and 1 or 0.6); m.glow:SetShown(on)
     end
@@ -567,9 +567,9 @@ function F.Hand()
     if not F.sure then S.finish:Label("End turn") end
     S.nudge:SetShown(view.mine and not any and not b.over and not busy())
 end
--- The number key of every card in view. A card keeps its number for the whole turn,
--- so that 1 and then 2 are always the two cards the player saw there; a card drawn on
--- the way gets the next free one.
+-- The number key of every card in view, counted from the left. While the player is
+-- quickly choosing one card after the other every card keeps its number, so that 1 and
+-- then 2 are the two cards that were there; a card drawn on the way gets the next free one.
 function F.Number()
     local keys, used = ns.db.settings.keys ~= false, {}
     F.dealt = F.dealt or {}
@@ -588,7 +588,7 @@ function F.Number()
     for _, c in ipairs(S.cards) do
         if c.num then
             local x = F.dealt[c.num]
-            c.key:SetText(x.next and not x.played and "|cffffd133Next|r" or keys and c.num <= E.MAX_HAND and c.num or "")
+            c.key:SetText(x.next and not x.played and "|cffffd133Next|r" or "")
         end
     end
     for k, b in ipairs(S.moves) do b.key:SetText(keys and (k == 1 and "9" or "0") or "") end
@@ -834,6 +834,9 @@ end
 function F.Update(dt)
     if not F.b then return end
     F.clock = (F.clock or 0) + dt
+    if F.dealt and not busy() and F.clock - (F.used or -9) > 1.2 then -- at rest: count anew
+        for _, x in ipairs(F.dealt) do if x.gone then F.dealt = nil; F.Number(); break end end
+    end
     if F.lock and F.lock <= F.clock then F.lock = nil; if view and not busy() then F.Hand() end end
     if F.sure and F.clock - F.sure > 3 then F.Unsure() end
     if F.rush then dt = dt * 8; if not busy() then F.rush = nil end end
@@ -1091,7 +1094,6 @@ end
 
 function F.Hover()
     for i, c in ipairs(S.cards) do
-        c:Hot(F.over == i and not busy())
         c:SetFrameLevel(F.over == i and 56 or 32 + i * 2)
     end
     F.Narrow()

@@ -136,7 +136,7 @@ end
 
 function M.Labels()
     local s = ns.db.settings
-    W.Font(M.calmB.label, 13); W.Font(M.soundB.label, 13)
+    W.Font(M.calmB.label, 11); W.Font(M.soundB.label, 11)
     M.speedB:Label(s.speed .. "x")
     M.calmB:Label("Calm\n" .. (s.calm and "|cff7dff5aon|r" or "|cffb0a898off|r"))
     M.soundB:Label("Snd\n" .. (s.sound and "|cff7dff5aon|r" or "|cffb0a898off|r"))

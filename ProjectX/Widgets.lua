@@ -54,7 +54,17 @@ end
 
 -- Small writing is drawn a step larger than asked, so it stays easy to read.
 function W.Font(t, size, flags)
-    t:SetFont(STANDARD_TEXT_FONT, size <= 19 and size + 4 or math.max(size, 23), flags or "OUTLINE")
+    t.asked, t.flags = size, flags or "OUTLINE"
+    t:SetFont(STANDARD_TEXT_FONT, size <= 19 and size + 4 or math.max(size, 23), t.flags)
+end
+-- Steps the writing down until its longest line fits, instead of ending in dots.
+function W.Fit(t, width)
+    local size = t.asked <= 19 and t.asked + 4 or math.max(t.asked, 23)
+    t:SetFont(STANDARD_TEXT_FONT, size, t.flags)
+    while size > 12 and (t.GetUnboundedStringWidth and t:GetUnboundedStringWidth() or t:GetStringWidth()) > width do
+        size = size - 1
+        t:SetFont(STANDARD_TEXT_FONT, size, t.flags)
+    end
 end
 function W.Text(parent, size, color, x, y, w, h, justify, flags)
     local t = parent:CreateFontString(nil, "OVERLAY")
@@ -125,8 +135,8 @@ function W.Button(parent, label, x, y, w, h, onClick, small)
     b.hot = W.Tex(b, "glow", -w * 0.1, -h * 0.4, w * 1.2, h * 1.8, "BORDER", true)
     b.hot:SetVertexColor(1, 0.8, 0.35, 0.6)
     b.hot:Hide()
-    b.label = W.Text(b, small and 20 or 24, W.CREAM, 4, 0, w - 8, h)
-    b.label:SetText(label)
+    b.label = W.Text(b, small and 20 or 24, W.CREAM, 2, 0, w - 4, h)
+    b.label:SetText(label); W.Fit(b.label, w - 6)
     b.on = true
     b:SetScript("OnEnter", function(self)
         if self.on then self.hot:Show() end
@@ -141,7 +151,7 @@ function W.Button(parent, label, x, y, w, h, onClick, small)
         ns.Sound("click")
         onClick(self)
     end)
-    function b:Label(t) self.label:SetText(t) end
+    function b:Label(t) self.label:SetText(t); W.Fit(self.label, w - 6) end
     function b:Enable2(v)
         self.on = v
         if not small then W.Pic(self.bg, v and "button" or "button_dim") end
@@ -340,8 +350,10 @@ function W.Card(parent)
             W.Font(self.name, #d.name > 13 and 11 or #d.name > 10 and 12 or 15); W.Font(self.body, n > 75 and 11 or n > 40 and 12 or 14, ""); W.Font(self.rank, 11, "")
             self.rank:SetText(d.once and "One use" or d.last and "Lasting" or n > 55 and "" or self.line) -- a long text needs the room
             if n > 55 then W.Font(self.body, 10, "") end
+            if not d.name:find(" ") then W.Fit(self.name, self.strip - 14) end
         else
             W.Font(self.name, #d.name > 17 and 12 or #d.name > 14 and 15 or 19); W.Font(self.body, n > 50 and 14 or 17, "")
+            W.Fit(self.name, W.CARD_W - 14)
             self.rank:SetText(self.line)
             local last = #(self.rank:GetText() or "")
             W.Font(self.rank, last > 22 and 11 or last > 20 and 12 or 14, "")

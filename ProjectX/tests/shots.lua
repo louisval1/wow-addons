@@ -143,6 +143,7 @@ do
                 E.Play = function(b, i, ...) got[#got + 1] = b.hand[i]; return was(b, i, ...) end
                 M.Key(M.window, "1"); mock.advance(gap, 0.05); M.Key(M.window, "2"); settle(); E.Play = was
                 assert(got[1] == first and got[2] == second, "2 was not the second card")
+                mock.advance(1.5, 0.05); for i = 1, #b.hand do assert(F.S.cards[i].num == i, "at rest the keys count from the left") end
             end
         end
         ns.db.settings.speed = 1
