@@ -359,7 +359,7 @@ function W.Figure(parent)
         self.flash = 1
         self:Play({{3, 0.16 / (speed or 1), -70, 60, 14}, {3, 0.6 / (speed or 1), -150, -6, 9}}, "die")
     end
-    function f:Cheer() if ns.WORN[self.id] then self:Play({{7, 60, 0, 0, 10}}) end end
+    function f:Cheer() if ns.WORN[self.id] then self:Play({{7, 0.2, 0, 46, 13}, {7, 0.2, 0, 0, 15}, {7, 0.18, 0, 26, 13}, {7, 60, 0, 0, 15}}) end end
 
     function f:Frame(n)
         if n == self.frame then return end

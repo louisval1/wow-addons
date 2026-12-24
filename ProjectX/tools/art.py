@@ -616,6 +616,33 @@ def chrome():
     fit(pic, 64, 64).convert("RGBA").save(os.path.join(OUT, "icon.tga"))
 
 
+def lit(im):
+    """A picture painted on black: how bright a spot is becomes how solid it is."""
+    a = np.array(im.convert("RGB")).astype(np.float32)
+    top = a.max(2)
+    alpha = np.clip((top - 10) * 1.9, 0, 255)
+    rgb = np.clip(a * 255 / np.maximum(top, 1)[..., None], 0, 255) # full strength colour under the alpha
+    return Image.fromarray(np.dstack([rgb, alpha]).astype(np.uint8))
+
+
+def ambience():
+    """Fire, lightning, dust and smoke for the scenes and the fights."""
+    im = source("fx-flame")
+    if im: save(lit(im).resize((1024, 512), Image.LANCZOS), "flame")
+    im = source("fx-bolt")
+    if im: save(lit(im).resize((1024, 1024), Image.LANCZOS), "bolt")
+    im = source("fx-puff")
+    if im: save(Image.fromarray(unkey(im)).resize((1024, 512), Image.LANCZOS), "puff")
+    im = source("campfire")
+    if im:
+        pic = Image.fromarray(unkey(im))
+        pic = pic.crop(pic.getbbox())
+        side = max(pic.size)
+        sq = Image.new("RGBA", (side, side))
+        sq.paste(pic, ((side - pic.width) // 2, side - pic.height))
+        save(sq.resize((512, 512), Image.LANCZOS), "campfire")
+
+
 if __name__ == "__main__":
-    for step in sys.argv[1:] or ["sprites", "effects", "cards", "gear", "scenes", "worldmap", "chrome"]:
+    for step in sys.argv[1:] or ["sprites", "effects", "cards", "gear", "scenes", "worldmap", "chrome", "ambience"]:
         globals()[step]()

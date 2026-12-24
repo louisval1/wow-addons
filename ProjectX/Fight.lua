@@ -81,6 +81,8 @@ function F.Create(stage)
     end
     S.flash = W.Solid(air, 0, 0, W.WIDTH, W.HEIGHT, 0.8, 0.88, 1, 1, "ARTWORK") -- lightning at the summit
     S.flash:SetAlpha(0)
+    S.white = W.Solid(air, 0, 0, W.WIDTH, W.HEIGHT, 1, 0.97, 0.9, 1, "ARTWORK") -- the last blow of a fight
+    S.white:SetAlpha(0)
 
     local ground = W.Frame(f, 0, 0, W.WIDTH, W.HEIGHT, 8)
     S.target = W.Tex(ground, "ring", 0, 0, 240, 60, "BACKGROUND", true)
@@ -274,7 +276,7 @@ local function burst(name, x, y, size, color, life, grow, spin)
     local pick = S.bursts[1]
     for _, o in ipairs(S.bursts) do if not o.t then pick = o; break end end
     pick.t, pick.x, pick.y, pick.size, pick.life, pick.grow, pick.spin, pick.to = 0, x, y, size, life or 0.4, grow or 0.6, spin or 0, nil
-    pick.film, pick.flip = nil, nil
+    pick.film, pick.flip, pick.frames, pick.strength = nil, nil, nil, nil
     W.Pic(pick.tex, name)
     pick.tex:SetTexCoord(0, 1, 0, 1)
     pick.tex:SetBlendMode("ADD")
@@ -304,6 +306,14 @@ local function cutIn(id, color)
 end
 local function shake(n) F.shake = math.max(F.shake or 0, n) end
 local function stop(t) F.stop = math.max(F.stop or 0, t) end -- everything holds still as a blow lands
+-- Dust kicked up from the floor.
+local function dust(x, size, strength)
+    local o = burst("puff", x, GROUND - size * 0.2, size, {1, 1, 1}, 0.5, 0.25)
+    o.film, o.frames, o.strength = true, 4, strength or 0.75
+    o.tex:SetBlendMode("BLEND")
+    return o
+end
+F.Dust = dust
 
 local function tickFx(dt)
     local c = S.cut
@@ -346,11 +356,12 @@ local function tickFx(dt)
                 local s = o.size * (1 + o.grow * (1 - (1 - k) ^ 2))
                 o.tex:SetSize(s, s)
                 if o.film then
-                    local n = math.min(7, math.floor(k * 8))
+                    local count = o.frames or 8
+                    local n = math.min(count - 1, math.floor(k * count))
                     local l, u = n % 4 / 4, math.floor(n / 4) / 2
                     o.tex:SetTexCoord(o.flip and l + 0.25 or l, o.flip and l or l + 0.25, u, u + 0.5)
                     o.tex:SetRotation(o.tilt or 0)
-                    o.tex:SetAlpha(k < 0.75 and 1 or (1 - k) * 4)
+                    o.tex:SetAlpha(o.frames and o.strength * (k < 0.4 and 1 or (1 - k) / 0.6) or k < 0.75 and 1 or (1 - k) * 4)
                 else
                     o.tex:SetRotation(o.spin * o.t)
                     o.tex:SetAlpha(o.to and 1 or 1 - k * k)
@@ -536,6 +547,7 @@ local HANDLERS = {
         F.blows = 0
         if c.anim == "attack" then
             S.hero:Attack(speed(), foe and reach(foe) or 260)
+            dust(HERO_X - 30, 150, 0.6)
         else S.hero:Cast(speed(), not ev.e and c.text:find("Guard")) end
         if c.anim == "cast" and not ev.e then film("fx_power", x, y - 20, 460, 0.6, false, col) end
         if c.anim == "cast" and ev.e then -- a bolt flies over
@@ -586,9 +598,13 @@ local HANDLERS = {
         S.foe[ev.e]:Die(speed())
         film("fx_impact", x, y, 560, 0.5)
         burst("ring", x, y, 300, {1, 0.95, 0.8}, 0.5, 1.4)
-        stop(0.12); shake(12)
+        local left = 0
+        for _, e in ipairs(ev.s.e) do if e.hp > 0 then left = left + 1 end end
+        if left == 0 then stop(0.3); shake(18); F.white = 0.45; burst("lines", x, y, 820, {1, 1, 1}, 0.45, 0.3)
+        else stop(0.12); shake(12) end
+        dust(S.foe[ev.e].x, W.TALL[S.foe[ev.e].id] * 0.6)
         ns.Sound("slain")
-        return 0.55
+        return left == 0 and 0.75 or 0.55
     end,
     foes = function() return 0.15 end,
     skip = function(ev)
@@ -600,7 +616,7 @@ local HANDLERS = {
     act = function(ev)
         local x, y = foeMid(ev.e)
         F.actor, F.blows = ev.e, 0
-        if ev.hits then S.foe[ev.e]:Attack(speed(), x - HERO_X - 130 - W.TALL[S.foe[ev.e].id] * 0.34); ns.Sound("spell")
+        if ev.hits then S.foe[ev.e]:Attack(speed(), x - HERO_X - 130 - W.TALL[S.foe[ev.e].id] * 0.34); ns.Sound("spell"); dust(x + 30, W.TALL[S.foe[ev.e].id] * 0.45, 0.6)
         else S.foe[ev.e]:Cast(speed()); film("fx_power", x, y - 10, W.TALL[S.foe[ev.e].id] * 1.3, 0.6, false, {1, 0.6, 0.5}); ns.Sound("cast") end
         float(x, S.fplate[ev.e].top + 34, ev.name, W.CREAM, 30, 0.75)
         return ev.hits and 0.3 or 0.4
@@ -700,20 +716,59 @@ function F.Update(dt)
         W.Center(g, g:GetParent(), 500 + i * 230 + math.sin(F.clock * 0.13 * i + i) * 220, 560 + i * 40)
         g:SetAlpha(0.1 + 0.05 * math.sin(F.clock * 0.4 + i * 2))
     end
-    if F.summit then
-        F.bolt = (F.bolt or 4) - dt
-        if F.bolt <= 0 then F.bolt = 3 + (F.clock * 7919) % 6 end
-        S.flash:SetAlpha(F.bolt < 0.25 and 0.16 * math.abs(math.sin(F.bolt * 25)) or 0)
-    end
     for _, m in ipairs(S.moves) do m.glow:SetAlpha(0.6 + 0.35 * math.sin(F.clock * 5)) end
     S.nudge:SetAlpha(0.65 + 0.35 * math.sin(F.clock * 5))
     for _, p in ipairs(S.fplate) do p.hp.cut:SetAlpha(0.5 + 0.3 * math.sin(F.clock * 8)) end
     S.target:SetAlpha(0.7 + 0.25 * math.sin(F.clock * 4))
+    for i = #(F.lands or {}), 1, -1 do -- feet coming down
+        local l = F.lands[i]
+        l[1] = l[1] - fast
+        if l[1] <= 0 then
+            dust(l[2], l[3]); if l[4] then shake(l[4]); ns.Sound("boom") end
+            table.remove(F.lands, i)
+        end
+    end
+    if (F.white or 0) > 0 then F.white = math.max(0, F.white - dt * 1.6); S.white:SetAlpha(F.white) end
+    F.ambient = (F.ambient or 0.4) - fast
+    if F.ambient <= 0 and view then -- what clings to the fighters keeps showing
+        F.ambient = 0.42
+        F.beat = (F.beat or 0) + 1
+        local function cling(who, x, y, tall)
+            local r = ((F.beat * 37 + x) % 17) / 17 - 0.5
+            if (who.burn or 0) > 0 then film("fx_fire", x + r * tall * 0.4, y + tall * 0.22, 150, 0.5) end
+            if (who.poison or 0) > 0 and F.beat % 2 == 0 then
+                local o = burst("glow", x + r * tall * 0.5, y + tall * 0.1, 46, {0.45, 1, 0.3}, 0.9, 0.2)
+                o.to = {x + r * tall * 0.5, y - tall * 0.35}
+            end
+            if (who.bleed or 0) > 0 and F.beat % 2 == 1 then
+                local o = burst("glow", x + r * tall * 0.3, y, 30, {1, 0.12, 0.1}, 0.7, 0.1)
+                o.to = {x + r * tall * 0.3, y + tall * 0.45}
+            end
+            if (who.stun or 0) > 0 and F.beat % 3 == 0 then film("fx_stun", x, y - tall * 0.42, 210, 0.6) end
+        end
+        for i, e in ipairs(view.e) do
+            local g = S.foe[i]
+            if e.hp > 0 and g.on and not g.pose then
+                local x, y = foeMid(i)
+                cling(e, x, y, W.TALL[e.id])
+                local cold = (e.chill or 0) > 0
+                if cold ~= (g.cold or false) and g.base then
+                    g.cold = cold
+                    if cold then g:Tint(g.base[1] * 0.62, g.base[2] * 0.82, g.base[3]) else g:Tint(unpack(g.base)) end
+                end
+            end
+        end
+        if view.h.hp > 0 and not S.hero.pose then
+            local x, y = heroMid()
+            cling(view.h, x, y, W.TALL[S.hero.id])
+        end
+    end
     S.hero:Tick(real)
     local lean = S.hero.dx
     for _, g in ipairs(S.foe) do if g.on then g:Tick(real); lean = lean + g.dx end end
     F.pan = (F.pan or 0) + (ns.Clamp(-lean * 0.035, -20, 20) - (F.pan or 0)) * math.min(1, dt * 7) -- the view follows a charge
     S.bg:Tick(dt, F.pan)
+    S.flash:SetAlpha((S.bg.strike or 0) * 0.2) -- lightning lights the fighters too
     S.plate.hp:Tick(dt)
     for _, p in ipairs(S.fplate) do p.hp:Tick(dt) end
     tickFx(fast)
@@ -904,7 +959,9 @@ function F.Open(b, step)
         S.fplate[i].top = math.max(52, g.y - h - 142)
         S.fplate[i]:At(g.x, S.fplate[i].top)
         S.fplate[i].name:SetText(F.Named(e.id, e.trait))
-        if e.trait then g:Tint(unpack(D.TRAITS[e.trait].tint)) end
+        g.base = e.trait and D.TRAITS[e.trait].tint or {1, 1, 1}
+        g.cold = nil
+        g:Tint(unpack(g.base))
     end
     F.Look(nil)
     for _, o in ipairs(S.floats) do o.t = nil; o.text:Hide() end
@@ -913,7 +970,24 @@ function F.Open(b, step)
     F.frame:Show()
     local fresh = b.turn == 1 and b.played == 0 and #b.ev > 0
     draw(E.Snap(b), true)
-    if fresh then
+    F.ambient, F.white, F.lands = 0.4, 0, {}
+    if fresh then -- everyone walks on
+        S.hero.dx = -330
+        S.hero:Play({{15, 0.3, -70, 0, 7}, {0, 0.16, 0, 0, 12}})
+        F.lands[#F.lands + 1] = {0.4, HERO_X, 190}
+        for i, e in ipairs(b.e) do
+            local g, boss = S.foe[i], D.FOES[e.id].boss
+            g.alpha = 0
+            if boss then -- a boss drops in from above
+                g.dy = 640
+                g:Play({{0, 0.22, 0, 640, 40}, {0, 0.3, 0, 0, 11}})
+                F.lands[#F.lands + 1] = {0.5, g.x, 420, 20}
+            else
+                g.dx = 300 + i * 50
+                g:Play({{0, 0.08 + 0.12 * i, -(300 + i * 50), 0, 40}, {0, 0.34, 0, 0, 8}})
+                F.lands[#F.lands + 1] = {0.36 + 0.12 * i, g.x, 170}
+            end
+        end
         if D.FOES[b.e[1].id].boss then ns.Sound("rage") end
         banner(D.FOES[b.e[1].id].boss and short(b.e[1].id) or D.PLACES[step], D.FOES[b.e[1].id].boss and W.RED or W.GOLD, 1.4)
     end
