@@ -344,7 +344,9 @@ function M.ShowRoad()
                 local alive = s >= run.step and open[s][i]
                 local c = (alive or been) and 1 or 0.5
                 b.pic:SetVertexColor(c, c, c)
-                b.pic:SetAlpha(been and s == run.step - 1 and not D.BOSSES[s] and 0 or (alive or been) and 1 or 0.6) -- the hero stands on the last one
+                local under = been and s == run.step - 1 and not D.BOSSES[s] -- the hero stands here
+                b.pic:SetAlpha(under and 0 or (alive or been) and 1 or 0.6)
+                b.under:SetShown(not under)
                 W.Center(b, p, b.cx, b.cy)
                 if s < D.STEPS then for _, k in ipairs(node.to) do path(s, i, k) end end
             end
