@@ -706,6 +706,7 @@ function M.ShowEnd()
     for i = k + 1, 5 do p.items[i]:Hide() end
     p.unlock:SetText(run.unlocked and "War Rank " .. run.unlocked .. " unlocked" or "")
     p.fig:Set(run.hero, 330, 860, 1); p.fig:Wear(run.gear); p.fig:Show(true)
+    if won then p.fig:Cheer() end
     p.fig.want, p.fig.alpha = won and 1 or 0.45, won and 1 or 0.45
     p:Show()
 end

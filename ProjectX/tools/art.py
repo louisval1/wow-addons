@@ -24,6 +24,7 @@ SLID = {("fig", "goblin"): {6: 9}, ("fig", "hexer"): {6: 19}, ("fig", "ogre"): {
 REACH = {"krugga": .81, "gnoll": .73, "golem": .76, "skarn": .78, "ogre": .81, "goblin": .85, "spinner": .85, "wight": .85, "hexer": .85, "wyrm": .85,
          "selwyn": .77, "tazji": .85}
 PAINTED_FOOT = 470 # the line the feet stand on in a painted cell
+LOOSE = {"selwyn"} # heroes whose own clothes are wider than the armour
 SECOND = {"krugga": "maul", "selwyn": "orb", "tazji": "claws"} # the weapon each hero does not start with
 # where the ground lies in each scene, brought to the same height in all fights
 GROUND = {"bg-canyon": 765, "bg-keep": 765, "bg-boss": 765}
@@ -115,7 +116,7 @@ def atlas(fr, k, mids):
     return Image.fromarray(sheet)
 
 
-def changed(base, new, least):
+def changed(base, new, least, worn=True):
     """What an edited sheet changed: the pixels of the new piece, cell by cell, without stray redraws."""
     out = []
     for a, b in zip(base, new):
@@ -133,13 +134,15 @@ def changed(base, new, least):
         lab[np.isin(lab, np.where(size < least)[0] + 1)] = 0
         # where the new piece is a little smaller, the old one's rim is turned into outline instead of peeping out
         rim = (lab > 0) & (a[..., 3] > 60) & (b[..., 3] < 60) & nd.binary_dilation(b[..., 3] > 120, iterations=4)
-        b = b.copy(); b[rim] = (24, 18, 34, 255)
+        b = b.copy()
+        if worn: b[rim] = (24, 18, 34, 255)
         out.append((lab, b))
     return out
 
 
-def piece(lab, b, keep=None):
+def piece(lab, b, keep=None, also=None):
     m = lab > 0 if keep is None else np.isin(lab, keep)
+    if also is not None: m = m | also
     p = b.copy()
     p[..., 3] = (p[..., 3] * nd.gaussian_filter(m.astype(np.float32), .7)).clip(0, 255) # a soft cut inside the figure
     p[~nd.binary_dilation(m, iterations=1), 3] = 0
@@ -198,42 +201,70 @@ def write(fill, big, worn):
         f.write("ns.BIG = {%s}\n" % ", ".join("%s = %.4f" % (n, v) for n, v in big.items()))
         f.write("-- each piece, frame by frame: place in its picture, size, place in the figure's cell\nns.WORN = {\n")
         for n in HEROES:
-            f.write("    %s = {\n" % n + "".join("        %s = {%s},\n" % kv for kv in worn[n].items()) + "    },\n")
+            f.write("    %s = {\n" % n + "".join("        %s = %s,\n" % (k, v if v == "true" else "{%s}" % v) for k, v in worn[n].items()) + "    },\n")
         f.write("}\n")
 
 
 def wear(name, fa, fb, a, b, charms):
     """Cuts every piece of gear out of the sheets that show the hero wearing it."""
     out, chests = {}, []
+    kinds = ("fire", "frost", "nature", "shadow")
+    # wide sleeves would show around a narrow chest piece: cut away whatever any of them leaves uncovered
+    loose, hand = {}, {}
+    if name in LOOSE:
+        for part, base in (("a", fa), ("b", fb)):
+            second = cells(f"wpn-{name}-{part}")
+            hand[part] = [lab > 0 for lab, _ in changed(base, second, 250, False)] # where the weapon is held
+            for tail, own in (("c", base), ("co", second)):
+                if not os.path.exists(f"{SRC}/gear-{name}-fire-{tail}-{part}.png"): continue
+                new = [cells(f"gear-{name}-{kind}-{tail}-{part}") for kind in kinds]
+                loose[tail + part] = []
+                for i, a_ in enumerate(own):
+                    u = np.any([(a_[..., 3] > 25) & (n[i][..., 3] < 60) for n in new], 0)
+                    loose[tail + part].append(nd.binary_dilation(nd.binary_opening(u, iterations=2), iterations=5))
     def both(sheet, least, split=None):
         res = []
+        tail = sheet.rsplit("-", 1)[1]
         for base, (k, mids), part in ((fa, a, "a"), (fb, b, "b")):
             if not os.path.exists(f"{SRC}/{sheet}-{part}.png"): return None
-            for i, (lab, pic) in enumerate(changed(base, cells(f"{sheet}-{part}"), least)):
+            if tail == "co": base = cells(f"wpn-{name}-{part}")
+            for i, (lab, pic) in enumerate(changed(base, cells(f"{sheet}-{part}"), least, not sheet.startswith("wpn"))):
+                if tail == "hb" and hand: lab[hand[part][i]] = 0
                 keep = split(lab, box(base[i])) if split else None
-                res.append(lay(piece(lab, pic, keep), k, mids[i]))
+                also = loose[tail + part][i] if tail + part in loose else None
+                res.append(lay(piece(lab, pic, keep, also), k, mids[i]))
         return res
     def low(lab, bx): # boots lie in the bottom of the figure
         return [i + 1 for i, s in enumerate(nd.find_objects(lab)) if s and s[0].stop > bx[3] - (bx[3] - bx[1]) * .22]
     def high(lab, bx):
-        return [i + 1 for i, s in enumerate(nd.find_objects(lab)) if s and s[0].stop <= bx[3] - (bx[3] - bx[1]) * .22 and (lab[s] == i + 1).sum() > 900]
-    for kind in ("fire", "frost", "nature", "shadow"):
+        got = [((lab[s] == i + 1).sum(), i + 1) for i, s in enumerate(nd.find_objects(lab)) if s and s[0].stop <= bx[3] - (bx[3] - bx[1]) * .22]
+        return [i for n, i in got if n > 900 and n > max(got)[0] * .25]
+    for kind in kinds:
         for item, sheet, split in (("helm_" + kind, "hb", high), ("boots_" + ("iron" if kind == "fire" else kind), "hb", low), ("chest_" + kind, "c", None)):
             cuts = both(f"gear-{name}-{kind}-{sheet}", 250, split)
             if not cuts: continue
             if split is None: chests.append(cuts)
             out[item] = pack(cuts, f"worn_{name}_{item}")
+            cuts = both(f"gear-{name}-{kind}-co", 250) if sheet == "c" else None
+            if cuts: out[item + "_" + SECOND[name]] = pack(cuts, f"worn_{name}_{item}_{SECOND[name]}")
     cuts = both("wpn-" + name, 250)
     if cuts:
         item = SECOND[name]
         out["weapon"] = 'id = "%s", ' % item + pack(cuts, f"worn_{name}_{item}")
         for part, base, (k, mids) in (("a", fa, a), ("b", fb, b)):
-            save(atlas(cells(f"wpn-{name}-{part}"), k, mids), ("fig_" if part == "a" else "atk_") + name + "_" + item)
+            sheet, kind = cells(f"wpn-{name}-{part}"), "fig_" if part == "a" else "atk_"
+            save(atlas(sheet, k, mids), kind + name + "_" + item)
+            if loose:
+                for who, fr, tail in ((name, base, "c"), (name + "_" + item, sheet, "co")):
+                    if tail + part in loose: save(atlas([bare(c, u) for c, u in zip(fr, loose[tail + part])], k, mids), kind + who + "_bare")
+    if loose: out["bare"] = "true"
     if chests: # a charm hangs from the belt, where the chest piece ends
         belt = []
         for i in range(16):
             m = np.mean([c[i][..., 3] > 60 for c in chests], 0) > .5
             ys, xs = np.where(m)
+            near = np.abs(xs - np.median(xs)) < 48 # the torso, not a reaching arm
+            xs, ys = xs[near], ys[near]
             low_ = np.percentile(ys, 96); row = xs[ys > low_ - 26]
             belt.append((int(np.median(row)), int(low_)))
         for n, item in enumerate(("fang", "heart", "drum", "tooth", "thorn", "feather")):
@@ -243,6 +274,11 @@ def wear(name, fa, fb, a, b, charms):
             sheet = Image.new("RGBA", (128, 128)); sheet.paste(pic, (0, 0)); save(sheet, "charm_" + item)
             out[item] = 'tex = "charm_%s", w = 128, h = 128, ' % item + ", ".join("[%d] = {0, 0, %d, %d, %d, %d}" % (i + 1, pic.width, size, bx - pic.width // 2, by - 8) for i, (bx, by) in enumerate(belt))
     return out
+
+
+def bare(a, u):
+    a = a.copy(); a[u, 3] = 0
+    return a
 
 
 def portrait(name, a):

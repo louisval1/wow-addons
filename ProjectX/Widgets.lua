@@ -264,10 +264,12 @@ function W.Figure(parent)
         if not cut then return end
         local second = gear.weapon and cut.weapon and cut.weapon.id == gear.weapon.id
         self.look = second and self.id .. "_" .. gear.weapon.id or self.id
+        if cut.bare and gear.chest then self.look = self.look .. "_bare" end
         self.gear = {}
         for _, slot in ipairs(WORN) do
             local it = gear[slot]
-            local c = it and (slot == "weapon" and second and cut.weapon or cut[it.id])
+            local c = it and (slot == "weapon" and second and cut.weapon or second and cut[it.id .. "_" .. gear.weapon.id] or cut[it.id])
+            if slot == "weapon" and second and gear.chest and cut[gear.chest.id .. "_" .. gear.weapon.id] then c = nil end -- painted into the chest piece
             self.gear[slot] = c
             if c then for _, t in ipairs(self.pieces[slot]) do t:SetTexture(ns.PATH .. c.tex) end end
         end

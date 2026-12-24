@@ -168,6 +168,9 @@ function F.Create(stage)
     S.fx, S.floats, S.bursts = fx, {}, {}
     for i = 1, 16 do S.floats[i] = {text = W.Text(fx, 40, W.GOLD)}; S.floats[i].text:Hide() end
     for i = 1, 20 do S.bursts[i] = {tex = fx:CreateTexture(nil, "ARTWORK")}; S.bursts[i].tex:Hide() end
+    for i, name in ipairs({"fx_slash", "fx_impact", "fx_fire", "fx_frost", "fx_nature", "fx_shadow", "fx_guard", "fx_power", "ring", "lines"}) do
+        W.Tex(fx, name, i, 0, 1, 1, "BACKGROUND"):SetAlpha(0.01) -- kept in memory, so the first blow of a fight shows too
+    end
     -- the strip that slides past when a big ability is used
     local cut = W.Frame(f, 0, 236, W.WIDTH, 230, 59)
     cut:SetClipsChildren(true)
@@ -442,10 +445,10 @@ local HANDLERS = {
         else S.hero:Cast(speed(), not ev.e and c.text:find("Guard")) end
         if c.anim == "cast" and not ev.e then film("fx_power", x, y - 20, 460, 0.6, false, col) end
         if c.anim == "cast" and ev.e then -- a bolt flies over
-            local o = burst("glow", x + 90, y - 40, 120, col, 0.3, 0.3)
+            local o = burst("glow", x + 90, y - 40, 170, col, 0.3, 0.3)
             o.to = {foeMid(ev.e)}
-            local p = burst("star", x + 90, y - 40, 90, col, 0.3, 0.2, 9)
-            p.to = {foeMid(ev.e)}
+            local p = film(FILM[c.school] or "fx_impact", x + 90, y - 40, 210, 0.42)
+            p.to, p.life, p.t = {foeMid(ev.e)}, 0.36, 0.06
             ns.Sound("cast")
             return 0.32
         end
