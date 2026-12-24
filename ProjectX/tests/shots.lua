@@ -51,6 +51,10 @@ while run.state ~= "won" and run.state ~= "lost" do
         local k = run.loot.cards and "cards" or "items"
         if not seen[k .. run.step] then seen[k .. run.step] = true; shot("4" .. run.step .. "-loot-" .. k) end
         M.Pick(k, 1)
+    elseif run.state == "event" then
+        shot("8" .. run.step .. "-event-" .. run.event.id); mock.click(M.event.options[1])
+        mock.advance(0.2); if run.event and not run.event.done then mock.click(M.event.options[2]) end
+        shot("8" .. run.step .. "-event-done"); mock.press("Move on")
     elseif run.state == "shop" then
         run.gold = run.gold + 60; M.Refresh(); shot("5" .. run.step .. "-shop")
         mock.press("Move on")
@@ -63,7 +67,7 @@ while run.state ~= "won" and run.state ~= "lost" do
         if run.step == 2 or run.step == 7 or run.step == 10 then run.gold = run.gold + 40; M.Refresh(); mock.advance(0.2); shot("7" .. run.step .. "-camp") end
         mock.press(M.toSpend and "Choose your road" or "Back")
         local r = 1
-        for i, x in ipairs(run.roads) do if x.kind == "merchant" and not seen.shop then r = i; seen.shop = true end end
+        for i, x in ipairs(run.roads) do if x.kind == "merchant" and not seen.shop then r = i; seen.shop = true elseif x.kind == "event" then r = i end end
         for i, x in ipairs(run.roads) do if x.kind == "rest" and run.hp < run.max * 0.6 then r = i end end
         run.hp = math.max(run.hp, math.floor(run.max * 0.6))
         M.Go(r)

@@ -39,6 +39,7 @@ while ended.won + ended.lost < stop do
         elseif r == 3 then mock.click(M.shop.heal)
         elseif r == 4 then local x = M.shop.forget[math.random(12)]; if x:IsShown() then mock.click(x) end
         else mock.press("Move on") end
+    elseif st == "event" then mock.click(M.event.options[math.random(3)])
     elseif math.random(3) == 1 then mock.press("Hero and gear")
     else M.Go(math.random(3)) end
     mock.advance(math.random() < 0.3 and 0.05 or 0.5, 0.05)

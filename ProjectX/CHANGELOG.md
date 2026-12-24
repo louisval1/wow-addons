@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0-dev2
+
+An improvement pass over every screen.
+
+- Point at a card to see what it will do: the health each monster would lose, who it would knock out, and the damage still coming.
+- Point at a piece of gear after a fight and your hero tries it on. The panel lists what you would gain and lose against the piece you wear, also at the merchant.
+- New stops on the road: seven chance meetings, each with two or three choices.
+- Three more groups of monsters after the first boss.
+- Hero and gear shows what the next forging adds.
+- End turn glows when nothing is left to play, the health bar turns orange when you are low, and pointing at the piles lists the cards in them.
+- After a loss you get one tip about what would have helped most.
+- The hero page shows your wins or best stop with each hero.
+- Selwyn starts with 70 health, up from 66.
+- The Frozen Wight's sword blow lands as a low, heavy chop, and Selwyn's armor keeps the same hands and belt in every pose.
+- Your record and your saved run now survive an update.
+
 ## 0.4.0-dev1
 
 Gear you can see, and livelier fights.

@@ -79,9 +79,8 @@ local reopen
 ev:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
         local db = ns.InitDB()
-        -- a run saved by an older build may not fit the rules any more
-        if db.run and db.run.version ~= ns.VERSION and db.version ~= ns.VERSION then db.run = nil end
-        if db.version ~= ns.VERSION then db.helped, db.stats = nil, {runs = 0, wins = 0, best = 0} end
+        -- 0.1 and 0.2 saves don't fit the rules any more; later ones carry on
+        if db.run and not (db.version or ""):find("^0%.[34]") then db.run = nil end
         db.version = ns.VERSION
         minimapButton()
         ns.Print("prototype " .. ns.VERSION .. " loaded. Type /px to play.")

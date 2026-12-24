@@ -118,6 +118,16 @@ function W.Bar(parent, x, y, w, h, color, size)
         if now or self.shownV < self.v then self.shownV = self.v; put(self.lag, self.v) end
         self.num:SetText(text or "")
     end
+    f.cut = W.Solid(f, 0, 0, w, h, 1, 1, 1, 1, "ARTWORK"); f.cut:SetDrawLayer("ARTWORK", 2)
+    f.cut:Hide()
+    function f:Forecast(v) -- the part about to be lost blinks; nil clears it
+        self.fore = v
+        self.cut:SetShown(v ~= nil and self.v - v > 0.003)
+        if v and self.v > v then
+            self.cut:ClearAllPoints(); self.cut:SetPoint("TOPLEFT", self, "TOPLEFT", w * v, 0)
+            self.cut:SetWidth(w * (self.v - v))
+        end
+    end
     function f:Tick(dt) -- the pale part drains after the hit
         if self.shownV > self.v then
             self.shownV = math.max(self.v, self.shownV - dt * 0.7)

@@ -128,6 +128,11 @@ local function play(hero, how, seed, war)
                 for i, it in ipairs(run.loot.items) do if itemValue(it) > itemValue(run.loot.items[best]) then best = i end end
                 E.Loot(run, "items", p.smart and best or math.random(3))
             end
+        elseif run.state == "event" then
+            local k = math.random(3)
+            while not E.Choose(run, k) do k = k % 3 + 1 end
+            assert(type(run.event.done) == "string" and run.hp > 0)
+            E.NextStep(run)
         else
             if run.shop.items[1] then E.Buy(run, "item", 1) end
             E.Buy(run, "heal"); E.Forget(run, run.deck[1])

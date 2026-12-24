@@ -22,7 +22,7 @@ D.HEROES = {
         help = "Tough and direct. Cracks armor so every later hit lands harder, and turns Guard into damage.",
         deck = {"swing", "swing", "swing", "swing", "brace", "brace", "brace", "brace", "crack", "roar"},
         pool = {"whirl", "skull", "bash", "rend", "unbroken", "blood", "last", "quake"}, weapons = {"axe", "maul"}},
-    selwyn = {name = "Selwyn", title = "Human Mage", hp = 66,
+    selwyn = {name = "Selwyn", title = "Human Mage", hp = 70,
         help = "Fire burns monsters down over time. Frost chills them: at 3 Chill they freeze and lose a turn.",
         deck = {"firebolt", "firebolt", "firebolt", "firebolt", "barrier", "barrier", "barrier", "barrier", "shard", "ignite"},
         pool = {"blizzard", "lance", "insight", "wave", "shatter", "mirror", "kindle", "meteor"}, weapons = {"staff", "orb"}},
@@ -203,7 +203,44 @@ D.STEPS = 10
 D.PLACES = {"Red Canyon", "Red Canyon", "Red Canyon", "Red Canyon", "Skarn's Gate", "Iron Keep", "Iron Keep", "Iron Keep", "Iron Keep", "The Shattered Summit"}
 D.GROUPS = {
     {{"gnoll", "gnoll"}, {"spinner"}, {"goblin", "gnoll"}, {"goblin", "goblin"}},
-    {{"wight", "hexer"}, {"goblin", "hexer"}, {"wight", "goblin"}, {"spinner", "hexer"}, {"gnoll", "gnoll", "goblin"}},
+    {{"wight", "hexer"}, {"goblin", "hexer"}, {"wight", "goblin"}, {"spinner", "hexer"}, {"gnoll", "gnoll", "goblin"},
+        {"wight", "wight"}, {"gnoll", "hexer", "gnoll"}, {"spinner", "goblin"}},
 }
 D.ELITES = {"golem", "ogre"}
 D.BOSSES = {[5] = "skarn", [10] = "wyrm"}
+
+---------------------------------------------------------------------------
+-- Chance meetings on the road. Each choice does its work on the run through
+-- the Engine and returns what happened. can = when it may be picked.
+---------------------------------------------------------------------------
+D.EVENTS = {
+    statue = {icon = "guard", name = "The Toppled Colossus", text = "A stone giant lies face down across the road. Two red gems still burn in its eyes, and rainwater has pooled in its open hand.", options = {
+        {"Pry out the gems", "Lose 8 health. Gain 45 gold.", function(E, run) E.Harm(run, 8); run.gold = run.gold + 45; return "The stone bites back, but the gems are yours. +45 gold." end},
+        {"Drink from the hand", "Heal a quarter of your health.", function(E, run) return "The water is cold and clean. You heal " .. E.Mend(run, 0.25) .. " health." end}}},
+    forge = {icon = "forge", name = "The Cold Forge", text = "Someone left this smithy in a hurry. The coals are still warm under the ash, and good tools hang on the wall.", options = {
+        {"Work the coals", "Forge one piece you are wearing, for free.", function(E, run) return "Sparks fly. You now wear " .. E.FreeForge(run) .. "." end, can = function(E, run) return E.CanFreeForge(run) end},
+        {"Sell the tools", "Gain 30 gold.", function(E, run) run.gold = run.gold + 30; return "A passing trader pays 30 gold for the lot." end}}},
+    soldier = {icon = "phys", name = "The Old Soldier", text = "A grey veteran sits by a small fire and looks you over. \"You hold that weapon wrong,\" the stranger says. \"Come here.\"", options = {
+        {"Spar", "Lose 7 health. One ability gains a rank.", function(E, run) E.Harm(run, 7); return "Bruised and wiser. " .. E.FreeTrain(run) end, can = function(E, run) return E.CanFreeTrain(run) end},
+        {"Swap stories", "Learn a new ability.", function(E, run) return "One story is worth remembering. You learn " .. E.FreeLearn(run) .. "." end},
+        {"Share the meal", "Heal 15% of your health.", function(E, run) return "Plain stew, good company. You heal " .. E.Mend(run, 0.15) .. " health." end}}},
+    chest = {icon = "gold", name = "The Chained Chest", text = "A heavy chest hangs from a dead tree by four chains. Something inside is scratching at the lid.", options = {
+        {"Break it open", "Lose 14 health. Gain a Rare piece of gear.", function(E, run) E.Harm(run, 14); return "Claws, teeth, then silence. You take " .. E.FreeItem(run, 3) .. "." end},
+        {"Shake it", "Gain an Uncommon piece of gear.", function(E, run) return "Something falls out through a crack: " .. E.FreeItem(run, 2) .. "." end}}},
+    dice = {face = "face_goblin", name = "Three Goblins, Two Dice", text = "Three goblins are playing dice on a barrel lid. They make room for you before you have said a word.", options = {
+        {"Play a round", "Stake 30 gold. Even odds to win 80.", function(E, run)
+            run.gold = run.gold - 30
+            if E.Rand(run, 2) == 1 then run.gold = run.gold + 80; return "Double sixes! You walk off with 80 gold before they can count." end
+            return "The dice were never going to like you. Your 30 gold is gone."
+        end, can = function(E, run) return run.gold >= 30 end},
+        {"Watch their hands", "Gain 18 gold.", function(E, run) run.gold = run.gold + 18; return "You spot the loaded die. They pay you 18 gold to keep quiet." end}}},
+    stone = {icon = "shadow", name = "The Whispering Stone", text = "A black stone stands alone on the plain. It knows your name, and it offers a trade.", options = {
+        {"Give it a memory", "Forget one of your basic attacks. Heal 15% of your health.", function(E, run) return "You can't recall what you gave. You forget one " .. E.FreeForget(run) .. " and heal " .. E.Mend(run, 0.15) .. " health." end,
+            can = function(E, run) return #run.deck > 7 and run.deck[1] == D.HEROES[run.hero].deck[1] end},
+        {"Listen", "Lose 9 health. One ability gains a rank.", function(E, run) E.Harm(run, 9); return "It hurts to hear. " .. E.FreeTrain(run) end, can = function(E, run) return E.CanFreeTrain(run) end},
+        {"Walk on", "Gain nothing, lose nothing.", function() return "The whispering fades behind you." end}}},
+    courier = {icon = "health", name = "The Lost Courier", text = "A courier sits in the ditch with a twisted ankle and a sealed satchel. The next camp is an hour away, uphill.", options = {
+        {"Carry the courier", "Lose 6 health. Gain 25 gold and a piece of gear.", function(E, run) E.Harm(run, 6); run.gold = run.gold + 25; return "At the camp you are paid 25 gold and given " .. E.FreeItem(run, 1) .. "." end},
+        {"Deliver the satchel", "Gain 28 gold.", function(E, run) run.gold = run.gold + 28; return "The letter was a love poem. You are paid 28 gold." end}}},
+}
+D.EVENT_ORDER = {"statue", "forge", "soldier", "chest", "dice", "stone", "courier"}

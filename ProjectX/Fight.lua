@@ -95,7 +95,8 @@ function F.Create(stage)
         S.fplate[i] = p
         p.icon = W.Tex(p, "icons", 58, -2, 46, 46)
         p.num = W.Text(p, 32, {1, 1, 1}, 110, -2, 140, 46, "LEFT")
-        p.move = W.Text(p, 17, W.CREAM, -60, -24, 356, 22)
+        p.move = W.Text(p, 19, W.CREAM, -60, -26, 356, 24)
+        p.loss = W.Text(p, 20, W.GOLD, 224, 70, 60, 28, "LEFT")
         for _, b in ipairs({hit, p}) do
             b:SetScript("OnClick", function() F.Target(i) end)
             b:SetScript("OnEnter", function() F.Look(i) end)
@@ -139,8 +140,15 @@ function F.Create(stage)
     local R = W.Frame(low, 1290, 62, 226, 250, 31)
     W.Tex(R, "panel", 0, 0, 226, 250, "BACKGROUND")
     S.finish = W.Button(R, "End turn", 13, 16, 200, 66, function() F.EndTurn() end)
+    S.nudge = W.Tex(S.finish, "glow", -30, -36, 260, 138, "BORDER", true) -- nothing left to play
+    S.nudge:SetVertexColor(1, 0.8, 0.3); S.nudge:Hide()
     S.inc = W.Text(R, 19, W.RED, 10, 94, 206, 56)
     S.piles = W.Text(R, 17, W.DIM, 10, 158, 206, 76, "CENTER", "")
+
+    local piles = W.Frame(R, 10, 158, 206, 76, 34)
+    piles:EnableMouse(true)
+    piles:SetScript("OnEnter", function(self) F.Piles(self) end)
+    piles:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     S.cards = {}
     for i = 1, E.MAX_HAND do
@@ -320,7 +328,7 @@ local function foeMid(i) return S.foe[i].x, S.foe[i].y - W.TALL[S.foe[i].id] * 0
 local function heroMid() return HERO_X, GROUND - W.TALL[S.hero.id] * 0.55 end
 
 function F.Intents()
-    local b, total = F.b, 0
+    local b = F.b
     for i, e in ipairs(view.e) do
         local p, real = S.fplate[i], b.e[i]
         local m, n, times
@@ -335,7 +343,6 @@ function F.Intents()
                 p.num:SetText(n .. (times > 1 and " x" .. times or ""))
                 p.num:SetTextColor(unpack(D.SCHOOLS[m.school].color))
                 p.move:SetText(m.name .. (m.poison and " + Poison" or m.weaken and " + Weaken" or ""))
-                total = total + n * times
             else
                 W.SetIcon(p.icon, m.wait and "wait" or m.guard and "guard" or "power")
                 p.num:SetText(m.guard and math.floor(m.guard * real.k + 0.5) or m.buff and "+" .. m.buff or m.buffall and "+" .. m.buffall or "")
@@ -344,8 +351,12 @@ function F.Intents()
             end
         end
     end
-    local left = math.max(0, total - view.h.guard)
-    S.inc:SetText(not view.mine and "" or total == 0 and "No attacks coming" or left == 0 and "All attacks blocked" or left .. " damage coming" .. (view.h.guard > 0 and "\nafter Guard" or ""))
+    F.Danger(b)
+end
+-- The line under End turn: what the next monster turn will cost.
+function F.Danger(b)
+    local left, total = E.Incoming(b)
+    S.inc:SetText(not view.mine and "" or total == 0 and "No attacks coming" or left == 0 and "All attacks blocked" or left .. " damage coming" .. (b.h.guard > 0 and "\nafter Guard" or ""))
     S.inc:SetTextColor(unpack(left > 0 and W.RED or W.GREEN))
 end
 
@@ -353,6 +364,8 @@ local function draw(s, instant)
     view = s
     local b, h = F.b, s.h
     S.plate.hp:Set(h.hp / h.max, h.hp .. " / " .. h.max, instant)
+    F.low = h.hp > 0 and h.hp < h.max * 0.3
+    if F.low then S.plate.hp.fill:SetVertexColor(0.95, 0.35, 0.15) else S.plate.hp.fill:SetVertexColor(0.3, 0.68, 0.24) end
     S.plate.shield:SetShown(h.guard > 0); S.plate.guard:SetText(h.guard > 0 and h.guard or "")
     S.plate:Marks(h, b.st.power)
     S.hero.want = h.hp > 0 and 1 or 0.3
@@ -400,6 +413,7 @@ function F.Hand()
     local b = F.b
     local n = #view.hand
     local step = math.min(W.CARD_W + 6, (HAND_W - W.CARD_W) / math.max(1, n - 1))
+    local any = false
     local x0 = HAND_X + (HAND_W - (step * (n - 1) + W.CARD_W)) / 2
     for i, c in ipairs(S.cards) do
         local id = view.hand[i]
@@ -408,6 +422,7 @@ function F.Hand()
             c.x = x0 + (i - 1) * step
             local d = D.CARDS[id]
             local can = view.mine and d.cost <= view.h.energy
+            any = any or can
             c:Set(id, b.ranks[id], E.Text(id, b.ranks[id], b, nil, d.aim and F.target or nil))
             c:SetAlpha(can and 1 or 0.5)
             c.cost:SetTextColor(unpack(d.cost <= view.h.energy and {1, 1, 1} or W.RED))
@@ -415,6 +430,7 @@ function F.Hand()
         end
     end
     S.finish:Enable2(view.mine and not busy())
+    S.nudge:SetShown(view.mine and not any and not b.over)
 end
 function F.Place(c)
     c:ClearAllPoints()
@@ -602,6 +618,8 @@ function F.Update(dt)
         if F.bolt <= 0 then F.bolt = 3 + (F.clock * 7919) % 6 end
         S.flash:SetAlpha(F.bolt < 0.25 and 0.16 * math.abs(math.sin(F.bolt * 25)) or 0)
     end
+    S.nudge:SetAlpha(0.65 + 0.35 * math.sin(F.clock * 5))
+    for _, p in ipairs(S.fplate) do p.hp.cut:SetAlpha(0.5 + 0.3 * math.sin(F.clock * 8)) end
     S.target:SetAlpha(0.7 + 0.25 * math.sin(F.clock * 4))
     S.hero:Tick(real)
     local lean = S.hero.dx
@@ -643,7 +661,7 @@ function F.Target(i)
     if not view or not view.e[i] or view.e[i].hp <= 0 then return end
     F.target = i
     ns.Sound("click")
-    F.Aim(); F.Hand()
+    F.Aim(); F.Hand(); F.Hover()
 end
 
 function F.PlaySlot(slot)
@@ -676,6 +694,36 @@ function F.Hover()
         c.glow:SetShown(F.over == i and not busy())
         c:SetFrameLevel(F.over == i and 56 or 32 + i * 2)
     end
+    F.Preview()
+end
+
+-- Shows on the bars what the card under the mouse would do.
+function F.Preview()
+    local b = F.b
+    if not b or not view then return end
+    local after = F.over and not busy() and b.mine and b.hand[F.over] and E.Try(b, F.over, F.target)
+    for i, p in ipairs(S.fplate) do
+        local e, x = b.e[i], after and after.e[i]
+        local n = x and e.hp - x.hp or 0
+        p.hp:Forecast(n > 0 and x.hp / x.max or nil)
+        p.loss:SetText(n > 0 and (x.hp <= 0 and "KO" or "-" .. n) or "")
+    end
+    if not busy() and view.mine then F.Danger(after or b) end
+end
+
+function F.Piles(anchor)
+    local b = F.b
+    if not b then return end
+    GameTooltip:SetOwner(anchor, "ANCHOR_TOPLEFT")
+    for _, x in ipairs({{"Draw pile", b.draw}, {"Discard pile", b.discard}}) do -- by name, so the order stays a secret
+        local n, t = {}, {}
+        for _, id in ipairs(x[2]) do n[id] = (n[id] or 0) + 1 end
+        for id, k in pairs(n) do t[#t + 1] = D.CARDS[id].name .. (k > 1 and " x" .. k or "") end
+        table.sort(t)
+        GameTooltip:AddLine(x[1])
+        GameTooltip:AddLine(#t > 0 and table.concat(t, ", ") or "Empty", 1, 1, 1, true)
+    end
+    GameTooltip:Show()
 end
 
 local EXPLAIN = {stun = "Loses its next move.", sunder = "Cracked: every hit does %d more.", burn = "Burn: %d Fire damage each turn, falling by 1.",

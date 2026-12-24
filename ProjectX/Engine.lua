@@ -147,10 +147,10 @@ function E.MakeRoads(run)
         third = "rest"
         r[1] = {kind = "elite", foes = {D.ELITES[E.Rand(run, 2)]}}
         if s == 9 then r[2] = {kind = "merchant"} end
-    elseif s == 2 then third = "elite"
+    elseif s == 2 then third = E.Rand(run, 2) == 1 and "elite" or "event"
     elseif s > 1 then
-        local bag = {"elite", "merchant", "rest"}
-        if s == 3 then bag = {"merchant", "elite"} end
+        local bag = {"elite", "merchant", "rest", "event"}
+        if s == 3 then bag = {"merchant", "elite", "event"} end
         third = bag[E.Rand(run, #bag)]
         if third == run.lastThird then third = bag[E.Rand(run, #bag)] end
     end
@@ -186,7 +186,7 @@ local function rollCards(run, n)
 end
 
 function E.NextStep(run)
-    run.loot, run.shop, run.b, run.road = nil, nil, nil, nil
+    run.loot, run.shop, run.b, run.road, run.event = nil, nil, nil, nil, nil
     run.step = run.step + 1
     E.MakeRoads(run)
 end
@@ -206,9 +206,70 @@ function E.Take(run, i)
         run.shop = {items = rollItems(run, 3, q, q + 2), cards = rollCards(run, 2), forget = true}
         for _, it in ipairs(run.shop.items) do it.price = 20 + it.q * 22 end
         return "merchant"
+    elseif road.kind == "event" then
+        run.met = run.met or {}
+        local list = {}
+        for _, id in ipairs(D.EVENT_ORDER) do if not run.met[id] then list[#list + 1] = id end end
+        local id = list[E.Rand(run, #list)]
+        run.met[id] = true
+        run.state, run.event = "event", {id = id}
+        return "event"
     end
     run.lastFoes = table.concat(road.foes, "+")
     return "fight", E.StartFight(run, road)
+end
+
+-- What a chance meeting can do to a run. None of it can kill.
+function E.Harm(run, n) run.hp = max(1, run.hp - n) end
+function E.Mend(run, share)
+    local n = min(run.max - run.hp, ceil(run.max * share))
+    run.hp = run.hp + n
+    return n
+end
+local function forgeable(run) -- the least forged piece, in the order of the slots
+    local best
+    for _, slot in ipairs(D.SLOTS) do
+        local it = run.gear[slot]
+        if it and it.up < D.MAX_FORGE and (not best or it.up < best.up) then best = it end
+    end
+    return best
+end
+function E.CanFreeForge(run) return forgeable(run) ~= nil end
+function E.FreeForge(run)
+    local it = forgeable(run)
+    refit(run, function() it.up = it.up + 1 end)
+    return E.ItemName(it)
+end
+local function trainable(run)
+    local t = {}
+    for _, id in ipairs((E.Known(run))) do if run.ranks[id] < D.MAX_RANK then t[#t + 1] = id end end
+    return t
+end
+function E.CanFreeTrain(run) return #trainable(run) > 0 end
+function E.FreeTrain(run)
+    local t = trainable(run)
+    local id = t[E.Rand(run, #t)]
+    run.ranks[id] = run.ranks[id] + 1
+    return D.CARDS[id].name .. " is now Rank " .. run.ranks[id] .. "."
+end
+function E.FreeLearn(run)
+    local id = rollCards(run, 1)[1]
+    E.Learn(run, id)
+    return D.CARDS[id].name
+end
+function E.FreeItem(run, q) -- into the bag when the slot is taken, so nothing better comes off
+    local it = rollItem(run, q, q)
+    E.Give(run, it)
+    return E.ItemName(it)
+end
+function E.FreeForget(run) return D.CARDS[table.remove(run.deck, 1)].name end
+-- Picks a choice; the page then shows what happened until E.NextStep.
+function E.Choose(run, i)
+    local ev = run.event
+    local o = run.state == "event" and not ev.done and D.EVENTS[ev.id].options[i]
+    if not o or (o.can and not o.can(E, run)) then return end
+    ev.done = o[3](E, run)
+    return true
 end
 E.CARD_PRICE, E.FORGET_PRICE, E.HEAL_PRICE = 35, 30, 25
 function E.Buy(run, kind, i)
@@ -545,12 +606,41 @@ function E.Text(id, rank, b, st, t)
         return (n > base and "|cff7dff5a" or "|cffff6a50") .. n .. "|r"
     end))
 end
-function E.ItemText(it)
+-- forged = also show what one more forging would add
+function E.ItemText(it, forged)
     local d, s = D.ITEMS[it.id], E.ItemStats(it)
     local t = {}
+    local function plus(k) return forged and it.up < D.MAX_FORGE and d.up[k] and " |cff7dff5a(+" .. d.up[k] .. ")|r" or "" end
     for _, k in ipairs({"power", "armor", "health", "fire", "frost", "nature", "shadow"}) do
-        if (s[k] or 0) > 0 then t[#t + 1] = "+" .. s[k] .. " " .. D.STAT_NAMES[k] end
+        if (s[k] or 0) > 0 or plus(k) ~= "" then t[#t + 1] = "+" .. (s[k] or 0) .. " " .. D.STAT_NAMES[k] .. plus(k) end
     end
-    if d.text then t[#t + 1] = (d.text:gsub("{(%w+)}", function(k) return tostring(s[k]) end)) end
+    if d.text then t[#t + 1] = (d.text:gsub("{(%w+)}", function(k) return s[k] .. plus(k) end)) end
     return t
+end
+-- What changes when one piece replaces another of its slot: {stat, change} pairs.
+function E.Compare(it, old)
+    local a, b, t = E.ItemStats(it), E.ItemStats(old), {}
+    for _, k in ipairs({"power", "armor", "health", "fire", "frost", "nature", "shadow"}) do
+        local n = (a[k] or 0) - (b[k] or 0)
+        if n ~= 0 then t[#t + 1] = {k, n} end
+    end
+    return t
+end
+-- What a card would do to a fight if it were played now.
+function E.Try(b, slot, t)
+    local function clone(x) if type(x) ~= "table" then return x end local o = {}; for k, v in pairs(x) do if k ~= "ev" then o[k] = clone(v) end end return o end
+    local c = clone(b)
+    c.ev, c.quiet = {}, true
+    if E.Play(c, slot, t) then return c end
+end
+-- The damage the monsters are about to deal, after armor, resistances and Guard.
+function E.Incoming(b)
+    local total = 0
+    for i, e in ipairs(b.e) do
+        if e.hp > 0 and not e.stun then
+            local m, n, times = E.Intent(b, i)
+            if m.n then total = total + n * times end
+        end
+    end
+    return max(0, total - b.h.guard), total
 end

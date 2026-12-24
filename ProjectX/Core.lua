@@ -1,6 +1,6 @@
 -- Project X: shared helpers, settings and the playtest log.
 local ADDON, ns = ...
-ns.VERSION = "0.4.0-dev1"
+ns.VERSION = "0.4.0-dev2"
 ns.PATH = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
 
 function ns.Print(msg) print("|cffe04030Project X:|r " .. tostring(msg)) end
@@ -16,6 +16,7 @@ function ns.InitDB()
     s.speed = s.speed or 1
     s.minimap = s.minimap or {angle = 215}
     db.stats = db.stats or {runs = 0, wins = 0, best = 0}
+    db.stats.heroes = db.stats.heroes or {}
     db.war = db.war or 0 -- highest War Rank unlocked
     db.log = db.log or {}
     ns.db = db

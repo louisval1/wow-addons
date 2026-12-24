@@ -34,6 +34,7 @@ function M.Create()
     M.CreateLoot(stage)
     M.CreateCamp(stage)
     M.CreateShop(stage)
+    M.CreateEvent(stage)
     M.CreateEnd(stage)
     M.CreateHelp(stage)
 
@@ -104,6 +105,7 @@ function M.Refresh()
     elseif M.inCamp then M.ShowCamp()
     elseif run.state == "loot" then M.ShowLoot()
     elseif run.state == "shop" then M.ShowShop()
+    elseif run.state == "event" then M.ShowEvent()
     else M.ShowRoad() end
 end
 
@@ -166,6 +168,7 @@ function M.CreateHeroes(stage)
         W.Tex(b, "face_" .. id, 18, 18, 104, 104)
         W.Title(b, 38, W.GOLD, 138, 22, 310, 48, "LEFT"):SetText(h.name)
         W.Text(b, 21, W.CREAM, 140, 72, 300, 28, "LEFT"):SetText(h.title .. ", " .. h.hp .. " health")
+        b.record = W.Text(b, 17, W.DIM, 280, 30, 158, 34, "RIGHT")
         local t = W.Text(b, 19, W.CREAM, 22, 132, 416, 84, "LEFT", "")
         t:SetJustifyV("TOP"); t:SetText(h.help)
         for k, c in ipairs({h.deck[9], h.deck[10], h.pool[2], h.pool[8]}) do
@@ -193,7 +196,11 @@ function M.ShowHeroes()
     local p, db = M.heroes, ns.db
     M.hero = M.hero or db.lastHero or "krugga"
     M.war = ns.Clamp(M.war or db.war, 0, db.war)
-    for id, b in pairs(p.panels) do b.glow:SetShown(id == M.hero) end
+    for id, b in pairs(p.panels) do
+        b.glow:SetShown(id == M.hero)
+        local r = db.stats.heroes[id]
+        b.record:SetText(not r and "Not played yet" or r.wins > 0 and "Wins: " .. r.wins or "Best: stop " .. r.best)
+    end
     p.war:SetText("War Rank " .. M.war)
     p.warHelp:SetText(M.war == 0 and "Win a run to unlock a harder War Rank." or "Monsters have " .. M.war * 7 .. "% more health and damage.")
     p.less:SetShown(M.war > 0); p.more:SetShown(M.war < db.war)
@@ -205,7 +212,7 @@ end
 ---------------------------------------------------------------------------
 -- The road: pick the next stop
 ---------------------------------------------------------------------------
-local KIND = {fight = {"Battle", W.CREAM}, elite = {"Champion", {1, 0.55, 0.2}}, boss = {"Boss", W.RED}, rest = {"Rest", W.GREEN}, merchant = {"Merchant", W.GOLD}}
+local KIND = {fight = {"Battle", W.CREAM}, elite = {"Champion", {1, 0.55, 0.2}}, boss = {"Boss", W.RED}, rest = {"Rest", W.GREEN}, merchant = {"Merchant", W.GOLD}, event = {"Unknown", W.BLUE}}
 function M.CreateRoad(stage)
     local p = page("road", W.Frame(stage, 0, 0, W.WIDTH, W.HEIGHT, 5))
     p.bg = back(p, "bg_canyon", 0.75)
@@ -279,7 +286,7 @@ function M.ShowRoad()
             b.kind:SetText(KIND[r.kind][1]); b.kind:SetTextColor(unpack(KIND[r.kind][2]))
             local faces = {}
             for _, id in ipairs(r.foes or {}) do faces[#faces + 1] = "face_" .. id end
-            if r.kind == "rest" then faces[1] = "health" elseif r.kind == "merchant" then faces[1] = "gold" end
+            if r.kind == "rest" then faces[1] = "health" elseif r.kind == "merchant" then faces[1] = "gold" elseif r.kind == "event" then faces[1] = "train" end
             for k, t in ipairs(b.pics) do
                 local fc = faces[k]
                 t:SetShown(fc ~= nil)
@@ -310,14 +317,18 @@ function M.ShowRoad()
                     or r.kind == "elite" and "Better gear, an ability and extra gold" or r.loot == "gear" and "Reward: gear and gold" or "Reward: a new ability and gold")
             elseif r.kind == "rest" then
                 b.who:SetText("Make camp")
-                b.lines:SetText("Heal " .. math.min(run.max - run.hp, math.ceil(run.max * 0.45)) .. " health.")
+                b.lines:SetText(run.hp >= run.max and "You are already at full health." or "Heal " .. math.min(run.max - run.hp, math.ceil(run.max * 0.45)) .. " health.")
                 b.gets:SetText("No fight, no reward")
+            elseif r.kind == "event" then
+                b.who:SetText("Smoke on the horizon")
+                b.lines:SetText("Something is out there. You will have a choice to make when you reach it.")
+                b.gets:SetText("No fight, but there may be a price")
             else
                 b.who:SetText("A trader with no questions")
                 b.lines:SetText("Buy gear, abilities or healing, or forget an ability you no longer want.")
                 b.gets:SetText("You have " .. run.gold .. " gold")
             end
-            b.go:Label((r.kind == "rest" and "Rest") or (r.kind == "merchant" and "Visit") or "Fight")
+            b.go:Label((r.kind == "rest" and "Rest") or (r.kind == "merchant" and "Visit") or (r.kind == "event" and "Explore") or "Fight")
         end
     end
     p.strip:Fill(run)
@@ -349,6 +360,9 @@ function M.FightDone()
             s.wins = s.wins + 1
             if run.war == db.war and db.war < 5 then db.war = db.war + 1; run.unlocked = db.war; M.war = db.war end
         end
+        local r = s.heroes[run.hero] or {runs = 0, wins = 0, best = 0}
+        s.heroes[run.hero] = r
+        r.runs, r.wins, r.best = r.runs + 1, r.wins + (run.state == "won" and 1 or 0), math.max(r.best, run.step)
         s.best = math.max(s.best, run.state == "won" and D.STEPS or run.step - 1)
         local t = {}
         for id, n in pairs(run.used or {}) do t[#t + 1] = id .. " " .. n end
@@ -387,6 +401,14 @@ local function itemPanel(p, x, y, onClick)
         self.slot:SetText(D.QUALITY[it.q].name .. " " .. D.SLOT_NAMES[slot])
         self.stats:SetText(itemLines(it))
         local o = run.gear[slot]
+        local change = {}
+        if o and slot ~= "trinket" then
+            for _, c in ipairs(E.Compare(it, o)) do
+                change[#change + 1] = tint(c[2] > 0 and W.GREEN or W.RED, (c[2] > 0 and "+" or "") .. c[2] .. " " .. D.STAT_NAMES[c[1]])
+            end
+            self.old:SetText("Instead of " .. itemName(o) .. ":\n" .. (#change > 0 and table.concat(change, "\n") or "No change"))
+            return
+        end
         self.old:SetText(o and "Wearing now: " .. itemName(o) .. "\n" .. itemLines(o) or "You have nothing in this slot.")
     end
     return b
@@ -397,28 +419,41 @@ function M.CreateLoot(stage)
     local p = page("loot", W.Frame(stage, 0, 0, W.WIDTH, W.HEIGHT, 5))
     back(p, "bg_camp", 0.5)
     lower(p, 300)
-    p.title = W.Title(p, 56, W.GOLD, 168, 60, 1200, 70)
-    p.sub = W.Text(p, 24, W.CREAM, 168, 136, 1200, 36)
+    p.title = W.Title(p, 56, W.GOLD, 477, 60, 1000, 70)
+    p.sub = W.Text(p, 24, W.CREAM, 477, 136, 1000, 36)
     p.items, p.cards = {}, {}
     for k = 1, 3 do
-        p.items[k] = itemPanel(p, 243 + (k - 1) * 360, 250, function() M.Pick("items", k) end)
+        p.items[k] = itemPanel(p, 466 + (k - 1) * 346, 230, function() M.Pick("items", k) end)
+        p.items[k]:HookScript("OnEnter", function(self) M.TryOn(self.item.it) end)
+        p.items[k]:HookScript("OnLeave", function() M.TryOn(nil) end)
         local c = W.Card(p)
         c:SetScale(1.4)
-        c:SetPoint("TOPLEFT", p, "TOPLEFT", (258 + (k - 1) * 366) / 1.4, -262 / 1.4)
+        c:SetPoint("TOPLEFT", p, "TOPLEFT", (484 + (k - 1) * 346) / 1.4, -242 / 1.4)
         c:SetFrameLevel(12)
         c:SetScript("OnEnter", function(self) self.glow:Show() end)
         c:SetScript("OnLeave", function(self) self.glow:Hide() end)
         c:SetScript("OnClick", function() M.Pick("cards", k) end)
         p.cards[k] = c
     end
-    p.skip = W.Button(p, "Skip for 10 gold", 638, 716, 260, 60, function() M.Pick(p.kind, 0) end)
+    p.fig = W.Figure(W.Frame(p, 0, 0, W.WIDTH, W.HEIGHT, 7))
+    p.skip = W.Button(p, "Skip for 10 gold", 847, 700, 260, 60, function() M.Pick(p.kind, 0) end)
     p.skip:SetFrameLevel(12)
-    p.note = W.Text(p, 18, W.DIM, 268, 800, 1000, 80, "CENTER", "")
+    p.note = W.Text(p, 18, W.DIM, 480, 786, 996, 90, "CENTER", "")
     p.strip = strip(p)
+end
+-- The hero puts on the piece under the mouse, to see how it looks.
+function M.TryOn(it)
+    local gear = {}
+    for slot, x in pairs(ns.db.run.gear) do gear[slot] = x end
+    if it then gear[D.ITEMS[it.id].slot] = it end
+    M.loot.fig:Wear(gear)
 end
 function M.ShowLoot()
     local p, run = M.loot, ns.db.run
     local l = run.loot
+    p.fig:Set(run.hero, 246, 880, 1); p.fig:Show(true)
+    M.TryOn(nil)
+    if p.cheered ~= run.step then p.cheered = run.step; p.fig:Cheer() end
     p.kind = l.cards and "cards" or "items"
     p.title:SetText(l.cards and "Learn an ability" or "Claim your gear")
     p.sub:SetText("Victory! You found " .. l.gold .. " gold.")
@@ -438,7 +473,7 @@ function M.ShowLoot()
         local list, n = E.Known(run)
         for k, id in ipairs(list) do list[k] = D.CARDS[id].name .. (n[id] > 1 and " x" .. n[id] or "") end
         p.note:SetText("Your deck (" .. #run.deck .. " cards): " .. table.concat(list, ", "))
-    else p.note:SetText("You put it on straight away. Your old piece goes in your bag, to swap back or sell.") end
+    else p.note:SetText("Point at a piece to try it on. The one you pick goes straight on, and your old piece goes in your bag, to swap back or sell.") end
     p.strip:Fill(run)
     p:Show()
 end
@@ -449,7 +484,10 @@ function M.Pick(kind, k)
     ns.Log("pick", x and (kind == "cards" and x or E.ItemName(x)) or "skip")
     ns.Sound(kind == "cards" and "pick" or "block")
     E.Loot(run, kind, k)
-    if run.state == "road" and canSpend(run) then M.inCamp, M.toSpend = true, true end -- upgrades come before the next road
+    M.AfterStop()
+end
+function M.AfterStop() -- upgrades come before the next road
+    if ns.db.run.state == "road" and canSpend(ns.db.run) then M.inCamp, M.toSpend = true, true end
     M.Refresh()
 end
 
@@ -554,7 +592,7 @@ function M.ShowCamp()
         local it = run.gear[slot]
         s.item:Set(it)
         s.name:SetText(it and itemName(it) or "No " .. D.SLOT_NAMES[slot]:lower() .. " yet")
-        s.stats:SetText(it and itemLines(it) or "")
+        s.stats:SetText(it and table.concat(E.ItemText(it, true), "\n") or "")
         local c = it and E.ForgeCost(it)
         s.forge:SetShown(it ~= nil)
         s.forge:Label(c and "Forge +" .. it.up + 1 .. ": " .. c .. " gold" or "Fully forged")
@@ -661,7 +699,7 @@ function M.ShowShop()
         b:Label(id and E.CARD_PRICE .. " gold" or "Sold")
         b:Enable2(id and run.gold >= E.CARD_PRICE or false)
     end
-    p.heal:Label(s.healed and "Healed" or "Heal " .. math.min(run.max - run.hp, math.ceil(run.max * 0.25)) .. " health: " .. E.HEAL_PRICE .. " gold")
+    p.heal:Label(s.healed and "Healed" or run.hp >= run.max and "You are at full health" or "Heal " .. math.min(run.max - run.hp, math.ceil(run.max * 0.25)) .. " health: " .. E.HEAL_PRICE .. " gold")
     p.heal:Enable2(not s.healed and run.gold >= E.HEAL_PRICE and run.hp < run.max)
     local can = s.forget and run.gold >= E.FORGET_PRICE
     p.forgetT:SetText(s.forget and "Forget one card for " .. E.FORGET_PRICE .. " gold. A smaller deck brings your best abilities around sooner." or "You have forgotten a card here.")
@@ -671,6 +709,53 @@ function M.ShowShop()
         b.id = list[i]
         if list[i] then b:Label(D.CARDS[list[i]].name .. (n[list[i]] > 1 and " x" .. n[list[i]] or "")); b:Enable2(can) end
     end
+    p.strip:Fill(run)
+    p:Show()
+end
+
+---------------------------------------------------------------------------
+-- A chance meeting: a few lines and a choice
+---------------------------------------------------------------------------
+function M.CreateEvent(stage)
+    local p = page("event", W.Frame(stage, 0, 0, W.WIDTH, W.HEIGHT, 5))
+    p.bg = back(p, "bg_canyon", 0.7)
+    lower(p, 300)
+    p.fig = W.Figure(W.Frame(p, 0, 0, W.WIDTH, W.HEIGHT, 7))
+    local r = W.Frame(p, 560, 130, 900, 730, 10)
+    W.Tex(r, "panel_big", 0, 0, 900, 730, "BACKGROUND")
+    p.title = W.Title(r, 44, W.GOLD, 30, 30, 840, 60)
+    p.pic = W.Tex(r, "icons", 402, 92, 96, 96)
+    p.text = W.Text(r, 22, W.CREAM, 70, 190, 760, 90, "CENTER", "")
+    p.options = {}
+    for i = 1, 3 do
+        local b = W.Button(r, "", 120, 292 + (i - 1) * 138, 660, 74, function()
+            if M.event.done then E.NextStep(ns.db.run); M.AfterStop()
+            elseif E.Choose(ns.db.run, i) then ns.Log("choice", ns.db.run.event.id, i); ns.Sound("pick"); M.ShowEvent() end
+        end)
+        b.gets = W.Text(r, 19, W.GREEN, 70, 369 + (i - 1) * 138, 760, 34, "CENTER", "")
+        p.options[i] = b
+    end
+    p.strip = strip(p)
+end
+function M.ShowEvent()
+    local p, run = M.event, ns.db.run
+    local ev = D.EVENTS[run.event.id]
+    p.bg:SetTexture(ns.PATH .. (run.step > 5 and "bg_keep" or "bg_canyon"))
+    p.done = run.event.done
+    p.title:SetText(ev.name)
+    p.text:SetText(p.done or ev.text)
+    if ev.face then p.pic:SetTexture(ns.PATH .. ev.face); p.pic:SetTexCoord(0, 1, 0, 1)
+    else p.pic:SetTexture(ns.PATH .. "icons"); W.SetIcon(p.pic, ev.icon) end
+    for i, b in ipairs(p.options) do
+        local o = ev.options[i]
+        if p.done then o = i == 1 and {"Move on", ""} or nil end
+        b:SetShown(o ~= nil); b.gets:SetShown(o ~= nil)
+        if o then
+            b:Label(o[1]); b.gets:SetText(o[2])
+            b:Enable2(not o.can or o.can(E, run))
+        end
+    end
+    p.fig:Set(run.hero, 290, 880, 1); p.fig:Wear(run.gear); p.fig:Show(true)
     p.strip:Fill(run)
     p:Show()
 end
@@ -688,9 +773,27 @@ function M.CreateEnd(stage)
     p.body = W.Text(r, 23, W.CREAM, 60, 120, 700, 190, "CENTER", "")
     p.items = {}
     for i = 1, 5 do p.items[i] = W.Item(r, 168 + (i - 1) * 100, 330, 84) end
-    p.unlock = W.Text(r, 23, W.GREEN, 60, 432, 700, 40)
+    p.unlock = W.Text(r, 21, W.GREEN, 50, 424, 720, 72)
     W.Button(r, "New run", 130, 506, 260, 72, function() ns.db.run = nil; M.Refresh() end)
     W.Button(r, "Playtest report", 430, 506, 260, 72, function() M.Report() end)
+end
+-- One hint after a loss, about whatever would have helped most.
+function M.Advice(run)
+    local ranks = 0
+    for _, n in pairs(run.ranks) do ranks = ranks + n - 1 end
+    if canSpend(run) then return "Tip: you still had " .. run.gold .. " gold. Spend it under Hero and gear before each fight." end
+    if ranks < 2 then return "Tip: train the abilities you own most copies of. Every copy gets stronger at once." end
+    if run.b then
+        for _, e in ipairs(run.b.e) do
+            local f = D.FOES[e.id]
+            if e.hp > 0 and f.weak then
+                for _, id in ipairs(run.deck) do
+                    if D.CARDS[id].school == f.weak then return "Tip: " .. F.Short(e.id) .. " is weak to " .. D.SCHOOLS[f.weak].name .. ". Your " .. D.CARDS[id].name .. " hits it half as hard again." end
+                end
+            end
+        end
+    end
+    return "Tip: when the damage coming is high, play Guard first. Point at a card to see what it will do."
 end
 function M.ShowEnd()
     local p, run = M.finale, ns.db.run
@@ -704,7 +807,7 @@ function M.ShowEnd()
     for _, slot in ipairs(D.SLOTS) do if run.gear[slot] then k = k + 1; p.items[k]:Set(run.gear[slot]); p.items[k]:Show() end end
     for i = 1, k do p.items[i]:ClearAllPoints(); p.items[i]:SetPoint("TOPLEFT", p.items[i]:GetParent(), "TOPLEFT", 418 - k * 50 + (i - 1) * 100, -330) end
     for i = k + 1, 5 do p.items[i]:Hide() end
-    p.unlock:SetText(run.unlocked and "War Rank " .. run.unlocked .. " unlocked" or "")
+    p.unlock:SetText(run.unlocked and "War Rank " .. run.unlocked .. " unlocked" or not won and M.Advice(run) or "")
     p.fig:Set(run.hero, 330, 860, 1); p.fig:Wear(run.gear); p.fig:Show(true)
     if won then p.fig:Cheer() end
     p.fig.want, p.fig.alpha = won and 1 or 0.45, won and 1 or 0.45
@@ -715,7 +818,7 @@ end
 -- Help and the playtest report
 ---------------------------------------------------------------------------
 local TIPS = {
-    {"train", "Play ability cards", "You draw 5 cards and get 3 Energy each turn. The gem on a card is its cost. Click a card to use it on the monster you have targeted."},
+    {"train", "Play ability cards", "You draw 5 cards and get 3 Energy each turn. The gem on a card is its cost. Point at a card to see what it will do, and click it to use it on your target."},
     {"phys", "Read the monsters", "The symbol over a monster is its next move, and the number is what each hit will do to you after your armor and resistances."},
     {"guard", "Guard, armor and resistances", "Guard soaks up damage until your next turn. Armor weakens Physical hits, and each resistance weakens hits of its kind."},
     {"fire", "Hit weak spots", "Point at a monster to see what it is weak to. Weak spots take half as much damage again."},
@@ -772,6 +875,8 @@ function M.Update(dt)
     M.clock = (M.clock or 0) + dt
     local pulse = 0.6 + 0.35 * math.sin(M.clock * 3)
     if M.camp:IsShown() then M.camp.fig:Tick(dt)
+    elseif M.loot:IsShown() then M.loot.fig:Tick(dt)
+    elseif M.event:IsShown() then M.event.fig:Tick(dt)
     elseif M.finale:IsShown() then M.finale.fig:Tick(dt)
     elseif M.road:IsShown() then for _, d in ipairs(M.road.dots) do d.glow:SetAlpha(pulse) end
     elseif M.heroes:IsShown() then for _, b in pairs(M.heroes.panels) do b.glow:SetAlpha(pulse) end end
