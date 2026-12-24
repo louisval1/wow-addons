@@ -61,7 +61,7 @@ def main():
                 px -= (part.width - iw) // 2; py -= (part.height - ih) // 2
             put(canvas, part, px, py, add, clip)
         else:
-            size = round(int(f[6]) * S)
+            size = round(float(f[6]) * S)
             cr, cg, cb, ca = (float(v) for v in f[7:11])
             jh, jv, wrap, outline = f[11], f[12], f[13] == "wrap", f[14] != "plain"
             font = fonts.setdefault(size, ImageFont.truetype(FONT, size))

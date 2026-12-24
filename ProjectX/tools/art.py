@@ -1,20 +1,29 @@
-# Builds every picture in Media/ from the painted sources.
-#   python3 tools/art.py [name ...]     sprites cards scenes chrome (default: all)
+# Builds every picture in Media/ from the painted sources in art-source/iron.
+#   python3 tools/art.py [step ...]     sprites cards gear scenes chrome (default: all)
 # Then: python3 tools/blp.py Media && find Media -name '*.tga' ! -name icon.tga -delete
-# A figure uses art-source/proto/anim-<id>.png when it exists; until then its
-# eight frames are one still from the concept sheet.
+# Art that hasn't been painted yet becomes a plain stand-in and is listed.
 import os, sys
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw
 from scipy import ndimage as nd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC, OUT = os.path.join(HERE, "../art-source"), os.path.join(HERE, "../Media")
+SRC, OUT = os.path.join(HERE, "../art-source/iron"), os.path.join(HERE, "../Media")
 CELL, FOOT, TALL = 512, 490, 400
-FIGS = ["brakka", "zefti", "ilvane", "wickling", "fogjaw", "tollkeeper", "regent"]
-STILLS = {"heroes-a": ["brakka", "zefti", "ilvane"], "enemies": ["wickling", "fogjaw", "tollkeeper", "regent"]}
-FACES = {"brakka": (.60, .17, .30), "zefti": (.52, .17, .36), "ilvane": (.52, .11, .24), "wickling": (.42, .38, .5),
-         "fogjaw": (.42, .33, .6), "tollkeeper": (.32, .14, .3), "regent": (.30, .25, .3)}
+HEROES = ["krugga", "selwyn", "tazji"]
+FIGS = HEROES + ["gnoll", "spinner", "goblin", "wight", "hexer", "golem", "ogre", "skarn", "wyrm"]
+# where the face is in the first frame: centre x, centre y and size, in parts of the figure's height
+FACES = {"gnoll": (.365, .17, .42), "golem": (.39, .10, .3), "hexer": (.32, .17, .36), "spinner": (.26, .56, .75),
+         "wyrm": (.19, .2, .4), "goblin": (.45, .16, .42)}
+
+# wide frames were painted a little to the right to fit their cell: frame -> source pixels to move back
+SLID = {"gnoll": {5: 13}, "goblin": {5: 23, 6: 38}, "ogre": {5: 4, 6: 4}, "skarn": {5: 19}, "wyrm": {5: 11, 6: 15}}
+
+
+def source(name):
+    path = f"{SRC}/{name}.png"
+    if os.path.exists(path): return Image.open(path)
+    print("not painted yet:", name)
 
 
 def save(im, name):
@@ -23,14 +32,18 @@ def save(im, name):
 
 
 def unkey(im):
-    """Green screen to alpha, with the green spill taken out of the edges."""
+    """Green or magenta screen to alpha, with the spill taken out of the edges."""
     a = np.array(im.convert("RGB")).astype(np.int32)
-    other = np.maximum(a[..., 0], a[..., 2])
-    d = a[..., 1] - other
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    green = a[:12, :12].mean((0, 1))[1] > 128
+    d = g - np.maximum(r, b) if green else np.minimum(r, b) - g
     alpha = np.clip((150 - d) * 255 // 100, 0, 255)
-    near = nd.binary_dilation(alpha < 255, iterations=4)
-    a[..., 1] = np.where(near & (d > 4), np.minimum(a[..., 1], other + 4), a[..., 1])
-    return np.dstack([a, alpha]).astype(np.uint8)
+    near = nd.binary_dilation(alpha < 255, iterations=6) & (d > 4)
+    if green: a[..., 1] = np.where(near, np.maximum(r, b) + 4, g)
+    else:
+        a[..., 0] = np.where(near, np.minimum(r, g + 4 + np.maximum(r - b, 0) * .4), r)
+        a[..., 2] = np.where(near, np.minimum(b, g + 4 + np.maximum(b - r, 0) * .4), b)
+    return np.dstack([a.clip(0, 255), alpha]).astype(np.uint8)
 
 
 def drop_specks(rgba):
@@ -42,38 +55,24 @@ def drop_specks(rgba):
     return rgba
 
 
-def stills():
-    out = {}
-    for sheet, names in STILLS.items():
-        a = unkey(Image.open(f"{SRC}/concept/{sheet}.png"))
-        lab, n = nd.label(a[..., 3] > 40)
-        size = nd.sum(a[..., 3] > 40, lab, range(1, n + 1))
-        ids = sorted(np.argsort(size)[-len(names):] + 1, key=lambda i: nd.center_of_mass(lab == i)[1])
-        big = np.where(np.isin(lab, ids), lab, 0)
-        near = big[tuple(nd.distance_transform_edt(big == 0, return_distances=False, return_indices=True))]
-        for i, name in zip(ids, names):
-            b = a.copy()
-            b[near != i, 3] = 0
-            im = Image.fromarray(b)
-            out[name] = im.crop(im.getbbox())
-    return out
-
-
-def frames(name, still):
-    path = f"{SRC}/proto/anim-{name}.png"
-    if not os.path.exists(path):
-        return [still] * 8, still.height
-    a = unkey(Image.open(path))
+def frames(name):
+    im = source("anim-" + name)
+    if not im:
+        im = Image.new("RGBA", (300, 420))
+        ImageDraw.Draw(im).rounded_rectangle([40, 0, 260, 419], 90, fill=(90, 100, 115, 255))
+        return [im] * 8
+    a = unkey(im)
     ch, cw = a.shape[0] // 2, a.shape[1] // 4
-    cells = [drop_specks(a[r * ch:(r + 1) * ch, c * cw:(c + 1) * cw].copy()) for r in range(2) for c in range(4)]
-    return [Image.fromarray(c) for c in cells], None
+    return [Image.fromarray(drop_specks(a[r * ch:(r + 1) * ch, c * cw:(c + 1) * cw].copy())) for r in range(2) for c in range(4)]
 
 
 def sprites():
-    st = stills()
     for name in FIGS:
-        fr, _ = frames(name, st[name])
+        fr = frames(name)
         boxes = [f.getbbox() for f in fr]
+        for i, dx in SLID.get(name, {}).items():
+            fr[i] = ImageChops.offset(fr[i], -dx, 0) if boxes[i][0] >= dx else fr[i]
+            boxes[i] = fr[i].getbbox()
         tall = boxes[0][3] - boxes[0][1]
         scale = TALL / tall
         mid = (boxes[0][0] + boxes[0][2]) / 2
@@ -88,14 +87,14 @@ def sprites():
             sheet.paste(g, (i % 4 * CELL + x, i // 4 * CELL + FOOT - g.height))
         save(sheet, "fig_" + name)
         print(name, "figure is", round(tall * scale), "of 512")
-        s = st[name]
-        fx, fy, fr_ = FACES[name]
-        r = s.height * fr_ / 2
+        s = fr[0].crop(boxes[0])
+        fx, fy, size = FACES.get(name, (.5, .15, .36))
+        r = s.height * size / 2
         cx, cy = s.width * fx, s.height * fy
         face = s.crop((int(cx - r), int(cy - r), int(cx + r), int(cy + r))).resize((256, 256), Image.LANCZOS)
-        back = Image.new("RGBA", (256, 256), (74, 46, 92, 255) if name in STILLS["heroes-a"] else (96, 30, 48, 255))
+        back = Image.new("RGBA", (256, 256), (52, 64, 82, 255) if name in HEROES else (92, 24, 24, 255))
         back.alpha_composite(face)
-        save(coin(back, name not in STILLS["heroes-a"]), "face_" + name)
+        save(coin(back, name not in HEROES), "face_" + name)
 
 
 def coin(pic, foe=False):
@@ -106,52 +105,73 @@ def coin(pic, foe=False):
     big.paste(pic.resize((452, 452), Image.LANCZOS), (30, 30))
     big.putalpha(Image.composite(m, Image.new("L", (512, 512)), m))
     d = ImageDraw.Draw(big)
-    d.ellipse([12, 12, 499, 499], outline=(40, 22, 14, 255), width=44)
-    d.ellipse([20, 20, 491, 491], outline=(226, 104, 82, 255) if foe else (236, 186, 96, 255), width=26)
+    d.ellipse([12, 12, 499, 499], outline=(14, 16, 20, 255), width=44)
+    d.ellipse([20, 20, 491, 491], outline=(196, 52, 40, 255) if foe else (168, 178, 192, 255), width=26)
     return big.resize((128, 128), Image.LANCZOS)
 
 
-CARDS = ["slam", "lamp", "hold", "flare", "comeon", "doorstop",
-         "brass", "oil", "beam", "dawnbreak", "clock", "fuse",
-         "wrench", "windup", "bigtick", "hurry", "cluster", "boomnow",
-         "smoke", "chain", "snag", "twin", "between", "sidestep",
-         "cutcast", "thread", "flurry", "borrowed", "edge", "perfect"]
+def panels(im, cols, rows):
+    """The painted panels of a sheet, found by the near-black gaps between them."""
+    im = im.convert("RGB")
+    lit = np.array(im).max(2) > 15
+
+    def runs(share, n):
+        lab, k = nd.label(share > .25)
+        rs = sorted((r[0] for r in nd.find_objects(lab)), key=lambda r: r.start - r.stop)[:n]
+        assert len(rs) == n, "expected %d panels, found %d" % (n, len(rs))
+        return sorted((r.start + 5, r.stop - 5) for r in rs)
+    ys, xs = runs(lit.mean(1), rows), runs(lit.mean(0), cols)
+    return [im.crop((x0, y0, x1, y1)) for y0, y1 in ys for x0, x1 in xs]
 
 
-def grid(path):
-    im = Image.open(path).convert("RGB")
-    lit = nd.binary_opening(np.array(im).max(2) > 40, iterations=5)
-    lab, n = nd.label(nd.binary_closing(lit, iterations=3))
-    bs = [s for s in nd.find_objects(lab) if s[0].stop - s[0].start > 230 and s[1].stop - s[1].start > 330]
-    bs.sort(key=lambda s: (s[0].start > im.height / 2 - 60, s[1].start))
-    assert len(bs) == 6, (path, len(bs))
-    return [im.crop((s[1].start + 5, s[0].start + 5, s[1].stop - 5, s[0].stop - 5)) for s in bs]
+def fit(im, w, h):
+    k = max(w / im.width, h / im.height)
+    im = im.resize((max(w, round(im.width * k)), max(h, round(im.height * k))), Image.LANCZOS)
+    x, y = (im.width - w) // 2, (im.height - h) // 2
+    return im.crop((x, y, x + w, y + h))
+
+
+def blank(n, w, h): return [Image.new("RGB", (w, h), (50 + i * 9 % 60, 58, 72)) for i in range(n)]
 
 
 def cards():
-    base = grid(f"{SRC}/concept/cards.png")
-    spare = {"brakka": base[0], "zefti": base[1], "ilvane": base[2]}
+    # the order of W.CARD_ORDER in Widgets.lua
     atlas = Image.new("RGB", (2048, 2048))
-    for i, cid in enumerate(CARDS):
-        path = f"{SRC}/proto/cards-{i // 6 + 1}.png"
-        pic = grid(path)[i % 6] if os.path.exists(path) else spare["brakka" if i < 10 else "zefti" if i < 20 else "ilvane"]
-        h = round(pic.width / 1.5)
-        if h < pic.height:
-            t = (pic.height - h) // 2
-            pic = pic.crop((0, t, pic.width, t + h))
-        atlas.paste(pic.resize((384, 256), Image.LANCZOS), (i % 5 * 400, i // 5 * 256))
+    i = 0
+    for sheet in ("w1", "w2", "m1", "m2", "r1", "r2"):
+        im = source("cards-" + sheet)
+        for pic in panels(im, 3, 2) if im else blank(6, 384, 256):
+            atlas.paste(fit(pic, 384, 256), (i % 5 * 400, i // 5 * 256))
+            i += 1
     save(atlas, "cards")
 
 
+def gear():
+    # the order of D.ITEM_ORDER in Data.lua, 8 to a row
+    atlas = Image.new("RGB", (1024, 512))
+    i = 0
+    for sheet in ("gear-1", "gear-2"):
+        im = source(sheet)
+        for pic in panels(im, 4, 3) if im else blank(12, 128, 128):
+            atlas.paste(fit(pic, 128, 128), (i % 8 * 128, i // 8 * 128))
+            i += 1
+    save(atlas, "gear")
+    # round symbols: schools, guard, power, waiting, health, gold, forge, train
+    im = source("icons-1")
+    out = Image.new("RGBA", (512, 512))
+    for i, pic in enumerate(panels(im, 4, 3) if im else blank(12, 128, 128)):
+        out.paste(coin(fit(pic, 256, 256).convert("RGBA")), (i % 4 * 128, i // 4 * 128))
+    save(out, "icons")
+
+
 def scenes():
-    for name, src in (("stage", "concept/battle-bg"), ("stage_boss", "proto/map-stage"), ("map_day", "concept/map-day"), ("map_night", "concept/map-night")):
-        path = f"{SRC}/{src}.png"
-        if not os.path.exists(path): path = f"{SRC}/concept/battle-bg.png"
-        save(Image.open(path).convert("RGB").resize((2048, 1024), Image.LANCZOS), name)
+    for name, src in (("bg_canyon", "bg-canyon"), ("bg_keep", "bg-keep"), ("bg_boss", "bg-boss"), ("bg_camp", "bg-camp"), ("key", "key-iron")):
+        im = source(src) or Image.new("RGB", (1536, 1024), (44, 50, 60))
+        save(im.convert("RGB").resize((2048, 1024), Image.LANCZOS), name)
 
 
-def metal(w, h, r, edge, fill0, fill1, tw, th, line=(236, 186, 96), dark=(38, 22, 16)):
-    """A dark panel with a brass rim, drawn at 2x and stored stretched to tw x th."""
+def metal(w, h, r, edge, fill0, fill1, tw, th, line=(150, 160, 176), dark=(10, 12, 16)):
+    """A dark panel with a steel rim, drawn at 2x and stored stretched to tw x th."""
     S = 2
     im = Image.new("RGBA", (w * S, h * S))
     g = np.linspace(0, 1, h * S)[:, None, None]
@@ -179,15 +199,16 @@ def soft(w, h, fn):
 
 
 def chrome():
-    P0, P1 = (52, 36, 60, 240), (24, 16, 30, 240)
-    save(metal(236, 262, 14, 5, (66, 46, 74, 255), (32, 22, 38, 255), 512, 512), "card")
+    P0, P1 = (38, 44, 54, 236), (15, 18, 24, 236)
+    save(metal(206, 286, 12, 5, (52, 58, 70, 255), (20, 23, 30, 255), 512, 512), "card")
     save(metal(300, 196, 14, 4, P0, P1, 512, 256), "panel")
-    save(metal(760, 620, 18, 5, (52, 36, 60, 250), (24, 16, 30, 250), 1024, 1024), "panel_big")
-    save(metal(240, 56, 14, 4, (176, 110, 44, 255), (104, 58, 26, 255), 512, 128), "button")
-    save(metal(240, 56, 14, 4, (70, 58, 74, 255), (42, 34, 48, 255), 512, 128, line=(150, 126, 96)), "button_dim")
-    save(metal(40, 40, 10, 3, (70, 50, 78, 255), (36, 26, 44, 255), 128, 128), "button_small")
-    save(metal(1200, 14, 7, 3, (226, 178, 100, 255), (124, 79, 32, 255), 1024, 16, line=(255, 214, 140)), "rail")
-    save(metal(54, 54, 27, 4, (255, 226, 150, 255), (213, 138, 44, 255), 128, 128, line=(96, 56, 24)), "cost")
+    save(metal(900, 88, 14, 4, P0, P1, 1024, 128), "strip")
+    save(metal(1460, 270, 14, 4, P0, P1, 1024, 256), "wide")
+    save(metal(760, 620, 16, 5, (38, 44, 54, 245), (13, 16, 21, 245), 1024, 1024), "panel_big")
+    save(metal(240, 56, 14, 4, (158, 30, 26, 255), (74, 10, 12, 255), 512, 128), "button")
+    save(metal(240, 56, 14, 4, (62, 66, 74, 255), (34, 37, 44, 255), 512, 128, line=(104, 110, 120)), "button_dim")
+    save(metal(40, 40, 10, 3, (58, 66, 80, 255), (26, 30, 38, 255), 128, 128), "button_small")
+    save(metal(54, 54, 27, 4, (206, 44, 34, 255), (96, 12, 16, 255), 128, 128, line=(196, 204, 216)), "cost")
     # glows are white, tinted in game
     save(soft(256, 256, lambda r, x, y: np.clip(1 - r, 0, 1) ** 1.8), "glow")
     save(soft(512, 256, lambda r, x, y: np.clip(1 - r, 0, 1) ** 1.3 * (.75 + .25 * np.sin(x / 31 + np.sin(y / 23) * 2))), "fog")
@@ -212,36 +233,13 @@ def chrome():
     bar = np.full((16, 64, 4), 255, np.uint8)
     bar[..., :3] = (255 * (.68 + .32 * np.sin(np.linspace(.35, 2.7, 16))))[:, None, None]
     save(Image.fromarray(bar), "bar")
-    # icons cut from the painted card pictures
-    base = grid(f"{SRC}/concept/cards.png")
-    save(coin(base[1].crop((100, 0, 400, 300)).convert("RGBA")), "face_bomb")
-    b = unkeyed_bomb(base[1])
-    save(b, "bomb")
-    save(coin(base[0].crop((130, 20, 390, 280)).convert("RGBA")), "logo")
-    base[0].crop((110, 0, 410, 300)).convert("RGBA").resize((64, 64), Image.LANCZOS).save(os.path.join(OUT, "icon.tga"))
-    # threat and ward marks
-    t = Image.new("RGBA", (256, 256)); d = ImageDraw.Draw(t)
-    d.polygon([(128, 8), (246, 128), (128, 248), (10, 128)], fill=(60, 14, 20, 255))
-    d.polygon([(128, 34), (220, 128), (128, 222), (36, 128)], fill=(255, 118, 84, 255))
-    d.ellipse([92, 92, 164, 164], fill=(60, 14, 20, 255))
-    save(t.resize((64, 64), Image.LANCZOS), "threat")
-    t = Image.new("RGBA", (256, 256)); d = ImageDraw.Draw(t)
-    pts = lambda k: [(128, 8 + k), (236 - k, 44 + k * .8), (228 - k, 150), (128, 250 - k * 1.3), (28 + k, 150), (20 + k, 44 + k * .8)]
-    d.polygon(pts(0), fill=(34, 24, 40, 255)); d.polygon(pts(16), fill=(246, 214, 140, 255)); d.polygon(pts(36), fill=(76, 126, 172, 255))
-    save(t.resize((64, 64), Image.LANCZOS), "ward")
-
-
-def unkeyed_bomb(pic):
-    """The bomb lifted off its painted background with a hand-placed outline."""
-    m = Image.new("L", pic.size)
-    d = ImageDraw.Draw(m)
-    d.ellipse([112, 98, 326, 296], fill=255)
-    d.polygon([(200, 60), (262, 60), (272, 110), (200, 110)], fill=255)
-    m = m.filter(ImageFilter.GaussianBlur(2))
-    im = pic.convert("RGBA"); im.putalpha(m)
-    return im.crop((100, 50, 340, 300)).resize((128, 128), Image.LANCZOS)
+    # the round badge for the minimap and the addon list: the axe
+    im = source("gear-1")
+    pic = panels(im, 4, 3)[0] if im else blank(1, 128, 128)[0]
+    save(coin(fit(pic, 256, 256).convert("RGBA")), "logo")
+    fit(pic, 64, 64).convert("RGBA").save(os.path.join(OUT, "icon.tga"))
 
 
 if __name__ == "__main__":
-    for step in sys.argv[1:] or ["sprites", "cards", "scenes", "chrome"]:
+    for step in sys.argv[1:] or ["sprites", "cards", "gear", "scenes", "chrome"]:
         globals()[step]()

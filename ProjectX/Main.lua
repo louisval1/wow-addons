@@ -53,7 +53,7 @@ SlashCmdList.PROJECTX = function(msg)
         ns.Print("Window size " .. s.scale .. ".")
     elseif cmd == "reset" then
         if M.window then M.window:ClearAllPoints(); M.window:SetPoint("CENTER") end
-        s.scale = 0.62
+        s.scale = 0.68
         if M.window then M.window:SetScale(s.scale) end
     elseif cmd == "minimap" then
         s.minimap.hide = not s.minimap.hide
@@ -81,6 +81,7 @@ ev:SetScript("OnEvent", function(_, event)
         local db = ns.InitDB()
         -- a run saved by an older build may not fit the rules any more
         if db.run and db.run.version ~= ns.VERSION and db.version ~= ns.VERSION then db.run = nil end
+        if db.version ~= ns.VERSION then db.helped, db.stats = nil, {runs = 0, wins = 0, best = 0} end
         db.version = ns.VERSION
         minimapButton()
         ns.Print("prototype " .. ns.VERSION .. " loaded. Type /px to play.")

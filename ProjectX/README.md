@@ -1,29 +1,34 @@
 # Project X (prototype)
 
-A turn-based party roguelike for World of Warcraft Forever, played in its own window. "Project X" is a placeholder name.
-It is an original game: its rules, heroes, monsters, art and sounds were made for it.
+A single-player roguelike of ability cards, gear and boss fights, played in a window inside WoW Forever.
+The game, its heroes, monsters, art and sounds are original.
 
-Type `/px` or click the lantern on the minimap.
+## Play
 
-- Cards cost **time**, not energy. The hero who is first on the timeline acts next.
-- Every monster spell shows when it lands, who it hits and its **Break** number. Deal that much damage first and it fails.
-- Most spells hit whoever has the most **threat**.
-- Point at a card to see what happens before your next choice.
-- Win five fights, choosing a new card for each hero after each one. The last fight is a boss.
+Copy the `ProjectX` folder into `World of Warcraft\_forever_\Interface\AddOns`, restart the game and type `/px`.
 
-The window hides when real combat starts and comes back after. The run is saved with your other addon settings at logout or `/reload`.
+- Pick Krugga (orc warrior), Selwyn (human mage) or Tazji (troll rogue).
+- Each turn you draw 5 ability cards and have 3 Energy. Click a card to use it on the targeted monster, then End turn.
+- The symbol over a monster is its next move; the number is what each hit will really do to you.
+- Win gold, abilities and gear. Between fights, open **Hero and gear** to train abilities (Rank 1 to 3), forge gear (up to +3) and swap pieces.
+- A run is ten stops, with bosses at stops 5 and 10. Winning unlocks a harder War Rank.
 
-Commands: `/px`, `/px scale 0.5`, `/px reset`, `/px minimap`, `/px combat`, `/px report`
+Power adds to every hit. Armor comes off each Physical hit, and Fire, Frost, Nature and Shadow Resistance off hits of
+their kind, up to half the hit.
 
-## Working on it
+Commands: `/px`, `/px scale 0.5`, `/px reset`, `/px minimap`, `/px combat`, `/px report`.
+The window hides in real combat. WoW saves your run when you log out or `/reload`.
 
-| File | What it does |
+## Files
+
+| File | What it holds |
 | --- | --- |
-| Data.lua | Heroes, cards, monsters, the path of a run |
-| Engine.lua | The rules. Pure Lua, no game calls |
-| Fight.lua | The fight screen, which plays back the Engine's events |
-| Screens.lua | Window, map, rewards, help, end of run |
+| `Data.lua` | Heroes, abilities, gear, monsters, the road |
+| `Engine.lua` | All rules, with no WoW calls |
+| `Fight.lua` | The fight screen: plays the Engine's events |
+| `Screens.lua` | Window, hero choice, road, loot, gear, merchant, end, help |
+| `Widgets.lua` | Cards, gear pictures, bars, animated figures |
 
-- `sh tests/run.sh` simulates 600 runs and clicks through the real screens. Needs Lua 5.1.
-- `python3 tools/art.py`, then `python3 tools/blp.py Media`, rebuilds Media from `art-source/`. Delete the leftover .tga files except `icon.tga`.
-- `lua5.1 tests/shots.lua DIR`, then `python3 tools/render.py X.txt X.jpg`, draws the screens without the game.
+- `sh tests/run.sh` checks everything offline (Lua 5.1). `tests/sim.lua` prints win rates for three kinds of player.
+- `python3 tools/art.py && python3 tools/blp.py Media && find Media -name '*.tga' ! -name icon.tga -delete` rebuilds the art from `art-source/iron`.
+- `lua5.1 tests/shots.lua DIR` dumps every screen, and `python3 tools/render.py DIR/04-fight.txt out.jpg` draws one.

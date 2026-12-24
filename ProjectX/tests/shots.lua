@@ -1,65 +1,83 @@
 -- Drives the real addon through a run and dumps every screen for tools/render.py.
---   lua5.1 tests/shots.lua OUTDIR
+--   lua5.1 tests/shots.lua OUTDIR [HERO]
 local mock = dofile("tests/wowmock.lua")
 local out = arg[1] or "/tmp"
+local hero = arg[2] or "krugga"
 local ns = mock.load(".")
-local M, F, E = ns.Screens, ns.Fight, ns.Engine
+local M, F, E, D = ns.Screens, ns.Fight, ns.Engine, ns.Data
 local function shot(n) mock.dump(M.stage, out .. "/" .. n .. ".txt") end
-local function settle() for _ = 1, 400 do mock.advance(0.05); if not F.Busy() then return end end error("never settles") end
+local function settle() for _ = 1, 900 do mock.advance(0.05); if not F.Busy() then return end end error("never settles") end
 SlashCmdList.PROJECTX("")
 mock.advance(0.3); shot("01-help"); M.help:Hide()
-shot("02-map")
-local seed = 12345
-ns.db.run = E.NewRun(seed); ns.db.run.used = {}
-ns.db.run.path = {1, 1, 2, 2, 1}
-M.Go(); settle(); mock.advance(1); shot("03-fight-start")
-F.over = 1; F.Hover(); mock.advance(0.5); shot("04-hover"); F.over = nil
-local frames = 0
-local function play(slot, target, name)
-    if target then F.Target(target) end
-    F.PlaySlot(slot)
-    for i = 1, 10 do mock.advance(0.12, 0.03); if name then shot(name .. "-" .. i) end end
-    settle()
-end
-play(1, 1, "05-play")
-local function best(b)
-    local bs, bt, bv = 0, 1, -1e9
-    for s = 0, 3 do for t = 1, #b.e do
-        local c = E.Forecast(b, s, t)
-        if c then
-            local v = c.over == "won" and 1e6 or 0
-            for _, h in ipairs(c.h) do v = v + h.hp * 3 + (h.hp <= 0 and -90 or 0) - (h.ready - c.now) * 3 end
-            for _, e in ipairs(c.e) do v = v - e.hp * 2 - (e.cast and e.cast.brk * .3 or -4) end
-            for _, x in ipairs(c.bombs) do v = v + x.n * 1.8 end
-            if v > bv then bs, bt, bv = s, t, v end
+shot("02-heroes")
+M.hero = hero
+local run = E.NewRun(4242, hero, 0); run.used = {}
+run.roads[1].foes = {"goblin", "gnoll"}
+ns.db.run = run
+M.Refresh(); shot("03-road")
+M.Go(1); settle(); mock.advance(1); shot("04-fight")
+F.over = 2; F.Hover(); F.Look(1); mock.advance(0.6); shot("05-hover"); F.over = nil; F.Look(nil)
+local function film(name) for i = 1, 6 do mock.advance(0.1, 0.05); shot(name .. "-" .. i) end settle() end
+for i, id in ipairs(run.b.hand) do if D.CARDS[id].aim then F.PlaySlot(i); film("06-play"); break end end
+F.EndTurn(); film("07-foes")
+
+local turns, seen = 0, {}
+local function best(b) -- the most damage that fits, guarding when it would hurt
+    local hurt = 0
+    for i, e in ipairs(b.e) do if e.hp > 0 and not e.stun then local m, n, t = E.Intent(b, i); if m.n then hurt = hurt + n * t end end end
+    local pick
+    for i, id in ipairs(b.hand) do
+        if E.CanPlay(b, i) then
+            if (hurt > b.h.guard + 3) == not D.CARDS[id].aim then return i end
+            pick = pick or i
         end
-    end end
-    return bs, bt
+    end
+    return pick
 end
-local run = ns.db.run
-local turns = 0
+local steps = 0
 while run.state ~= "won" and run.state ~= "lost" do
+    steps = steps + 1; assert(steps < 3000)
     if run.state == "fight" then
         turns = turns + 1
-        local s, t = best(run.b)
-        if run.b.e[t] and run.b.e[t].hp <= 0 then for i, e in ipairs(run.b.e) do if e.hp > 0 then t = i end end end
-        F.Target(t); F.PlaySlot(s); settle(); mock.advance(0.4)
-        if run.state == "fight" and turns % 9 == 0 then shot(string.format("1%d-fight%d-turn%02d", run.step, run.step, turns)) end
-    elseif run.state == "reward" then
-        mock.advance(0.5); shot("2" .. run.step .. "-reward")
-        for _ = 1, 3 do M.Pick(1) end
-        mock.advance(3); shot("3" .. run.step .. "-map")
-    else M.Go(); settle(); mock.advance(1); shot("4" .. run.step .. "-start") end
+        local kind = run.roads[run.road].kind .. run.step
+        if not seen[kind] then seen[kind] = true; mock.advance(2); shot(string.format("2%d-%s", run.step, kind)) end
+        if kind:find("boss") then run.b.h.hp = run.b.h.max end -- the tour has to reach the end
+        local s = best(run.b)
+        if s then F.PlaySlot(s) else F.EndTurn() end
+        settle()
+        if turns % 23 == 0 and run.state == "fight" then shot(string.format("3%d-turn%03d", run.step, turns)) end
+    elseif run.state == "loot" then
+        mock.advance(0.3)
+        local k = run.loot.cards and "cards" or "items"
+        if not seen[k .. run.step] then seen[k .. run.step] = true; shot("4" .. run.step .. "-loot-" .. k) end
+        M.Pick(k, 1)
+    elseif run.state == "shop" then
+        run.gold = run.gold + 60; M.Refresh(); shot("5" .. run.step .. "-shop")
+        mock.press("Move on")
+    else
+        shot("6" .. run.step .. "-road")
+        run.gold = run.gold + 15
+        M.inCamp = true; M.Refresh()
+        for _, slot in ipairs(D.SLOTS) do E.Forge(run, slot) end
+        for _, id in ipairs(E.Known(run)) do E.Train(run, id) end
+        if run.step == 2 or run.step == 7 or run.step == 10 then run.gold = run.gold + 40; M.Refresh(); mock.advance(0.2); shot("7" .. run.step .. "-camp") end
+        mock.press("Back")
+        local r = 1
+        for i, x in ipairs(run.roads) do if x.kind == "merchant" and not seen.shop then r = i; seen.shop = true end end
+        for i, x in ipairs(run.roads) do if x.kind == "rest" and run.hp < run.max * 0.6 then r = i end end
+        run.hp = math.max(run.hp, math.floor(run.max * 0.6))
+        M.Go(r)
+    end
 end
-mock.advance(3); shot("50-end")
-M.Report(); shot("51-report"); M.report:Hide()
-io.write(table.concat({"run " .. run.state, turns .. " turns", #ns.db.log .. " log lines"}, "  "), "\n")
+mock.advance(0.5); shot("90-end")
+M.Report(); shot("91-report"); M.report:Hide()
+io.write("run ", run.state, ", ", turns, " moves, ", #ns.db.log, " log lines\n")
 -- save and load in the middle of a fight
-ns.db.run = nil; M.Go(); settle(); F.PlaySlot(1); mock.advance(0.1)
+ns.db.run = nil; M.Refresh(); mock.press("Begin with " .. D.HEROES[hero].name); M.Go(1); settle(); F.PlaySlot(1); mock.advance(0.1)
 mock.fire("PLAYER_LOGOUT")
-local before = ns.db.run.b.now
+local hp = ns.db.run.b.e[1].hp
 M.window:Hide(); F.Close(); M.Toggle(); settle()
-assert(ns.db.run.b.now == before and not F.Busy())
+assert(ns.db.run.b.e[1].hp == hp and not F.Busy())
 mock.fire("PLAYER_REGEN_DISABLED"); assert(not M.window:IsShown())
 mock.fire("PLAYER_REGEN_ENABLED"); assert(M.window:IsShown())
-io.write(table.concat({"save, reopen and combat hiding ok"}, "  "), "\n")
+io.write("save, reopen and combat hiding ok\n")

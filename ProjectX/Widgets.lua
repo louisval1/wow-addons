@@ -5,9 +5,9 @@ local W = {}
 ns.W = W
 W.WIDTH, W.HEIGHT = 1536, 1024
 
-W.GOLD = {1, 0.82, 0.45}
-W.CREAM = {0.96, 0.9, 0.8}
-W.DIM = {0.72, 0.64, 0.6}
+W.GOLD = {1, 0.82, 0.2}
+W.CREAM = {0.93, 0.93, 0.9}
+W.DIM = {0.62, 0.66, 0.72}
 W.RED = {1, 0.45, 0.36}
 W.GREEN = {0.55, 0.85, 0.4}
 W.BLUE = {0.6, 0.8, 1}
@@ -60,11 +60,18 @@ function W.Text(parent, size, color, x, y, w, h, justify, flags)
     return t
 end
 
+-- Big headings in the game's own storybook font.
+function W.Title(parent, size, color, x, y, w, h, justify)
+    local t = W.Text(parent, size, color, x, y, w, h, justify)
+    if not t:SetFont("Fonts\\MORPHEUS.TTF", size, "OUTLINE") then t:SetFont(STANDARD_TEXT_FONT, size, "OUTLINE") end
+    return t
+end
+
 function W.Button(parent, label, x, y, w, h, onClick, small)
     local b = W.Frame(parent, x, y, w, h, nil, "Button")
     b.bg = W.Tex(b, small and "button_small" or "button", 0, 0, w, h, "BACKGROUND")
     b.hot = W.Tex(b, "glow", -w * 0.1, -h * 0.4, w * 1.2, h * 1.8, "BORDER", true)
-    b.hot:SetVertexColor(1, 0.75, 0.35, 0.5)
+    b.hot:SetVertexColor(1, 0.35, 0.25, 0.55)
     b.hot:Hide()
     b.label = W.Text(b, small and 20 or 24, W.CREAM, 4, 0, w - 8, h)
     b.label:SetText(label)
@@ -95,8 +102,8 @@ end
 -- A health or Break bar with an optional number on it.
 function W.Bar(parent, x, y, w, h, color, size)
     local f = W.Frame(parent, x, y, w, h)
-    W.Solid(f, -2, -2, w + 4, h + 4, 0.72, 0.52, 0.28, 1, "BACKGROUND")
-    W.Solid(f, 0, 0, w, h, 0.1, 0.06, 0.1, 1, "BORDER")
+    W.Solid(f, -2, -2, w + 4, h + 4, 0.42, 0.46, 0.52, 1, "BACKGROUND")
+    W.Solid(f, 0, 0, w, h, 0.05, 0.06, 0.08, 1, "BORDER")
     f.lag = W.Tex(f, "bar", 0, 0, w, h, "BORDER")
     f.lag:SetVertexColor(1, 0.9, 0.7, 0.8)
     f.fill = W.Tex(f, "bar", 0, 0, w, h, "ARTWORK")
@@ -122,39 +129,83 @@ function W.Bar(parent, x, y, w, h, color, size)
 end
 
 ---------------------------------------------------------------------------
--- Cards
+-- Cards, gear and small symbols, all cut from shared sheets
 ---------------------------------------------------------------------------
-local ORDER = {"slam", "lamp", "hold", "flare", "comeon", "doorstop", "brass", "oil", "beam", "dawnbreak", "clock", "fuse",
-    "wrench", "windup", "bigtick", "hurry", "cluster", "boomnow", "smoke", "chain", "snag", "twin", "between", "sidestep",
-    "cutcast", "thread", "flurry", "borrowed", "edge", "perfect"}
-local AT = {}
-for i, id in ipairs(ORDER) do AT[id] = i - 1 end
-W.CARD_W, W.CARD_H = 236, 252
+W.CARD_ORDER = {}
+for _, id in ipairs(ns.Data.HERO_ORDER) do -- the order of tools/art.py
+    local h, seen = ns.Data.HEROES[id], {}
+    for _, l in ipairs({h.deck, h.pool}) do
+        for _, c in ipairs(l) do if not seen[c] then seen[c] = true; W.CARD_ORDER[#W.CARD_ORDER + 1] = c end end
+    end
+end
+local AT, ITEM_AT, ICON_AT = {}, {}, {}
+for i, id in ipairs(W.CARD_ORDER) do AT[id] = i - 1 end
+for i, id in ipairs(ns.Data.ITEM_ORDER) do ITEM_AT[id] = i - 1 end
+for i, id in ipairs({"phys", "fire", "frost", "nature", "shadow", "guard", "power", "wait", "health", "gold", "forge", "train"}) do ICON_AT[id] = i - 1 end
 
+function W.CardArt(t, id)
+    local i = AT[id]
+    local l, y = i % 5 * 400, math.floor(i / 5) * 256
+    t:SetTexCoord((l + 2) / 2048, (l + 382) / 2048, (y + 9) / 2048, (y + 247) / 2048)
+end
+function W.SetIcon(t, id)
+    local i = ICON_AT[id]
+    t:SetTexCoord(i % 4 / 4, (i % 4 + 1) / 4, math.floor(i / 4) / 4, (math.floor(i / 4) + 1) / 4)
+end
+function W.Icon(parent, id, x, y, size, layer)
+    local t = W.Tex(parent, "icons", x, y, size, size, layer)
+    W.SetIcon(t, id)
+    return t
+end
+
+-- A gear picture with a rim in the colour of its quality.
+function W.Item(parent, x, y, size, kind)
+    local f = W.Frame(parent, x, y, size, size, nil, kind or "Frame")
+    f.rim = W.Solid(f, -3, -3, size + 6, size + 6, 1, 1, 1, 1, "BACKGROUND")
+    W.Solid(f, 0, 0, size, size, 0.06, 0.07, 0.09, 1, "BORDER")
+    f.pic = W.Tex(f, "gear", 0, 0, size, size, "ARTWORK")
+    f.up = W.Text(f, 18, {1, 1, 1}, 0, size - 24, size - 4, 22, "RIGHT")
+    function f:Set(it)
+        self.it = it
+        self.pic:SetShown(it ~= nil and it ~= false)
+        self.up:SetText(it and it.up > 0 and "+" .. it.up or "")
+        if not it then self.rim:SetColorTexture(0.25, 0.28, 0.32, 1); return end
+        local c = ns.Data.QUALITY[it.q].color
+        self.rim:SetColorTexture(c[1], c[2], c[3], 1)
+        local i = ITEM_AT[it.id]
+        self.pic:SetTexCoord(i % 8 / 8, (i % 8 + 1) / 8, math.floor(i / 8) / 4, (math.floor(i / 8) + 1) / 4)
+    end
+    return f
+end
+
+W.CARD_W, W.CARD_H = 206, 286
 function W.Card(parent)
     local c = CreateFrame("Button", nil, parent)
     c:SetSize(W.CARD_W, W.CARD_H)
-    c.glow = W.Tex(c, "glow", -70, -70, W.CARD_W + 140, W.CARD_H + 140, "BACKGROUND", true)
-    c.glow:SetVertexColor(1, 0.72, 0.3, 0.9)
+    c.glow = W.Tex(c, "glow", -60, -60, W.CARD_W + 120, W.CARD_H + 120, "BACKGROUND", true)
+    c.glow:SetVertexColor(1, 0.3, 0.2, 0.9)
     c.glow:Hide()
-    c.art = W.Tex(c, "cards", 11, 11, 214, 134, "ARTWORK")
     c.bg = W.Tex(c, "card", 0, 0, W.CARD_W, W.CARD_H, "BORDER")
-    c.edge = W.Solid(c, 11, 145, 214, 2, 0.8, 0.58, 0.3, 1, "ARTWORK")
-    c.name = W.Text(c, 21, W.GOLD, 8, 148, W.CARD_W - 16, 30)
-    c.body = W.Text(c, 16, W.CREAM, 13, 177, W.CARD_W - 26, 66, "CENTER", "")
+    c.art = W.Tex(c, "cards", 11, 11, 184, 118, "ARTWORK")
+    c.edge = W.Solid(c, 11, 129, 184, 4, 0.4, 0.44, 0.5, 1, "ARTWORK")
+    c.name = W.Text(c, 19, W.CREAM, 6, 136, W.CARD_W - 12, 28)
+    c.body = W.Text(c, 17, W.CREAM, 12, 168, W.CARD_W - 24, 84, "CENTER", "")
     c.body:SetJustifyV("TOP")
-    c.coin = W.Tex(c, "cost", -16, -16, 56, 56, "OVERLAY")
-    c.cost = W.Text(c, 28, {0.2, 0.09, 0.03}, -16, -17, 56, 56, "CENTER", "")
-    c.cost:SetShadowColor(0, 0, 0, 0)
-    function c:Set(id)
+    c.rank = W.Text(c, 14, W.DIM, 12, 256, W.CARD_W - 24, 18, "CENTER", "")
+    c.coin = W.Tex(c, "cost", -12, -12, 50, 50, "OVERLAY")
+    c.cost = W.Text(c, 27, {1, 1, 1}, -12, -13, 50, 50)
+    -- text: the finished description; note: replaces the rank line
+    function c:Set(id, rank, text, note)
         local d = ns.Data.CARDS[id]
-        local i = AT[id]
-        local l, t = i % 5 * 400, math.floor(i / 5) * 256
         self.id = id
-        self.art:SetTexCoord((l + 2) / 2048, (l + 382) / 2048, (t + 9) / 2048, (t + 247) / 2048)
+        W.CardArt(self.art, id)
         self.name:SetText(d.name)
-        self.body:SetText(d.text)
+        self.body:SetText(text)
         self.cost:SetText(d.cost)
+        self.rank:SetText(note or "Rank " .. rank .. (d.once and "  -  once per fight" or ""))
+        local e = d.school and ns.Data.SCHOOLS[d.school].color or {0.5, 0.58, 0.7}
+        self.edge:SetColorTexture(e[1], e[2], e[3], 1)
+        self.name:SetTextColor(unpack((rank or 1) == 3 and ns.Data.QUALITY[4].color or rank == 2 and ns.Data.QUALITY[3].color or W.CREAM))
     end
     return c
 end
@@ -162,7 +213,9 @@ end
 ---------------------------------------------------------------------------
 -- Painted figures: eight frames (idle 1-3, hurt, wind-up, swing, hit, recover)
 ---------------------------------------------------------------------------
-W.TALL = {brakka = 370, zefti = 325, ilvane = 410, wickling = 225, fogjaw = 325, tollkeeper = 415, regent = 450}
+W.TALL = {krugga = 370, selwyn = 385, tazji = 360, gnoll = 300, spinner = 225, goblin = 230, wight = 345, hexer = 345, golem = 385, ogre = 400, skarn = 440, wyrm = 450}
+-- how tall each first frame is in its 512 cell, as tools/art.py prints it
+local FILL = {gnoll = 351, spinner = 270, golem = 328, goblin = 354, skarn = 370, wyrm = 325}
 local FOOT = 490 / 512
 local IDLE = {0, 1, 2, 1}
 
@@ -174,9 +227,9 @@ function W.Figure(parent)
     f.lit = W.Tex(parent, nil, 0, 0, 100, 100, "OVERLAY", true) -- the same frame again, added, as a flash
     f.lit:Hide()
 
-    function f:Set(id, x, y, side)
+    function f:Set(id, x, y, side, k)
         self.id, self.x, self.y, self.side = id, x, y, side
-        self.size = W.TALL[id] / 400 * 512
+        self.size = W.TALL[id] / (FILL[id] or 400) * 512 * (k or 1)
         self.t = (x * 0.013) % 3
         self.pose, self.dx, self.dy, self.shake, self.flash = nil, 0, 0, 0, 0
         for _, t in ipairs({self.tex, self.lit}) do t:SetTexture(ns.PATH .. "fig_" .. id) end

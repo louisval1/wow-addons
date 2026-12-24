@@ -1,4 +1,17 @@
-# Project X
+# Changelog
+
+## 0.2.0-dev1
+
+A new game. The lantern theme, the party of three and the timeline fights are gone.
+
+- Turn-based fights with ability cards: 5 cards and 3 Energy a turn, and every monster shows its next move.
+- Three heroes with 12 abilities each. Abilities train from Rank 1 to Rank 3.
+- 24 pieces of gear in five slots and four qualities, forged up to +3. Gear raises Power, Armor, Health and four resistances.
+- Seven monsters and two bosses, each with a weak spot and most with a resistance.
+- A ten-stop run where you choose your road: battles, champions, merchants and rest.
+- War Ranks: each win unlocks a harder run, up to Rank 5.
+- All new art and look.
 
 ## 0.1.0-dev1
-First playable prototype: three heroes, 30 cards, three monsters and a boss, five fights, card rewards, saved runs, sounds and a playtest report.
+
+First prototype: a party of three on a shared timeline.

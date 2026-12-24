@@ -165,6 +165,12 @@ local function anchor(point, l, t, r, b)
     local y = point:find("TOP") and t or point:find("BOTTOM") and b or (t + b) / 2
     return x, y
 end
+-- Scale of everything inside the addon's window; the window's own is left out.
+local function zoom(r)
+    local k = 1
+    while r and r.name ~= "ProjectXFrame" do k = k * (r.scale or 1); r = r.parent end
+    return k
+end
 function M.rect(r)
     if r == M.UIParent then return 0, M.UIParent.h, M.UIParent.w, 0 end
     local p = r.points[1]
@@ -173,15 +179,16 @@ function M.rect(r)
     -- Every anchor pins the edges its point names; the size fills the rest.
     local L, T, R, B
     local cx, cy
+    local k = zoom(r)
     for _, q in ipairs(r.points) do
         local l, t, rr, b = M.rect(q[2])
         local ax, ay = anchor(q[3], l, t, rr, b)
-        ax, ay = ax + q[4], ay + q[5]
+        ax, ay = ax + q[4] * k, ay + q[5] * k
         local pt = q[1]
         if pt:find("LEFT") then L = ax elseif pt:find("RIGHT") then R = ax else cx = ax end
         if pt:find("TOP") then T = ay elseif pt:find("BOTTOM") then B = ay else cy = ay end
     end
-    local w, h = r.w, r.h
+    local w, h = r.w * k, r.h * k
     if r.kind == "FontString" then
         -- Unsized text is as big as its string, like in the client.
         if w == 0 then w = math.min(r:GetStringWidth(), 1e4) end
@@ -248,8 +255,8 @@ function M.dump(root, file)
                 tex, l - rl, rt - t, rr - l, t - b, r.coord[1], r.coord[2], r.coord[3], r.coord[4],
                 c[1], c[2], c[3], (c[4] or 1) * alpha, r.rotation or 0, cl, ct, cr, cb, r.blend or "BLEND"))
         elseif r.kind == "FontString" and r.text and r.text ~= "" then
-            out:write(string.format("F\t%s\t%.2f\t%.2f\t%.2f\t%.2f\t%d\t%.3f\t%.3f\t%.3f\t%.3f\t%s\t%s\t%s\t%s\n",
-                r.text:gsub("\t", " "):gsub("\n", "\\n"), l - rl, rt - t, rr - l, t - b, r.size or 12,
+            out:write(string.format("F\t%s\t%.2f\t%.2f\t%.2f\t%.2f\t%.1f\t%.3f\t%.3f\t%.3f\t%.3f\t%s\t%s\t%s\t%s\n",
+                r.text:gsub("\t", " "):gsub("\n", "\\n"), l - rl, rt - t, rr - l, t - b, (r.size or 12) * zoom(r),
                 c[1], c[2], c[3], (c[4] or 1) * alpha, r.justifyH or "CENTER", r.justifyV or "MIDDLE", r.wrap and "wrap" or "",
                 (r.flags or "OUTLINE") ~= "" and "outline" or "plain"))
         end

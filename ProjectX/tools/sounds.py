@@ -61,7 +61,6 @@ SOUNDS = {
     "spell": lambda: mix(sweep(160, 420, .45, 3) * .4, swish(.5, 200, 2200) * .5),
     "slain": lambda: mix(sweep(300, 50, .8, 4) * .5, swish(.8, 300, 2500) * .35),
     "rage": lambda: mix(sweep(70, 40, 1.6, 1.8), noise(1.5, 50, 500, 2, .3) * .6, pad(bell(196, 1.4, 2.5) * .5, .1)),
-    "down": lambda: notes([330, 262, 196], .16, .9, 4) * .5,
     "win": lambda: notes([392, 494, 587, 784, 988], .13, 1.4, 2.6) * .45,
     "lose": lambda: notes([294, 277, 220, 147], .28, 1.4, 2.4) * .5,
 }

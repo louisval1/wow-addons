@@ -2,35 +2,53 @@
 -- while things are still moving.   lua5.1 tests/fuzz.lua SEED [RUNS]
 local mock = dofile("tests/wowmock.lua")
 local ns = mock.load(".")
-local M, F, E = ns.Screens, ns.Fight, ns.Engine
+local M, F, E, D = ns.Screens, ns.Fight, ns.Engine, ns.Data
 math.randomseed(tonumber(arg[1]) or 1)
 SlashCmdList.PROJECTX(""); M.help:Hide()
 local ended = {won = 0, lost = 0}
-local stop = tonumber(arg[2]) or 3
-local steps = 0
+local stop, steps = tonumber(arg[2]) or 3, 0
 while ended.won + ended.lost < stop do
     steps = steps + 1
     assert(steps < 60000, "stuck")
     local run = ns.db.run
-    local st = run and run.state or "none"
-    if st == "won" or st == "lost" then
-        ended[st] = ended[st] + 1
-        mock.press("New run")
+    local st = run and run.state
+    if st == "won" or st == "lost" then ended[st] = ended[st] + 1; mock.press("New run")
+    elseif not run then
+        M.hero = D.HERO_ORDER[math.random(3)]; M.war = 0; M.ShowHeroes()
+        mock.press("Begin with " .. D.HEROES[M.hero].name)
+        ns.db.run.hp, ns.db.run.max = 72, 72
+        ns.db.run.gold = 400 -- so that every upgrade gets used
     elseif st == "fight" then
-        local r = math.random(12)
-        if r <= 7 then F.over = math.random(0, 3); F.Hover(); F.PlaySlot(F.over)
-        elseif r <= 9 then F.Target(math.random(3))
-        elseif r == 10 then F.ChooseHero(math.random(3))
-        elseif r == 11 and math.random(12) == 1 then M.Toggle(); M.Toggle()
+        local r = math.random(14)
+        if r <= 10 then F.over = math.random(8); F.Hover(); F.PlaySlot(F.over)
+        elseif r <= 11 then F.Target(math.random(3)); F.Look(math.random(3))
+        elseif r == 12 then F.EndTurn()
+        elseif r == 13 and math.random(12) == 1 then M.Toggle(); M.Toggle()
         elseif math.random(30) == 1 then F.Close(); M.Refresh() end
-    elseif st == "reward" then M.Pick(math.random(0, 3))
-    else M.Go() end
-    mock.advance(math.random() < 0.3 and 0.05 or 0.6, 0.05)
-    if F.b then
-        for i, h in ipairs(F.b.h) do assert(#h.hand == 3) end
-        if not F.Busy() and not F.b.over then
-            for i, h in ipairs(F.b.h) do assert(F.S.plate[i].hp.num.text == h.hp .. " / " .. h.max, "health bar out of step") end
+    elseif M.inCamp then
+        local r = math.random(4)
+        if r == 1 then mock.click(M.camp.slots[D.SLOTS[math.random(5)]].forge)
+        elseif r == 2 then local x = M.camp.rows[math.random(12)]; if x:IsShown() then mock.click(x.train) end
+        elseif r == 3 then local x = M.camp.bag[math.random(8)]; x.scripts.OnEnter(x); x.scripts.OnClick(x, math.random(2) == 1 and "LeftButton" or "RightButton")
+        else mock.press("Back") end
+    elseif st == "loot" then M.Pick(math.random(2) == 1 and "cards" or "items", math.random(0, 3))
+    elseif st == "shop" then
+        local r = math.random(5)
+        if r == 1 then mock.click(M.shop.items[math.random(3)])
+        elseif r == 2 then mock.click(M.shop.cards[math.random(2)])
+        elseif r == 3 then mock.click(M.shop.heal)
+        elseif r == 4 then local x = M.shop.forget[math.random(12)]; if x:IsShown() then mock.click(x) end
+        else mock.press("Move on") end
+    elseif math.random(3) == 1 then mock.press("Hero and gear")
+    else M.Go(math.random(3)) end
+    mock.advance(math.random() < 0.3 and 0.05 or 0.5, 0.05)
+    run = ns.db.run
+    if run then
+        assert(run.gold >= 0 and run.hp <= run.max and #run.bag <= E.BAG)
+        if F.b and not F.Busy() and not F.b.over then
+            assert(F.S.plate.hp.num.text == F.b.h.hp .. " / " .. F.b.h.max, "health bar out of step")
+            for i, id in ipairs(F.b.hand) do assert(F.S.cards[i].id == id and F.S.cards[i]:IsShown(), "hand out of step") end
         end
     end
 end
-io.write(table.concat({"fuzz ok, seed " .. (arg[1] or 1) .. ": won " .. ended.won .. ", lost " .. ended.lost .. ", " .. steps .. " clicks"}, "  "), "\n")
+io.write("fuzz ok, seed ", arg[1] or 1, ": won ", ended.won, ", lost ", ended.lost, ", ", steps, " clicks\n")
