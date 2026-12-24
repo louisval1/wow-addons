@@ -203,7 +203,7 @@ D.CARDS = {
         text = "Deal {d1} damage and weaken it. Turns: {2}.",
         play = function(E, b, v, t) E.Hit(b, t, v[1], "phys"); E.Weaken(b, t, v[2]) end, share = 0.5},
     allout = {name = "Everything You Have", grow = {"Damage"}, cost = 1, x = true, aim = true, school = "phys", anim = "attack", v = {{8}, {11}, {15}},
-        text = "Spend all Energy: {1} damage for each, plus Power twice. 3 stun.",
+        text = "Spend all Energy: {1} damage for each, plus Power twice. With 3 it stuns.",
         play = function(E, b, v, t, x) E.Hit(b, t, v[1] * x, "phys"); if x >= 3 then E.Stun(b, t) end end},
     digin = {name = "Planted Feet", cost = 1, anim = "cast", hold = true, v = {{7}, {10}, {14}},
         text = "Gain {1} Guard. Stays in hand until used.", play = function(E, b, v) E.Guard(b, v[1]) end},
