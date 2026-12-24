@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0-dev6
+
+The whole game in the new, rougher and richer fantasy look.
+
+- Every picture is repainted: all five heroes with their weapons and armour sets, all thirteen monsters and bosses, the four lands and the camp, the world map, every card and special move, items, symbols and combat effects.
+- Menus are painted too: dark panels with worn metal frames, leather cards, red leather buttons.
+- Fights move more. Heroes and monsters walk on at the start and bosses drop in from above. Feet kick up dust. Burning, poisoned, bleeding and stunned fighters keep showing it, and chilled monsters turn blue. The last blow of a fight lands in slow motion. Heroes hop when they win.
+- Scenes move more. Forge fires burn in the Iron Keep, a camp fire with smoke burns at camp, lightning strikes at the summit, light falls through the leaves in the Sunken Wilds, cloud shadows cross the ground, and the view is never quite still.
+- Small flickers in the standing poses of the spider, the wight, Orrun and Maelis are painted out.
+- Daring Shout's text is shorter so it fits its row.
+
 ## 0.6.0-dev5
 
 A trial of the new art style. Only part of the game is repainted so far.

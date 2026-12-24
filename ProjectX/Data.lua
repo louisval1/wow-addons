@@ -186,7 +186,7 @@ D.CARDS = {
         text = "Deal {d1} damage, and {2} more for each time you used it this fight.",
         play = function(E, b, v, t, x, n) E.Hit(b, t, v[1] + v[2] * n, "phys") end},
     dare = {name = "Daring Shout", cost = 0, anim = "cast", once = true, v = {{2}, {3}, {4}},
-        text = "Gain {1} Power and draw 1 card. All enemies gain 1 Power.",
+        text = "Gain {1} Power, draw 1 card. Enemies gain 1 Power.",
         play = function(E, b, v) E.Power(b, v[1]); E.Draw(b, 1); for i in ipairs(b.e) do E.FoePower(b, i, 1) end end},
     -- Selwyn
     echo = {name = "Echo Rune", cost = 1, anim = "cast", v = {{3}, {6}, {10}},

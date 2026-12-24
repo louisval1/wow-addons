@@ -8,7 +8,7 @@ W.WIDTH, W.HEIGHT = 1536, 1024
 W.GOLD = {1, 0.82, 0.2}
 W.EPIC = {0.78, 0.5, 1}
 W.CREAM = {0.93, 0.93, 0.9}
-W.DIM = {0.72, 0.79, 0.93}
+W.DIM = {0.8, 0.77, 0.68}
 W.RED = {1, 0.45, 0.36}
 W.GREEN = {0.55, 0.85, 0.4}
 W.BLUE = {0.6, 0.8, 1}
@@ -114,8 +114,8 @@ end
 -- A health or Break bar with an optional number on it.
 function W.Bar(parent, x, y, w, h, color, size)
     local f = W.Frame(parent, x, y, w, h)
-    W.Solid(f, -2, -2, w + 4, h + 4, 0.93, 0.91, 0.86, 1, "BACKGROUND")
-    W.Solid(f, 0, 0, w, h, 0.08, 0.1, 0.22, 1, "BORDER")
+    W.Solid(f, -2, -2, w + 4, h + 4, 0.78, 0.66, 0.42, 1, "BACKGROUND")
+    W.Solid(f, 0, 0, w, h, 0.07, 0.06, 0.06, 1, "BORDER")
     f.lag = W.Tex(f, "bar", 0, 0, w, h, "BORDER")
     f.lag:SetVertexColor(1, 0.9, 0.7, 0.8)
     f.fill = W.Tex(f, "bar", 0, 0, w, h, "ARTWORK")
@@ -196,14 +196,14 @@ end
 function W.Item(parent, x, y, size, kind)
     local f = W.Frame(parent, x, y, size, size, nil, kind or "Frame")
     f.rim = W.Solid(f, -3, -3, size + 6, size + 6, 1, 1, 1, 1, "BACKGROUND")
-    W.Solid(f, 0, 0, size, size, 0.06, 0.07, 0.09, 1, "BORDER")
+    W.Solid(f, 0, 0, size, size, 0.07, 0.06, 0.05, 1, "BORDER")
     f.pic = W.Tex(f, "gear", 0, 0, size, size, "ARTWORK")
     f.up = W.Text(f, 18, {1, 1, 1}, 0, size - 24, size - 4, 22, "RIGHT")
     function f:Set(it)
         self.it = it
         self.pic:SetShown(it ~= nil and it ~= false)
         self.up:SetText(it and it.up > 0 and "+" .. it.up or "")
-        if not it then self.rim:SetColorTexture(0.25, 0.28, 0.32, 1); return end
+        if not it then self.rim:SetColorTexture(0.32, 0.26, 0.18, 1); return end
         local c = ns.Data.QUALITY[it.q].color
         self.rim:SetColorTexture(c[1], c[2], c[3], 1)
         local i = ITEM_AT[it.id]

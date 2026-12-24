@@ -58,9 +58,9 @@ function M.Create()
     M.window = w
     M.FitWindow()
     tinsert(UISpecialFrames, "ProjectXFrame") -- Escape closes it
-    W.Solid(w, -8, -8, W.WIDTH + 16, W.HEIGHT + 16, 0.06, 0.08, 0.18, 1, "BACKGROUND")
-    W.Solid(w, -5, -5, W.WIDTH + 10, W.HEIGHT + 10, 0.93, 0.91, 0.86, 1, "BORDER")
-    W.Solid(w, -2, -2, W.WIDTH + 4, W.HEIGHT + 4, 0.06, 0.08, 0.18, 1, "ARTWORK")
+    W.Solid(w, -8, -8, W.WIDTH + 16, W.HEIGHT + 16, 0.06, 0.05, 0.05, 1, "BACKGROUND")
+    W.Solid(w, -5, -5, W.WIDTH + 10, W.HEIGHT + 10, 0.6, 0.48, 0.28, 1, "BORDER")
+    W.Solid(w, -2, -2, W.WIDTH + 4, W.HEIGHT + 4, 0.06, 0.05, 0.05, 1, "ARTWORK")
     local stage = W.Frame(w, 0, 0, W.WIDTH, W.HEIGHT, 3)
     stage:SetClipsChildren(true)
     M.stage = stage
@@ -331,7 +331,7 @@ function M.CreateRoad(stage)
     local hud = W.Frame(p, 0, 0, W.WIDTH, 110, 12)
     p.title = W.Title(hud, 42, W.GOLD, 32, 12, 520, 52, "LEFT")
     p.sub = W.Text(hud, 19, W.CREAM, 34, 64, 520, 28, "LEFT")
-    W.Solid(hud, 540, 6, 740, 96, 0.04, 0.07, 0.18, 0.72, "BORDER")
+    W.Solid(hud, 540, 6, 740, 96, 0.05, 0.04, 0.04, 0.78, "BORDER")
     for i, l in ipairs(LEGEND) do
         local x = 556 + (i - 1) % 3 * 252
         local y = 12 + math.floor((i - 1) / 3) * 44
@@ -776,7 +776,7 @@ function M.CreateCamp(stage)
     p.rows = {}
     for i = 1, 12 do
         local r = W.Frame(a, 16 + (i - 1) % 2 * 386, 56 + math.floor((i - 1) / 2) * 128, 382, 122, 12)
-        r.back = W.Solid(r, 0, 0, 382, 122, 0.07, 0.1, 0.24, 0.8, "BACKGROUND")
+        r.back = W.Solid(r, 0, 0, 382, 122, 0.1, 0.07, 0.05, 0.85, "BACKGROUND")
         r.pic = W.Tex(r, "cards", 6, 6, 104, 68)
         r.name = W.Text(r, 18, W.CREAM, 118, 4, 200, 24, "LEFT")
         r.rank = W.Text(r, 16, W.DIM, 262, 5, 114, 22, "RIGHT", "")
@@ -1073,7 +1073,7 @@ function M.CreateHelp(stage)
     local h = W.Frame(stage, 308, 100, 920, 830, 95)
     h:EnableMouse(true)
     M.help = h
-    W.Solid(h, 8, 8, 904, 814, 0.1, 0.14, 0.3, 1, "BACKGROUND")
+    W.Solid(h, 8, 8, 904, 814, 0.03, 0.08, 0.09, 1, "BACKGROUND")
     W.Tex(h, "panel_big", 0, 0, 920, 830, "BORDER")
     W.Title(h, 42, W.GOLD, 30, 24, 860, 54):SetText("How to play")
     for i, t in ipairs(TIPS) do
@@ -1091,7 +1091,7 @@ function M.Report()
     if not M.report then
         local p = W.Frame(M.stage, 338, 200, 860, 600, 97)
         p:EnableMouse(true)
-        W.Solid(p, 8, 8, 844, 584, 0.1, 0.14, 0.3, 1, "BACKGROUND")
+        W.Solid(p, 8, 8, 844, 584, 0.03, 0.08, 0.09, 1, "BACKGROUND")
         W.Tex(p, "panel_big", 0, 0, 860, 600, "BORDER")
         W.Text(p, 30, W.GOLD, 30, 22, 800, 40):SetText("Playtest report")
         W.Text(p, 18, W.CREAM, 30, 64, 800, 26, "CENTER", ""):SetText("Press Ctrl+C to copy it, then paste it to Tsuda.")

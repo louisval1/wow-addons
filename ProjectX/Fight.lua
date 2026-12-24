@@ -744,7 +744,7 @@ function F.Update(dt)
                 local o = burst("glow", x + r * tall * 0.3, y, 30, {1, 0.12, 0.1}, 0.7, 0.1)
                 o.to = {x + r * tall * 0.3, y + tall * 0.45}
             end
-            if (who.stun or 0) > 0 and F.beat % 3 == 0 then film("fx_stun", x, y - tall * 0.42, 210, 0.6) end
+            if who.stun and F.beat % 3 == 0 then film("fx_stun", x, y - tall * 0.42, 210, 0.6) end
         end
         for i, e in ipairs(view.e) do
             local g = S.foe[i]

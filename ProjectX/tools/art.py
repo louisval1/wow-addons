@@ -379,6 +379,13 @@ def fit(im, w, h):
 def blank(n, w, h): return [Image.new("RGB", (w, h), (50 + i * 9 % 60, 58, 72)) for i in range(n)]
 
 
+def vivid(im):
+    """Small card pictures need a little more light and colour than the big paintings to read well."""
+    from PIL import ImageEnhance
+    im = ImageEnhance.Brightness(im).enhance(1.07)
+    return ImageEnhance.Color(ImageEnhance.Contrast(im).enhance(1.1)).enhance(1.2)
+
+
 def cards():
     # the order of W.CARD_ORDER in Widgets.lua
     atlas = Image.new("RGB", (2048, 2048))
@@ -388,7 +395,7 @@ def cards():
         for pic in panels(im, 3, 2) if im else blank(6, 384, 256):
             atlas.paste(fit(pic, 384, 256), (i % 5 * 400, i // 5 * 256))
             i += 1
-    save(atlas, "cards")
+    save(vivid(atlas), "cards")
     # the second dozen of each hero, in the order of W.MORE_ORDER, and the special moves
     more = Image.new("RGB", (2048, 2048))
     i = 0
@@ -397,7 +404,7 @@ def cards():
         for pic in panels(im, 3, 2) if im else blank(6, 384, 256):
             more.paste(fit(pic, 384, 256), (i % 5 * 400, i // 5 * 256))
             i += 1
-    save(more, "cards2")
+    save(vivid(more), "cards2")
     for hero, letter in (("orrun", "s"), ("maelis", "h")): # later heroes: all 24 pictures on a sheet of their own
         if not os.path.exists(f"{SRC}/cards-{letter}1.png"): continue
         own = Image.new("RGB", (2048, 2048))
@@ -407,17 +414,17 @@ def cards():
             for pic in panels(im, 3, 2) if im else blank(6, 384, 256):
                 own.paste(fit(pic, 384, 256), (i % 5 * 400, i // 5 * 256))
                 i += 1
-        save(own, "cards_" + hero)
+        save(vivid(own), "cards_" + hero)
     if os.path.exists(f"{SRC}/actions-2.png"):
         moves = Image.new("RGB", (2048, 1024))
         for i, pic in enumerate(panels(source("actions-2"), 3, 2)):
             moves.paste(fit(pic, 384, 256), (i % 5 * 400, i // 5 * 256))
-        save(moves, "actions2")
+        save(vivid(moves), "actions2")
     moves = Image.new("RGB", (2048, 1024))
     im = source("actions")
     for i, pic in enumerate(panels(im, 3, 2) if im else blank(6, 384, 256)):
         moves.paste(fit(pic, 384, 256), (i % 5 * 400, i // 5 * 256))
-    save(moves, "actions")
+    save(vivid(moves), "actions")
 
 
 def gear():
