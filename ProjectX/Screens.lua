@@ -120,9 +120,10 @@ end
 
 function M.Labels()
     local s = ns.db.settings
+    W.Font(M.calmB.label, 11); W.Font(M.soundB.label, 13)
     M.speedB:Label(s.speed .. "x")
-    M.calmB:Label(s.calm and "|cffffffffM|r" or "|cff777777M|r")
-    M.soundB:Label(s.sound and "|cffffffffS|r" or "|cff777777S|r")
+    M.calmB:Label(s.calm and "|cffffffffCalm|r" or "|cff777777Calm|r")
+    M.soundB:Label(s.sound and "|cffffffffSnd|r" or "|cff777777Snd|r")
 end
 
 function M.Toggle()
@@ -153,6 +154,7 @@ function M.Refresh()
     local run = ns.db.run
     M.Hold(0.4)
     M.box:Hide(); M.picker:Hide()
+    M.BagFull()
     for _, p in pairs(PAGES) do p:Hide() end
     if run and run.state == "fight" and run.b then
         if F.b ~= run.b then F.Open(run.b, run.step) end
@@ -221,6 +223,7 @@ end
 function M.CreateBoxes(stage)
     local shield = W.Frame(stage, 0, 0, W.WIDTH, W.HEIGHT, 97)
     shield:EnableMouse(true)
+    shield:SetScript("OnMouseDown", function() M.held = math.max(M.held, 0.35) end) -- whoever is still hammering has not read the page yet
     shield:Hide()
     M.shield = shield
     local p = veil(stage, 80)
@@ -261,7 +264,9 @@ end
 
 -- Keys, while the window is open and the character is not in combat. Whatever the
 -- game does not use goes on to the client.
-function M.Keys(on) if M.window and not (on and InCombatLockdown()) then M.window:EnableKeyboard(on) end end
+function M.Keys(on) if M.window and not (on and InCombatLockdown()) then M.window:EnableKeyboard(on and ns.db.settings.keys ~= false) end end
+local OURS = {TAB = true, SPACE = true}
+for i = 0, 9 do OURS[tostring(i)] = true end
 function M.Key(w, key)
     if InCombatLockdown() then return end
     local used = true
@@ -272,6 +277,8 @@ function M.Key(w, key)
         elseif M.help:IsShown() then M.help:Hide()
         elseif M.note:IsShown() then M.note:Hide()
         else used = false end
+    elseif not IsModifierKeyDown() and OURS[key] and (M.shield:IsShown() or GetTime() - (M.fought or -9) < 1.5 or F.frame:IsShown() and (M.box:IsShown() or M.help:IsShown())) then
+        if M.shield:IsShown() then M.held = math.max(M.held, 0.35) end -- pressed for the fight: neither the game nor the character gets it
     elseif not F.b or not F.frame:IsShown() or M.box:IsShown() or M.help:IsShown() or M.report and M.report:IsShown() or M.shield:IsShown() or IsModifierKeyDown() then used = false
     elseif key:match("^[1-8]$") then F.PlaySlot(tonumber(key))
     elseif key == "9" then F.Act(1)
@@ -316,6 +323,14 @@ local function strip(p)
         W.Icon(s, k, x - 2, 24, 40)
         s.nums[k] = W.Text(s, 22, k == "gold" and W.GOLD or W.CREAM, x + 42, 26, i == 1 and 52 or 30, 36, "LEFT")
     end
+    s:EnableMouse(true)
+    s:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+        GameTooltip:AddLine("Your gold and stats")
+        W.StatLines()
+        GameTooltip:Show()
+    end)
+    s:SetScript("OnLeave", function() GameTooltip:Hide() end)
     function s:Fill(run)
         local st = E.Stats(run)
         W.Pic(self.face, "face_" .. run.hero)
@@ -431,7 +446,7 @@ function M.ShowHeroes()
     p.warHelp:SetText(M.war == 0 and "Win a run to unlock a harder War Rank." or "Monsters have " .. math.floor(M.war * 3.7 / 1.23 + 0.5) .. "% more health and damage. " .. (M.war > 1 and "All earlier twists, and: " or "") .. D.WAR[M.war])
     p.less:SetShown(M.war > 0); p.more:SetShown(M.war < db.war)
     p.go:Label(open and "Begin with " .. D.HEROES[M.hero].name or "Locked")
-    p.go:SetAlpha(open and 1 or 0.5)
+    p.go:Enable2(open)
     local done, all = 0, D.HEROES[M.hero].feats
     for _, f in ipairs(all) do if db.stats.feats[f[1]] then done = done + 1 end end
     p.feats:Label("Abilities to earn: " .. #all - done)
@@ -632,6 +647,7 @@ function M.StopInfo(s, i)
     local b = p.nodes[s][i]
     k:ClearAllPoints()
     k:SetPoint("TOPLEFT", p, "TOPLEFT", b.cx - p.scroll < 800 and b.cx - p.scroll + b.size * 0.75 or b.cx - p.scroll - b.size * 0.75 - 380, -ns.Clamp(b.cy - 165, 112, 570))
+    local far = s > run.step and not E.Open(run)[s][i] or s == run.step and not b.next
     k.head:SetText(KIND[r.kind][1]); k.head:SetTextColor(unpack(KIND[r.kind][2]))
     local n = r.foes and #r.foes or 1
     for j, t in ipairs(k.pics) do
@@ -674,6 +690,7 @@ function M.StopInfo(s, i)
         k.lines:SetText("Buy gear, abilities or healing, or forget an ability you no longer want.")
         k.gets:SetText("You have " .. run.gold .. " gold")
     end
+    if far then k.gets:SetText("No path from here leads to it") elseif s < run.step then k.gets:SetText("Behind you") end
 end
 -- The hero walks to a stop, then it begins.
 function M.Travel(s, i)
@@ -724,6 +741,7 @@ function M.FightDone()
     end
     run.feats = #open > 0 and open or nil
     E.EndFight(run)
+    M.fought = GetTime()
     if run.state == "won" or run.state == "lost" then
         local db, s = ns.db, ns.db.stats
         s.runs = s.runs + 1
@@ -750,6 +768,7 @@ function M.FightDone()
         ns.Log("run " .. run.state, run.hero, "stop " .. run.step, run.turns .. " turns", "played: " .. table.concat(t, ", "), "gear: " .. table.concat(g, ", "))
     end
     M.Refresh()
+    M.Hold(0.8)
 end
 
 ---------------------------------------------------------------------------
@@ -873,6 +892,14 @@ function M.Pick(kind, k)
     E.Loot(run, kind, k)
     M.AfterStop()
 end
+-- Says so when a full bag had to sell its plainest piece.
+function M.BagFull()
+    local run = ns.db.run
+    local it = run and run.over
+    if not it then return end
+    run.over = nil
+    M.Note("Your bag was full", itemName(it) .. " was sold for " .. E.Worth(it) .. " gold.\nYou can buy it back under Hero and gear.")
+end
 function M.AfterStop() -- upgrades come before the next road
     if ns.db.run.state == "road" and canSpend(ns.db.run) then M.inCamp, M.toSpend = true, true end
     M.Refresh()
@@ -962,9 +989,9 @@ function M.CreateCamp(stage)
     p.hint = W.Text(a, 17, W.DIM, 300, 20, 468, 30, "RIGHT", "")
     p.hint:SetText("Training improves every copy in your deck")
     p.rows = {}
-    for i = 1, 12 do
-        local r = W.Frame(a, 20 + (i - 1) % 2 * 382, 58 + math.floor((i - 1) / 2) * 126, 378, 120, 12)
-        r.back = W.Solid(r, 0, 0, 378, 120, 0.1, 0.07, 0.05, 0.85, "BACKGROUND")
+    for i = 1, 10 do
+        local r = W.Frame(a, 20 + (i - 1) % 2 * 382, 58 + math.floor((i - 1) / 2) * 152, 378, 146, 12)
+        r.back = W.Solid(r, 0, 0, 378, 146, 0.1, 0.07, 0.05, 0.85, "BACKGROUND")
         r.pic = W.Tex(r, "cards", 6, 6, 104, 68)
         r.name = W.Text(r, 18, W.CREAM, 118, 4, 200, 24, "LEFT")
         r.rank = W.Text(r, 16, W.DIM, 262, 5, 114, 22, "RIGHT", "")
@@ -1009,10 +1036,10 @@ function M.ShowCamp()
     local st = E.Stats(run)
     for k, t in pairs(p.stats) do t:SetText(st[k]) end
     local list, n = E.Known(run)
-    local pages = math.ceil(#list / 12)
-    local from = (p.page or 0) % pages * 12
+    local pages = math.ceil(#list / 10)
+    local from = (p.page or 0) % pages * 10
     p.hint:SetShown(pages == 1); p.more:SetShown(pages > 1)
-    p.more:Label("Page " .. from / 12 + 1 .. " of " .. pages)
+    p.more:Label("Page " .. from / 10 + 1 .. " of " .. pages)
     for i, r in ipairs(p.rows) do
         local id = list[from + i]
         r:SetShown(id ~= nil)
@@ -1022,7 +1049,7 @@ function M.ShowCamp()
             local big = #list <= 8
             if r.big ~= big then
                 r.big = big
-                local rh, pw = big and 184 or 120, big and 160 or 86
+                local rh, pw = big and 184 or 146, big and 160 or 86
                 local function at(t, x, y, w, h, to)
                     t:ClearAllPoints(); t:SetPoint("TOPLEFT", to or r, "TOPLEFT", x, -y); t:SetSize(w, h)
                 end
@@ -1031,7 +1058,7 @@ function M.ShowCamp()
                 r.pic:SetSize(pw, big and 104 or 56)
                 W.Font(r.now, big and 17 or 14, "")
                 at(r.name, pw + 14, 4, 204, 26)
-                at(r.now, pw + 14, big and 53 or 28, 378 - pw - 20, big and 80 or 50)
+                at(r.now, pw + 14, big and 53 or 30, 378 - pw - 20, big and 80 or 68)
                 at(r.rank, big and pw + 14 or 318, big and 30 or 5, big and 200 or 54, 24)
                 r.rank:SetJustifyH(big and "LEFT" or "RIGHT")
                 at(r.next, 10, rh - 46, 206, 42)
@@ -1044,7 +1071,7 @@ function M.ShowCamp()
             r.rank:SetText((r.big and "Rank " or "") .. rank .. "/3" .. (r.big and W.Kept(d) or ""))
             local now = E.Text(id, rank, nil, st) .. (not r.big and (d.once and " One use." or d.last and " Lasting." or "") or "")
             local long = #now:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-            W.Font(r.now, big and (long > 60 and 13 or 17) or long > 78 and 11 or long > 52 and 12 or 14, "")
+            W.Font(r.now, big and (long > 60 and 13 or 17) or long > 78 and 13 or 15, "")
             r.now:SetText(now)
             local c = E.TrainCost(run, id)
             r.next:SetText(c and table.concat(E.Grows(id, rank, st), "\n") or "Highest rank")
@@ -1065,7 +1092,7 @@ function M.CreateShop(stage)
     back(p, "bg_camp", 0.5)
     lower(p, 300)
     W.Title(p.text, 50, W.GOLD, 40, 16, 800, 62, "LEFT"):SetText("Merchant")
-    W.Text(p.text, 19, W.CREAM, 330, 32, 900, 34, "LEFT"):SetText("Click a price to buy.")
+    W.Text(p.text, 19, W.CREAM, 330, 32, 900, 34, "LEFT"):SetText("Click a price to buy. Gear goes straight on, and your old piece goes in your bag.")
     p.items, p.cards, p.tags = {}, {}, {}
     local function buy(kind, i)
         if E.Buy(ns.db.run, kind, i) then ns.Log("buy", kind); ns.Sound("pick"); M.Hold(0.35); M.ShowShop() end
@@ -1107,6 +1134,7 @@ function M.CreateShop(stage)
     p.go:SetFrameLevel(14)
 end
 function M.ShowShop()
+    M.BagFull()
     local p, run = M.shop, ns.db.run
     local s, st = run.shop, E.Stats(run)
     for k = 1, 3 do
@@ -1176,6 +1204,7 @@ function M.CreateEvent(stage)
     p.strip = strip(p)
 end
 function M.ShowEvent()
+    M.BagFull()
     local p, run = M.event, ns.db.run
     local ev = E.Event(run)
     p.scene:Set(run.event.id == "rest" and "bg_camp" or D.Back(run.step))
@@ -1192,8 +1221,11 @@ function M.ShowEvent()
             b:Label(o[1])
             local gets = o[2]:gsub("Lose %d+ health%.", function(t) return tint(W.RED, t) end):gsub("Stake %d+ gold%.", function(t) return tint(W.RED, t) end):gsub("but %d+ less Health", function(t) return tint(W.RED, t) end)
             if run.event.id == "rest" and i == 1 and not p.done then gets = run.hp >= run.max and "You are at full health." or "Heal " .. E.RestHeals(run) .. " health." end
-            b.gets:SetText(gets)
-            b:Enable2(not o.can or o.can(E, run))
+            local can, why = true, nil
+            if not p.done then can, why = E.Can(run, o) end
+            if not can and run.event.id == "rest" and i > 1 then why = i == 2 and "Every ability is at its highest rank." or "Your deck can't get any smaller." end
+            b.gets:SetText(why and tint(W.RED, why) or gets)
+            b:Enable2(can)
         end
     end
     p.fig:Set(run.hero, 290, 880, 1); p.fig:Wear(run.gear); p.fig:Show(true)
@@ -1282,7 +1314,7 @@ function M.CreateHelp(stage)
         local b = W.Text(h, 18, W.CREAM, 146, y + 30, 736, 82, "LEFT", "")
         b:SetJustifyV("TOP"); b:SetText(t[3])
     end
-    W.Text(h, 17, W.DIM, 40, 584, 840, 54, "CENTER", ""):SetText("Keys in a fight: 1 to 8 use a card, 9 and 0 your special moves, Tab aims at the next monster, Space ends your turn. Your character does not move or jump with them while a fight is open.")
+    W.Text(h, 17, W.DIM, 40, 584, 840, 54, "CENTER", ""):SetText("Keys in a fight: 1 to 8 use a card, 9 and 0 your special moves, Tab aims at the next monster, Space ends your turn. While a fight is open your character does not get these keys. Type /px keys to turn them off.")
     W.Button(h, "Got it", 350, 652, 220, 62, function() M.help:Hide() end)
 
     local v = veil(stage, 94)
@@ -1340,15 +1372,17 @@ function M.Update(dt)
     elseif M.finale:IsShown() then M.finale.fig:Tick(dt)
     elseif M.road:IsShown() then
         local p = M.road
+        local still = ns.db.settings.calm
+        p.sky = (p.sky or 0) + (still and 0 or dt)
         for _, b in ipairs(p.nodes[ns.db.run.step]) do
-            if b.next then b.glow:SetAlpha(pulse); W.Center(b, p.land, b.cx, b.cy - 4 - 4 * math.sin(M.clock * 3.4 + b.cy)) end
+            if b.next then b.glow:SetAlpha(pulse); W.Center(b, p.land, b.cx, b.cy - 4 - (still and 0 or 4 * math.sin(M.clock * 3.4 + b.cy))) end
         end
-        for _, d in ipairs(p.dashes) do if d.next then d:SetAlpha(0.55 + 0.45 * math.sin(d.t * 9 - M.clock * 5)) end end -- light runs along the open paths
+        for _, d in ipairs(p.dashes) do if d.next then d:SetAlpha(still and 1 or 0.55 + 0.45 * math.sin(d.t * 9 - M.clock * 5)) end end -- light runs along the open paths
         for i, t in ipairs(p.clouds) do
-            W.Center(t, p.land, (i * 620 + M.clock * 16) % (LAND + 800) - 400, 200 + i * 397 % 640)
+            W.Center(t, p.land, (i * 620 + p.sky * 16) % (LAND + 800) - 400, 200 + i * 397 % 640)
         end
         for i, t in ipairs(p.birds) do
-            local at = M.clock * (0.8 + i % 3 * 0.15) + i * 5
+            local at = p.sky * (0.8 + i % 3 * 0.15) + i * 5
             W.Pic(t, math.floor(at * 4) % 7 % 2 == 1 and "bird_down" or "bird")
             W.Center(t, p.land, (i * 470 + at * 60) % (LAND + 200) - 100, 150 + i * 283 % 640 + math.sin(at) * 16)
         end

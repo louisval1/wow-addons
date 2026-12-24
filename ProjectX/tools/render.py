@@ -67,7 +67,7 @@ def main():
             cr, cg, cb, ca = (float(v) for v in f[7:11])
             jh, jv, wrap, outline = f[11], f[12], f[13] == "wrap", f[14] != "plain"
             font = fonts.setdefault(size, ImageFont.truetype(FONT, size))
-            runs = re.sub(r"\|c[0-9a-fA-F]{8}|\|r", "", f[1])
+            runs = re.sub(r"\|T.*?\|t ?", "* ", f[1]); runs = re.sub(r"\|c[0-9a-fA-F]{8}|\|r", "", runs)
             lines = []
             for para in runs.split("\\n"):
                 cur = ""

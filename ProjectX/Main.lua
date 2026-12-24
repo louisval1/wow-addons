@@ -61,12 +61,16 @@ SlashCmdList.PROJECTX = function(msg)
     elseif cmd == "combat" then
         s.combatHide = not s.combatHide
         ns.Print("Hide during combat: " .. (s.combatHide and "on" or "off") .. ".")
+    elseif cmd == "keys" then
+        s.keys = s.keys == false
+        M.Keys(true)
+        ns.Print("Keys in a fight: " .. (s.keys and "on" or "off") .. ".")
     elseif cmd == "report" then
         M.Create()
         if not M.window:IsShown() then M.Toggle() end
         M.Report()
     else
-        ns.Print("/px opens the game. Also: /px scale 0.5, /px reset, /px minimap, /px combat, /px report.")
+        ns.Print("/px opens the game. Also: /px scale 0.5, /px reset, /px minimap, /px combat, /px keys, /px report.")
     end
 end
 

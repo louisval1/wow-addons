@@ -10,11 +10,13 @@ Safer and clearer
 - Your own health bar shows what you are about to lose, Poison included. Pointing at a card shows what it will do to every bar.
 - Pointing at a monster explains its next two moves and everything on it. Pointing at a card explains the words on it.
 - Cards always say if they are one use or lasting, also as a reward and at the merchant. Prices you can't pay say how much is missing.
+- A second card clicked while the first still plays goes next.
+- Keys pressed to hurry a fight never reach your character. `/px keys` turns the game's keys off.
 - Four short tips in the first fight, a new How to play page, and keys: 1 to 8, 9 and 0, Tab and Space.
 - The M button turns off flashes, shaking, sliding pictures and moving backgrounds.
 
 New
-- Three new bosses: Ossavel, the Bell Wyrm, waits at the summit. The Kiln Widow and Old Stilts share the other two boss stops with Skarn and Threejaw.
+- Three new bosses: Ossavel, the Bell Wyrm, waits at the summit. The Kiln Widow and Old Stilts share the other two boss stops with Morrug (called Skarn before) and Threejaw.
 - At half health every boss changes its plan. The last one has three ways to do so.
 - Feats: four abilities of each hero are earned by what you do in a fight.
 - Rests let you heal, train an ability or forget one. The merchant sells bandages and weapon oil.
@@ -26,6 +28,9 @@ Rules
 - A stunned monster loses its move instead of making it a turn later. Two Long Grudges add up.
 - Bleed hurts half as much again when the monster attacks. Poison does not fall while the monster is weakened.
 - Stone Heart gives Guard with every special move, and War Drum fills the Special meter.
+- The map branches evenly: about nine real choices on every way through, on both sides.
+- Events that cost health need you to have it. A gift that doesn't fit in the bag is announced.
+- Written Twice waits for your next ability, also in a later turn. Night Owl and Patient Eyes act at once.
 - The first boss is tougher. From turn 10 on monsters gain Power, so no fight goes on for ever.
 
 ## 0.6.0-dev6

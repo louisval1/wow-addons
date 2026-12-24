@@ -17,7 +17,7 @@ Copy the `ProjectX` folder into `World of Warcraft\_forever_\Interface\AddOns`, 
 Power adds to every hit. Armor comes off each Physical hit, and Fire, Frost, Nature and Shadow Resistance off hits of
 their kind, up to half the hit.
 
-Commands: `/px`, `/px scale 0.5`, `/px reset`, `/px minimap`, `/px combat`, `/px report`.
+Commands: `/px`, `/px scale 0.5`, `/px reset`, `/px minimap`, `/px combat`, `/px keys`, `/px report`.
 The window hides in real combat. WoW saves your run when you log out or `/reload`.
 
 ## Files

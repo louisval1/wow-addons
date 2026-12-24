@@ -40,7 +40,7 @@ while ended.won + ended.lost < stop do
     elseif M.inCamp then
         local r = math.random(4)
         if r == 1 then mock.click(M.camp.slots[D.SLOTS[math.random(5)]].forge)
-        elseif r == 2 then local x = M.camp.rows[math.random(12)]; if x:IsShown() then mock.click(x.train) end
+        elseif r == 2 then local x = M.camp.rows[math.random(10)]; if x:IsShown() then mock.click(x.train) end
         elseif r == 3 then local x = M.camp.bag[math.random(8)]; x.scripts.OnEnter(x); mock.shift = math.random(2) == 1; x.scripts.OnClick(x, math.random(2) == 1 and "LeftButton" or "RightButton"); mock.shift = false
             if M.camp.buyback:IsShown() then mock.click(M.camp.buyback) end
         else mock.press(M.toSpend and "Choose your road" or "Back") end

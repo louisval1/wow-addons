@@ -57,6 +57,13 @@ local function other(E, b, but)
     return t[1] and t[E.Rand(b, #t)]
 end
 local function each(b, f) for i in ipairs(b.e) do f(i) end end
+-- What Night Owl and Patient Eyes do, at once and then each turn.
+local function owl(E, b, v)
+    local best
+    for i, e in ipairs(b.e) do if e.hp > 0 and (not best or e.hp < b.e[best].hp) then best = i end end
+    if best then E.Hit(b, best, v[1], "phys") end
+end
+local function eyes(E, b, v) each(b, function(i) E.Sunder(b, i, v[1]) end) end
 -- An idol is a lasting ability that stands on the field.
 local function idols(b)
     local n = 0
@@ -88,7 +95,7 @@ D.CARDS = {
         text = "Gain {1} Power for this fight.", play = function(E, b, v) E.Power(b, v[1]) end},
     whirl = {name = "Wide Arc", cost = 1, school = "phys", anim = "attack", v = {{5}, {7}, {10}},
         text = "Deal {d1} damage to all enemies.", play = function(E, b, v) E.HitAll(b, v[1], "phys") end},
-    skull = {name = "Crownbreaker", cost = 2, aim = true, school = "phys", anim = "attack", v = {{18}, {25}, {34}},
+    skull = {name = "Crownbreaker", cost = 2, aim = true, school = "phys", anim = "attack", v = {{21}, {29}, {39}},
         text = "Deal {d1} damage. Power counts twice.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys") end},
     bash = {name = "Rim Strike", grow = {nil, "Guard spent"}, cost = 1, aim = true, school = "phys", anim = "attack", v = {{4, 5}, {6, 7}, {8, 10}},
         text = "Deal {d1} damage. Spends up to {2} Guard for 2 more damage each.",
@@ -119,10 +126,10 @@ D.CARDS = {
         play = function(E, b, v, t) E.Hit(b, t, v[1], "frost"); E.Chill(b, t, 1) end},
     ignite = {name = "Set Alight", cost = 1, aim = true, school = "fire", anim = "cast", v = {{5}, {7}, {9}},
         text = "Apply {1} Burn.", play = function(E, b, v, t) E.Dot(b, t, "burn", v[1]) end},
-    blizzard = {name = "Whiteout", cost = 2, school = "frost", anim = "cast", v = {{7}, {10}, {14}},
+    blizzard = {name = "Whiteout", cost = 2, school = "frost", anim = "cast", v = {{9}, {13}, {18}},
         text = "Deal {d1} Frost damage and 1 Chill to all enemies.",
         play = function(E, b, v) E.HitAll(b, v[1], "frost"); each(b, function(i) E.Chill(b, i, 1) end) end},
-    lance = {name = "Pyre Lance", cost = 2, aim = true, school = "fire", anim = "cast", v = {{14}, {20}, {27}},
+    lance = {name = "Pyre Lance", cost = 2, aim = true, school = "fire", anim = "cast", v = {{21}, {29}, {39}},
         text = "Deal {d1} Fire damage. Power counts twice.", play = function(E, b, v, t) E.Hit(b, t, v[1], "fire") end},
     insight = {name = "Margin Notes", cost = 1, anim = "cast", v = {{3}, {4}, {5}},
         text = "Draw {1} cards.", play = function(E, b, v) E.Draw(b, v[1]) end},
@@ -150,7 +157,7 @@ D.CARDS = {
         text = "Deal {d1} Nature damage and apply {2} Poison.",
         play = function(E, b, v, t) E.Hit(b, t, v[1], "nature"); E.Dot(b, t, "poison", v[2]) end},
     knife = {name = "Thrown Knife", cost = 0, aim = true, school = "phys", anim = "attack", v = {{3}, {5}, {8}},
-        text = "Deal {d1} damage.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys") end},
+        text = "Deal {d1} damage.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys") end, share = 0.5},
     fan = {name = "Scatter Steel", cost = 1, school = "phys", anim = "attack", v = {{4}, {6}, {9}},
         text = "Deal {d1} damage to all enemies. Draw 1 card.",
         play = function(E, b, v) E.HitAll(b, v[1], "phys"); E.Draw(b, 1) end},
@@ -160,7 +167,7 @@ D.CARDS = {
     step = {name = "Side Door", cost = 1, anim = "cast", v = {{5}, {7}, {10}},
         text = "Gain {1} Guard. Draw 1 card, 2 if you used two abilities before it.",
         play = function(E, b, v) E.Guard(b, v[1]); E.Draw(b, b.played > 2 and 2 or 1) end},
-    ambush = {name = "Out of the Dark", cost = 2, aim = true, school = "shadow", anim = "attack", v = {{10}, {14}, {18}},
+    ambush = {name = "Out of the Dark", cost = 2, aim = true, school = "shadow", anim = "attack", v = {{12}, {16}, {21}},
         text = "Deal {d1} Shadow damage. Double as your first ability this turn.",
         play = function(E, b, v, t) E.Hit(b, t, v[1], "shadow", b.played == 1 and 2 or 1) end, share = 1},
     finish = {name = "Last Word", cost = 1, aim = true, school = "phys", anim = "attack", v = {{4, 3}, {5, 4}, {6, 6}},
@@ -193,11 +200,11 @@ D.CARDS = {
         play = function(E, b, v, t) E.Hit(b, t, v[1], "phys"); if b.e[t].hp <= 0 then b.free = true end end},
     charge = {name = "Shoulder First", cost = 0, aim = true, school = "phys", anim = "attack", once = true, v = {{4, 1}, {7, 2}, {10, 2}},
         text = "Deal {d1} damage and weaken it. Turns: {2}.",
-        play = function(E, b, v, t) E.Hit(b, t, v[1], "phys"); E.Weaken(b, t, v[2]) end},
+        play = function(E, b, v, t) E.Hit(b, t, v[1], "phys"); E.Weaken(b, t, v[2]) end, share = 0.5},
     allout = {name = "Everything You Have", grow = {"Damage each"}, cost = 1, x = true, aim = true, school = "phys", anim = "attack", v = {{8}, {11}, {15}},
         text = "Spend all Energy on one hit: {1} damage for each. From 3 on it stuns.",
         play = function(E, b, v, t, x) E.Hit(b, t, v[1] * x, "phys"); if x >= 3 then E.Stun(b, t) end end},
-    digin = {name = "Planted Feet", cost = 1, anim = "cast", hold = true, v = {{8}, {11}, {15}},
+    digin = {name = "Planted Feet", cost = 1, anim = "cast", hold = true, v = {{7}, {10}, {14}},
         text = "Gain {1} Guard. Stays in hand until used.", play = function(E, b, v) E.Guard(b, v[1]) end},
     stomp = {name = "Heel Stamp", cost = 1, school = "phys", anim = "attack", v = {{3, 2}, {4, 3}, {6, 4}},
         text = "Deal {d1} damage to all enemies. Every later hit on them does {2} more.",
@@ -231,14 +238,14 @@ D.CARDS = {
         play = function(E, b, v, t) local e = b.e[t]; local n = e.burn; e.burn = 0; E.Hit(b, t, v[1] + v[2] * n, "fire") end},
     icicles = {name = "Three Icicles", cost = 1, aim = true, school = "frost", anim = "cast", many = true, v = {{3}, {4}, {6}},
         text = "Deal {d1} Frost damage three times.", play = function(E, b, v, t) for _ = 1, 3 do E.Hit(b, t, v[1], "frost") end end},
-    icestorm = {name = "Empty the Cloud", grow = {"Damage"}, cost = 1, x = true, school = "frost", anim = "cast", v = {{6}, {8}, {11}},
+    icestorm = {name = "Empty the Cloud", grow = {"Damage"}, cost = 1, x = true, school = "frost", anim = "cast", v = {{8}, {11}, {15}},
         text = "Spend all Energy. All enemies take {1} Frost damage for each, and 1 Chill.",
         play = function(E, b, v, t, x) E.HitAll(b, v[1] * x, "frost"); each(b, function(i) E.Chill(b, i, 1) end) end},
     snap = {name = "Sudden Frost", cost = 0, aim = true, school = "frost", anim = "cast", once = true, v = {{1, 3}, {1, 6}, {2, 8}},
         text = "Gain {2} Guard. Apply {1} Chill.", play = function(E, b, v, t) E.Chill(b, t, v[1]); E.Guard(b, v[2]) end},
-    stored = {name = "Saved for Later", cost = 0, anim = "cast", hold = true, once = true, v = {{1, 1}, {1, 2}, {2, 2}},
+    stored = {name = "Saved for Later", cost = 0, anim = "cast", hold = true, once = true, v = {{1, 1}, {1, 2}, {1, 3}},
         text = "Gain {1} Energy, {2} more if you kept it a turn. Stays in hand until used.",
-        play = function(E, b, v) E.Energy(b, v[1] + ((b.held.stored or 0) > 0 and v[2] or 0)); b.held.stored = nil end},
+        play = function(E, b, v) local kept = b.held.stored or 0; b.held.stored = max(0, kept - 1); E.Energy(b, v[1] + (kept > 0 and v[2] or 0)) end},
     phoenix = {name = "Warm Ashes", cost = 2, aim = true, school = "fire", anim = "cast", once = true, v = {{12, 6}, {17, 9}, {23, 13}},
         text = "Deal {d1} Fire damage and heal {2} health.", play = function(E, b, v, t) E.Hit(b, t, v[1], "fire"); E.Heal(b, v[2]) end},
     runes = {name = "Circle of Runes", cost = 1, anim = "cast", v = {{2}, {3}, {4}},
@@ -254,7 +261,8 @@ D.CARDS = {
         play = function(E, b, v, t, x, n, rank) E.Make(b, "hidden", v[1] + E.Living(b), rank) end},
     coat = {name = "Tainted Edge", cost = 1, anim = "cast", last = true, v = {{3}, {4}, {6}},
         text = "The first hit you land each turn applies {1} Poison.", play = function() end,
-        land = function(E, b, v, i, n) if n == 1 then E.Dot(b, i, "poison", v[1]) end end},
+        land = function(E, b, v, i, n) -- the first monster that is still standing; every copy counts on that hit
+            if b.e[i].hp > 0 and (b.coated or n) == n then b.coated = n; E.Dot(b, i, "poison", v[1]) end end},
     rot = {name = "It Spreads", cost = 1, aim = true, school = "nature", anim = "cast", v = {{3}, {5}, {7}},
         text = "Apply {1} Poison, then spread its Poison to all other enemies.",
         play = function(E, b, v, t)
@@ -279,7 +287,7 @@ D.CARDS = {
     dance = {name = "Never Still", cost = 1, anim = "cast", last = true, v = {{6}, {9}, {13}},
         text = "The third ability you use each turn gives you {1} Guard.", play = function() end,
         used = function(E, b, v) if b.played == 3 then E.Guard(b, v[1]) end end},
-    heart = {name = "Between the Ribs", cost = 2, aim = true, school = "phys", anim = "attack", v = {{11}, {16}, {22}},
+    heart = {name = "Between the Ribs", cost = 2, aim = true, school = "phys", anim = "attack", v = {{17}, {24}, {32}},
         text = "Deal {d1} damage, and as much more as its Poison.",
         play = function(E, b, v, t) E.Hit(b, t, v[1] + b.e[t].poison, "phys") end},
     -- Special moves; the three steps are for the three lands
@@ -299,7 +307,7 @@ D.CARDS = {
         text = "Deal {d1} damage to all enemies three times.",
         play = function(E, b, v) for _ = 1, 3 do E.HitAll(b, v[1], "phys") end end},
     shade = {name = "Not There", grow = {"Hits", "Cards"}, cost = 0, action = true, anim = "cast", v = {{2, 2}, {2, 3}, {3, 3}},
-        text = "The next {1} hits on you this turn miss. Draw {2} cards.",
+        text = "Until your next turn, {1} hits on you miss. Draw {2} cards.",
         play = function(E, b, v) E.Dodge(b, v[1]); E.Draw(b, v[2]) end},
     -- Orrun
     mace = {name = "Stone Mace", cost = 1, aim = true, school = "phys", anim = "attack", v = {{6, 1}, {9, 1}, {12, 2}},
@@ -316,7 +324,7 @@ D.CARDS = {
     chain = {name = "Leaping Spark", grow = {"Damage", "Others"}, cost = 2, aim = true, school = "nature", anim = "cast", share = 1, v = {{10, 5}, {14, 7}, {18, 10}},
         text = "Deal {d1} Nature damage, and {d2} to all other enemies.",
         play = function(E, b, v, t) E.Hit(b, t, v[1], "nature"); each(b, function(i) if i ~= t then E.Hit(b, i, v[2], "nature") end end) end},
-    stone = {name = "Stone Idol", cost = 2, anim = "cast", last = true, idol = true, v = {{2, 1}, {4, 1}, {5, 2}},
+    stone = {name = "Stone Idol", cost = 2, anim = "cast", last = true, idol = true, v = {{2, 1}, {4, 1}, {6, 1}},
         text = "Each turn, gain {1} Guard, {2} more for each idol you have.",
         play = function(E, b, v) E.Guard(b, v[1] + v[2] * idols(b)) end, turn = function(E, b, v) E.Guard(b, v[1] + v[2] * idols(b)) end},
     spring = {name = "Spring Idol", cost = 2, anim = "cast", last = true, idol = true, v = {{2}, {3}, {4}},
@@ -347,8 +355,8 @@ D.CARDS = {
     fury = {name = "Idols' Anger", cost = 1, aim = true, school = "nature", anim = "cast", v = {{5, 4}, {7, 5}, {9, 7}},
         text = "Deal {d1} Nature damage, {2} more for each idol you have.",
         play = function(E, b, v, t) E.Hit(b, t, v[1] + v[2] * idols(b), "nature") end},
-    static = {name = "Hair on End", grow = {"Energy", "Guard"}, cost = 0, anim = "cast", once = true, v = {{1, 1}, {1, 3}, {2, 3}},
-        text = "Gain {1} Energy, and {2} Guard for each idol you have.", play = function(E, b, v) E.Energy(b, v[1]); local n = v[2] * idols(b); if n > 0 then E.Guard(b, n) end end},
+    static = {name = "Hair on End", grow = {"Energy"}, cost = 0, anim = "cast", once = true, v = {{1}, {2}, {3}},
+        text = "Gain 1 Energy for each idol you have, up to {1}.", play = function(E, b, v) local n = min(v[1], idols(b)); if n > 0 then E.Energy(b, n) end end},
     frost = {name = "Cold Palm", cost = 1, aim = true, school = "frost", anim = "cast", v = {{5, 1}, {8, 1}, {11, 2}},
         text = "Deal {d1} Frost damage and apply {2} Chill.", play = function(E, b, v, t) E.Hit(b, t, v[1], "frost"); E.Chill(b, t, v[2]) end},
     rift = {name = "Splitting Earth", cost = 2, school = "phys", anim = "attack", once = true, v = {{13, 3}, {18, 4}, {24, 5}},
@@ -399,16 +407,12 @@ D.CARDS = {
         text = "Deal {d1} damage to all enemies three times.", play = function(E, b, v) for _ = 1, 3 do E.HitAll(b, v[1], "phys") end end},
     nocked = {name = "Nocked Arrow", cost = 1, aim = true, school = "phys", anim = "attack", hold = true, v = {{9}, {12}, {16}},
         text = "Deal {d1} damage. Stays in hand until used.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys") end},
-    night = {name = "Night Owl", cost = 2, anim = "cast", last = true, school = "phys", v = {{3}, {5}, {7}},
+    night = {name = "Night Owl", cost = 2, anim = "cast", last = true, school = "phys", v = {{4}, {7}, {10}},
         text = "Each turn, the owl deals {d1} damage to the weakest enemy.",
-        play = function() end, turn = function(E, b, v)
-            local best
-            for i, e in ipairs(b.e) do if e.hp > 0 and (not best or e.hp < b.e[best].hp) then best = i end end
-            if best then E.Hit(b, best, v[1], "phys") end
-        end},
+        play = owl, turn = owl},
     keen = {name = "Patient Eyes", cost = 2, costs = {2, 1, 1}, anim = "cast", last = true, v = {{1}, {1}, {2}},
         text = "Each turn, later hits on all enemies do {1} more.",
-        play = function() end, turn = function(E, b, v) each(b, function(i) E.Sunder(b, i, v[1]) end) end},
+        play = eyes, turn = eyes},
     double = {name = "Two Strings", cost = 1, aim = true, school = "phys", anim = "attack", v = {{6}, {8}, {11}},
         text = "Deal {d1} damage. The second arrow does it again as your next turn starts.",
         play = function(E, b, v, t, x) E.Hit(b, t, v[1], "phys"); if x ~= "again" then b.later = b.later or {}; b.later[#b.later + 1] = {id = "double", t = t, x = "again"} end end},
@@ -530,11 +534,11 @@ D.FOES = {
         {name = "Spore Cloud", n = 5, school = "nature", poison = 3}, {name = "Bog Curse", n = 7, school = "shadow", weaken = 2}, {name = "Feed the Roots", buffall = 1}}},
     treant = {name = "Hollow Treant", hp = 92, elite = true, weak = "fire", tough = "nature", moves = {
         {name = "Trunk Slam", n = 14, school = "phys"}, {name = "Thick Bark", guard = 15, buff = 1}, {name = "Root Grasp", n = 9, school = "nature", poison = 4}}},
-    hydra = {name = "Threejaw", hp = 195, boss = true, loop = 4, wounded = "All three heads turn to look at you", weak = "fire", tough = "nature", moves = {
+    hydra = {name = "Threejaw", hp = 200, boss = true, loop = 4, wounded = "All three heads turn to look at you", weak = "fire", moves = {
         {name = "Three Bites", n = 9, times = 3, school = "phys"}, {name = "Acid Spit", n = 16, school = "nature", poison = 4},
         {name = "Regrow", guard = 20, buff = 2}, {name = "Tidal Crush", n = 30, school = "frost"},
         {name = "Drag Under", n = 13, times = 2, school = "nature", poison = 5}}},
-    skarn = {name = "Skarn Twinskull", hp = 146, boss = true, loop = 4, wounded = "Both heads agree on something", weak = "nature", moves = {
+    skarn = {name = "Morrug Twinskull", short = "Morrug", hp = 146, boss = true, loop = 4, wounded = "Both heads agree on something", weak = "nature", moves = {
         {name = "Cleaver", n = 15, school = "phys"}, {name = "Cold Shout", n = 12, school = "frost", weaken = 1},
         {name = "Argue", guard = 12, buff = 2}, {name = "Double Chop", n = 9, times = 2, school = "phys"},
         {name = "Two Minds, One Axe", n = 23, school = "phys", buff = 2}}},
@@ -572,21 +576,22 @@ D.BOSSES = {[5] = {"skarn", "kiln"}, [14] = {"hydra", "heron"}, [16] = {"bell"}}
 
 ---------------------------------------------------------------------------
 -- Chance meetings on the road. Each choice does its work on the run through
--- the Engine and returns what happened. can = when it may be picked.
+-- the Engine and returns what happened. can = when it may be picked, need = the
+-- health it costs, which the hero has to have.
 ---------------------------------------------------------------------------
 D.EVENTS = {
     statue = {icon = "guard", name = "The Toppled Colossus", text = "A stone giant lies face down across the road. Two red gems still burn in its eyes, and rainwater has pooled in its open hand.", options = {
-        {"Pry out the gems", "Lose 8 health. Gain 45 gold.", function(E, run) E.Harm(run, 8); run.gold = run.gold + 45; return "The stone bites back, but the gems are yours. +45 gold." end},
+        {need = 8, "Pry out the gems", "Lose 8 health. Gain 45 gold.", function(E, run) E.Harm(run, 8); run.gold = run.gold + 45; return "The stone bites back, but the gems are yours. +45 gold." end},
         {"Drink from the hand", "Heal a quarter of your health.", function(E, run) return "The water is cold and clean. You heal " .. E.Mend(run, 0.25) .. " health." end}}},
     forge = {icon = "forge", name = "The Cold Forge", text = "Someone left this smithy in a hurry. The coals are still warm under the ash, and good tools hang on the wall.", options = {
         {"Work the coals", "Forge one piece you are wearing, for free.", function(E, run) return "Sparks fly. You now wear " .. E.FreeForge(run) .. "." end, can = function(E, run) return E.CanFreeForge(run) end},
         {"Sell the tools", "Gain 15 gold.", function(E, run) run.gold = run.gold + 15; return "A passing trader pays 15 gold for the lot." end}}},
     soldier = {icon = "phys", name = "The Old Soldier", text = "A grey veteran sits by a small fire and looks you over. \"You hold that weapon wrong,\" the stranger says. \"Come here.\"", options = {
-        {"Spar", "Lose 7 health. A random ability gains a rank.", function(E, run) E.Harm(run, 7); return "Bruised and wiser. " .. E.FreeTrain(run) end, can = function(E, run) return E.CanFreeTrain(run) end},
+        {need = 7, "Spar", "Lose 7 health. A random ability gains a rank.", function(E, run) E.Harm(run, 7); return "Bruised and wiser. " .. E.FreeTrain(run) end, can = function(E, run) return E.CanFreeTrain(run) end},
         {"Swap stories", "Learn a new ability.", function(E, run) return "One story is worth remembering. You learn " .. E.FreeLearn(run) .. "." end},
         {"Share the meal", "Heal 15% of your health.", function(E, run) return "Plain stew, good company. You heal " .. E.Mend(run, 0.15) .. " health." end}}},
     chest = {icon = "gold", name = "The Chained Chest", text = "A heavy chest hangs from a dead tree by four chains. Something inside is scratching at the lid.", options = {
-        {"Break it open", "Lose 14 health. Gain a Rare piece of gear.", function(E, run) E.Harm(run, 14); return "Claws, teeth, then silence. You take " .. E.FreeItem(run, 3) .. "." end},
+        {need = 14, "Break it open", "Lose 14 health. Gain a Rare piece of gear.", function(E, run) E.Harm(run, 14); return "Claws, teeth, then silence. You take " .. E.FreeItem(run, 3) .. "." end},
         {"Shake it", "Gain an Uncommon piece of gear.", function(E, run) return "Something falls out through a crack: " .. E.FreeItem(run, 2) .. "." end}}},
     dice = {face = "face_goblin", name = "Three Goblins, Two Dice", text = "Three goblins are playing dice on a barrel lid. They make room for you before you have said a word.", options = {
         {"Play a round", "Stake 30 gold. Even odds to win 110.", function(E, run)
@@ -598,10 +603,10 @@ D.EVENTS = {
     stone = {icon = "shadow", name = "The Whispering Stone", text = "A black stone stands alone on the plain. It knows your name, and it offers a trade.", options = {
         {"Give it a memory", "Forget one of your basic attacks. Heal 15% of your health.", function(E, run) return "You can't recall what you gave. You forget one " .. E.FreeForget(run) .. " and heal " .. E.Mend(run, 0.15) .. " health." end,
             can = function(E, run) return #run.deck > 7 and run.deck[1] == D.HEROES[run.hero].deck[1] end},
-        {"Listen", "Lose 9 health. A random ability gains a rank.", function(E, run) E.Harm(run, 9); return "It hurts to hear. " .. E.FreeTrain(run) end, can = function(E, run) return E.CanFreeTrain(run) end},
+        {need = 9, "Listen", "Lose 9 health. A random ability gains a rank.", function(E, run) E.Harm(run, 9); return "It hurts to hear. " .. E.FreeTrain(run) end, can = function(E, run) return E.CanFreeTrain(run) end},
         {"Walk on", "Gain nothing, lose nothing.", function() return "The whispering fades behind you." end}}},
     courier = {icon = "health", name = "The Lost Courier", text = "A courier sits in the ditch with a twisted ankle and a sealed satchel. The next camp is an hour away, uphill.", options = {
-        {"Carry the courier", "Lose 6 health. Gain 25 gold and a piece of gear.", function(E, run) E.Harm(run, 6); run.gold = run.gold + 25; return "At the camp you are paid 25 gold and given " .. E.FreeItem(run, 1) .. "." end},
+        {need = 6, "Carry the courier", "Lose 6 health. Gain 25 gold and a piece of gear.", function(E, run) E.Harm(run, 6); run.gold = run.gold + 25; return "At the camp you are paid 25 gold and given " .. E.FreeItem(run, 1) .. "." end},
         {"Deliver the satchel", "Gain 28 gold.", function(E, run) run.gold = run.gold + 28; return "The letter was a love poem. You are paid 28 gold." end}}},
     rest = {icon = "health", name = "Make Camp", text = "The fire is lit and nothing is hunting you tonight. There is time for one thing before you sleep.", options = {
         {"Sleep until morning", "Heal.", function(E, run) return "You wake up rested. You heal " .. E.Sleep(run) .. " health." end, can = function(E, run) return run.hp < run.max or not E.CanFreeTrain(run) and #run.deck <= E.LEAST end},

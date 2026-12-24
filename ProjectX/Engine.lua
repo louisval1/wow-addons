@@ -40,12 +40,17 @@ function E.Stats(run)
 end
 -- Changing gear keeps the health you are missing the same.
 local function refit(run, change)
-    local before = E.Stats(run).health
+    local before, debt = E.Stats(run).health, run.debt or 0
     change()
     run.max = E.Stats(run).health
-    local hp = min(run.max, run.hp + run.max - before) - (run.debt or 0) -- debt: what a swap could not take, so putting it back heals nothing
-    run.hp = max(1, hp)
-    run.debt = hp < 1 and 1 - hp or nil
+    local more = run.max - before
+    if more > 0 then -- debt: what a swap could not take, so putting it back heals nothing
+        local pay = min(debt, more)
+        debt, more = debt - pay, more - pay
+    end
+    local hp = min(run.max, run.hp + more)
+    if hp < 1 then debt, hp = debt + 1 - hp, 1 end
+    run.hp, run.debt = hp, debt > 0 and debt or nil
 end
 function E.Extra(run, stat, n) -- lasts for the whole run
     refit(run, function() run.extra = run.extra or {}; run.extra[stat] = (run.extra[stat] or 0) + n end)
@@ -58,6 +63,7 @@ function E.Give(run, it)
         while #run.bag > E.BAG do -- a full bag sells its plainest piece
             local low = 1
             for i, x in ipairs(run.bag) do if E.Worth(x) < E.Worth(run.bag[low]) then low = i end end
+            run.over = run.bag[low] -- the page says so
             E.Sell(run, low)
         end
     end
@@ -203,20 +209,22 @@ local COLUMNS = {
     {"fight", "fight", "event"}, {"fight", "fight", "event/elite", "merchant"}, {"fight", "fight", "rest", "elite/event"}, {"rest", "elite", "merchant"}, {"boss"},
     {"rest", "merchant", "event"}, {"boss"}}
 local function joinUp(run, from, to) -- no two paths cross, and no stop is left out
-    local n, m, last = #from, #to, 0
-    for i, node in ipairs(from) do
-        local a = i == 1 and 1 or min(m, last + E.Rand(run, 2) - 1)
-        local b = max(a, floor(i * m / n + 0.5))
-        if a == b and b < m then b = b + 1 -- two ways on wherever there is room
-        elseif a == b and a > 1 and i > 1 and last == a then
-            local p = from[i - 1].to
-            if #p > 1 or p[1] == a - 1 then a = a - 1 end
-            if p[#p] > a then a = a + 1 end
+    local n, m = #from, #to
+    -- Side by side, each stop goes on from where the one before it ended. That
+    -- leaves m - 1 further ways on, which are dealt out evenly and by chance.
+    local more, order = {}, {}
+    for i = 1, n do more[i], order[i] = 0, i end
+    local left = m - 1
+    while left > 0 do
+        for _, i in ipairs(shuffle(run, order)) do
+            if left > 0 then more[i] = more[i] + 1; left = left - 1 end
         end
-        if i == n or n == 1 then b = m end
+    end
+    local at = 1
+    for i, node in ipairs(from) do
         node.to = {}
-        for k = n == 1 and 1 or a, b do node.to[#node.to + 1] = k end
-        last = b
+        for k = at, at + more[i] do node.to[#node.to + 1] = k end
+        at = at + more[i]
     end
 end
 local function fair(from, to) -- nobody is forced to meet a champion
@@ -315,7 +323,7 @@ end
 
 function E.NextStep(run)
     run.loot, run.shop, run.b, run.road, run.event = nil, nil, nil, nil, nil
-    run.step, run.debt = run.step + 1, nil
+    run.step = run.step + 1
     E.MakeRoads(run)
 end
 
@@ -415,11 +423,17 @@ function E.FreeForget(run) -- a basic attack, or the oldest ability once those a
     if not E.Drop(run, id) then id = table.remove(run.deck, 1) end
     return D.CARDS[id].name
 end
+-- May this choice be picked? If not, why.
+function E.Can(run, o)
+    if o.need and run.hp <= o.need then return false, "You need more than " .. o.need .. " health." end
+    if o.can and not o.can(E, run) then return false end
+    return true
+end
 -- Picks a choice; the page then shows what happened until E.NextStep.
 function E.Choose(run, i, id)
     local ev = run.event
     local o = run.state == "event" and not ev.done and E.Options(run)[i]
-    if not o or (o.can and not o.can(E, run)) then return end
+    if not o or not E.Can(run, o) then return end
     ev.done = o[3](E, run, id)
     return ev.done ~= nil
 end
@@ -583,7 +597,7 @@ E.TIRE = 10 -- the turn from which monsters gain 2 Power a turn, so that no figh
 function E.StartTurn(b)
     local h = b.h
     b.turn = b.turn + 1
-    b.played, b.fang, b.echo, b.seen, b.hits, b.landed, b.kills = 0, false, nil, {}, 0, 0, 0
+    b.played, b.fang, b.coated, b.seen, b.hits, b.landed, b.kills = 0, false, nil, {}, 0, 0, 0
     b.free, b.grudge = nil, nil
     h.spikes = 0
     h.guard, h.dodge = 0, 0
@@ -711,6 +725,7 @@ function E.Stun(b, i, word)
     if e.hp <= 0 or e.stun then return end
     if e.steady > 0 then E.Say(b, {k = "mark", e = i, text = "Resists", school = "phys"}); return end
     e.stun = word or "Stunned"
+    if word == "Frozen" then b.frozen = (b.frozen or 0) + 1; E.Feat(b, "frozen", b.frozen) end
     E.Say(b, {k = "mark", e = i, text = e.stun .. "!", school = word and "frost" or "phys"})
 end
 -- Champions and bosses take one Chill more.
@@ -720,7 +735,7 @@ function E.Chill(b, i, n)
     if e.hp <= 0 or e.stun then return end
     if e.steady > 0 then E.Say(b, {k = "mark", e = i, text = "Resists Chill", school = "frost"}); return end
     e.chill = e.chill + n
-    if e.chill >= E.Freezes(e) then e.chill = 0; b.frozen = (b.frozen or 0) + 1; E.Feat(b, "frozen", b.frozen); E.Stun(b, i, "Frozen") else E.Say(b, {k = "mark", e = i, text = "Chill " .. e.chill, school = "frost"}) end
+    if e.chill >= E.Freezes(e) then e.chill = 0; E.Stun(b, i, "Frozen") else E.Say(b, {k = "mark", e = i, text = "Chill " .. e.chill, school = "frost"}) end
 end
 function E.Weaken(b, i, n)
     local e = b.e[i]
@@ -945,6 +960,7 @@ function E.EndTurn(b)
     if not b.mine or b.over then return end
     b.mine = false
     local keep = {}
+    b.held = {} -- how many copies of an ability were kept for the next turn
     for _, id in ipairs(b.hand) do
         if D.CARDS[id].hold then keep[#keep + 1] = id; b.held[id] = (b.held[id] or 0) + 1 else b.discard[#b.discard + 1] = id end
     end

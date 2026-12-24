@@ -113,10 +113,10 @@ function Region:SetShadowColor() end
 function Region:SetWordWrap(v) self.wrap = v end
 function Region:SetJustifyH(v) self.justifyH = v end
 function Region:SetJustifyV(v) self.justifyV = v end
-function Region:GetStringWidth() local t = (self.text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""); return #t * (self.size or 12) * 0.55 end
+function Region:GetStringWidth() local t = (self.text or ""):gsub("|T.-|t", "* "):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""); return #t * (self.size or 12) * 0.55 end
 function Region:GetStringHeight() -- as many lines as the width needs
     local n, most = 0, self.w > 0 and self.w / ((self.size or 12) * 0.52) or 1e9
-    for line in ((self.text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") .. "\n"):gmatch("(.-)\n") do n = n + math.max(1, math.ceil(#line / most)) end
+    for line in ((self.text or ""):gsub("|T.-|t", "* "):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") .. "\n"):gmatch("(.-)\n") do n = n + math.max(1, math.ceil(#line / most)) end
     return n * (self.size or 12) * 1.2
 end
 function Region:SetSpacing() end

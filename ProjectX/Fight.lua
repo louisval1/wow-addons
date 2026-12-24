@@ -34,7 +34,7 @@ local function plate(parent, wide, kind)
     p.hp = W.Bar(p, 20, 74, wide - 40, 20, {0.75, 0.16, 0.14}, 16)
     p.shield = W.Icon(p, "guard", -14, 64, 40, "OVERLAY")
     p.guard = W.Text(p, 18, {1, 1, 1}, -14, 65, 40, 40)
-    p.loss = W.Text(p, 20, W.GOLD, wide - 12, 70, 70, 28, "LEFT")
+    p.loss = W.Text(W.Frame(p, 0, 0, wide, 130, 46), 20, W.GOLD, wide - 92, 70, 72, 28, "RIGHT", "THICKOUTLINE") -- inside the bar, clear of the next monster
     p.marks = {}
     for i = 1, 9 do
         local m = {}
@@ -47,7 +47,7 @@ local function plate(parent, wide, kind)
         local list = {}
         for _, k in ipairs(MARKS) do
             local v = (who[k[1]] or 0) - (k[1] == "power" and base or 0)
-            if v ~= 0 then list[#list + 1] = {k[2], v} end
+            if v ~= 0 then list[#list + 1] = {k[2], v, W.TINT[k[1]]} end
         end
         if (who.dodge or 0) > 0 then list[#list + 1] = {"wait", "Dodge " .. who.dodge} end
         if (who.spikes or 0) > 0 then list[#list + 1] = {"phys", "Spikes " .. who.spikes} end
@@ -67,7 +67,7 @@ local function plate(parent, wide, kind)
             if i == half + 1 then x, y = start(half + 1, #list), -138 end
             m.i:SetShown(l ~= nil); m.n:SetShown(l ~= nil)
             if l then
-                W.SetIcon(m.i, l[1])
+                W.SetIcon(m.i, l[1]); m.i:SetVertexColor(unpack(l[3] or {1, 1, 1}))
                 m.i:ClearAllPoints(); m.i:SetPoint("TOPLEFT", self, "TOPLEFT", x, y)
                 m.n:SetWidth(type(l[2]) == "string" and 96 or 34)
                 m.n:SetText(l[2])
@@ -155,8 +155,7 @@ function F.Create(stage)
     tip:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
         GameTooltip:AddLine("Your stats")
-        GameTooltip:AddLine("Power adds to every hit you deal.", 1, 1, 1)
-        GameTooltip:AddLine("Armor takes its number off each Physical hit, and each resistance off hits of its kind, up to half the hit.", 1, 1, 1, true)
+        W.StatLines()
         GameTooltip:Show()
     end)
     tip:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -457,7 +456,7 @@ function F.Danger(b)
     S.inc:SetTextColor(unpack(lost > 0 and W.RED or W.GREEN))
     if lost > 0 then
         S.plate.hp:Forecast(math.max(0, b.h.hp - lost) / b.h.max)
-        S.plate.loss:SetText(dead and "KO" or "-" .. lost); S.plate.loss:SetTextColor(unpack(W.RED))
+        S.plate.loss:SetText(dead and "KO" or "-" .. lost); S.plate.loss:SetTextColor(unpack(dead and W.RED or {1, 1, 1}))
     end
 end
 
@@ -543,7 +542,7 @@ function F.Hand()
             local can = view.mine and cost <= view.h.energy
             any = any or can
             c:Set(id, b.ranks[id], E.Text(id, b.ranks[id], b, nil, d.aim and F.target or nil))
-            c:SetAlpha(can and 1 or 0.5)
+            c:SetAlpha(can and (F.lock or 0) <= (F.clock or 0) and 1 or 0.5)
             local free = b.free and (d.x or E.Price(id, b.ranks[id]) > 0)
             if free and not d.x then c.cost:SetText(0) end
             c.cost:SetTextColor(unpack(free and W.GREEN or cost <= view.h.energy and {1, 1, 1} or W.RED))
@@ -758,8 +757,11 @@ end
 local function ready()
     draw(E.Snap(F.b))
     if F.b.over then ns.Screens.FightDone(); return end
-    if F.rush or F.foesMoved then F.lock = F.clock + 0.45 end -- clicks meant to hurry things along must not play the next turn
+    if F.foesMoved then F.lock = F.clock + 0.45; F.Hand() end -- clicks meant to hurry the monsters must not play the next turn
     F.foesMoved = nil
+    local id = F.waiting
+    F.waiting = nil
+    if id then for i, x in ipairs(F.b.hand) do if x == id then F.PlaySlot(i); return end end end
     under()
     F.Hover()
     if F.looking then F.Look(F.looking) elseif F.lookingHero then F.LookHero() end
@@ -773,6 +775,7 @@ end
 function F.Update(dt)
     if not F.b then return end
     F.clock = (F.clock or 0) + dt
+    if F.lock and F.lock <= F.clock then F.lock = nil; if view and not busy() then F.Hand() end end
     if F.sure and F.clock - F.sure > 3 then F.sure = nil; S.finish:Label("End turn") end
     if F.rush then dt = dt * 8; if not busy() then F.rush = nil end end
     local fast = dt * speed()
@@ -902,6 +905,11 @@ end
 
 function F.PlaySlot(slot)
     local b = F.b
+    local c = S.cards[slot]
+    if busy() and b and b.mine and not F.foesMoved and c:IsShown() and F.clock - (F.used or 0) > 0.3 then
+        F.waiting = c.id -- picked while the last one is still playing: it goes next. Sooner than that is a double-click
+        c:Hot(true)
+    end
     if early() then return end
     if not b or not b.mine or not b.hand[slot] then return end
     local id = b.hand[slot]
@@ -911,6 +919,7 @@ function F.PlaySlot(slot)
         return
     end
     if not E.Play(b, slot, F.target) then return end
+    F.used = F.clock
     local used = ns.db.run.used
     used[id] = (used[id] or 0) + 1
     F.over, F.sure = nil, nil
@@ -950,7 +959,7 @@ function F.EndTurn()
         return
     end
     E.EndTurn(F.b)
-    F.over, F.sure = nil, nil
+    F.over, F.sure, F.waiting = nil, nil, nil
     F.Tip("end")
     flush()
     F.Hover()
@@ -1014,7 +1023,7 @@ local function showLook(x, name, t)
     k.body:SetText(table.concat(t, "\n"))
     k:SetHeight(66 + k.body:GetStringHeight())
     k:ClearAllPoints()
-    k:SetPoint("TOPLEFT", F.frame, "TOPLEFT", ns.Clamp(x - 230, 204, 1066), -math.max(90, math.min(GROUND - 106, 746 - 66 - k.body:GetStringHeight()))) -- never over the hand
+    k:SetPoint("TOPLEFT", F.frame, "TOPLEFT", ns.Clamp(x - 230, 204, 1066), -math.max(90, math.min(GROUND - 106, 708 - 66 - k.body:GetStringHeight()))) -- never over the hand
     k:Show()
 end
 function F.Look(i)
@@ -1038,12 +1047,12 @@ function F.Look(i)
     if d.weak then kinds[1] = "Weak to |cff60ff50" .. D.SCHOOLS[d.weak].name .. "|r (half again as much)" end
     if d.tough then kinds[#kinds + 1] = "resists |cffff7060" .. D.SCHOOLS[d.tough].name .. "|r (a third less)" end
     if #kinds > 0 then t[#t + 1] = table.concat(kinds, ", ") end
-    for _, s in ipairs(E.DOTS) do if (e[s] or 0) > 0 then t[#t + 1] = s:gsub("^%l", string.upper) .. " " .. e[s] .. ": damage each turn, falling by 1" .. TICKS[s] .. "." end end
+    for _, s in ipairs(E.DOTS) do if (e[s] or 0) > 0 then t[#t + 1] = W.Glyph(E.DOT_SCHOOL[s], W.TINT[s]) .. s:gsub("^%l", string.upper) .. " " .. e[s] .. ": damage each turn, falling by 1" .. TICKS[s] .. "." end end
     for _, s in ipairs({"guard", "sunder", "weak", "power"}) do
-        if (e[s] or 0) > 0 then t[#t + 1] = EXPLAIN[s]:format(e[s]) end
+        if (e[s] or 0) > 0 then t[#t + 1] = W.Glyph(s == "sunder" and "forge" or s == "weak" and "shadow" or s, W.TINT[s]) .. EXPLAIN[s]:format(e[s]) end
     end
     if (e.fed or 0) > 0 then t[#t + 1] = "Its Burn does not fall. Turns: " .. e.fed .. "." end
-    if (e.chill or 0) > 0 then t[#t + 1] = "Chill " .. e.chill .. ": freezes at " .. E.Freezes(e) .. " and loses a turn." end
+    if (e.chill or 0) > 0 then t[#t + 1] = W.Glyph("frost") .. "Chill " .. e.chill .. ": freezes at " .. E.Freezes(e) .. " and loses a turn." end
     if (e.steady or 0) > 0 then t[#t + 1] = "Can't be stunned or chilled for now. Turns: " .. e.steady .. "." end
     showLook(S.foe[i].x, F.Named(e.id, e.trait), t)
 end
@@ -1053,12 +1062,12 @@ function F.LookHero()
     if not view then return end
     local h, st, t = view.h, F.b.st, {}
     t[1] = "Power " .. h.power .. ": added to your hits, twice for an ability that costs 2 and hits one monster. Armor " .. st.armor + h.tough .. ": taken off Physical hits, up to half."
-    if h.guard > 0 then t[#t + 1] = "Guard stops the next " .. h.guard .. " damage, until your next turn." end
-    if h.dodge > 0 then t[#t + 1] = "Dodge: until your next turn, hits on you miss. Hits: " .. h.dodge .. "." end
-    if h.spikes > 0 then t[#t + 1] = "Spikes: a hit your Guard stops in full deals " .. h.spikes .. " back." end
-    if h.poison > 0 then t[#t + 1] = "Poison: " .. h.poison .. " damage as your turn starts. Guard does not stop it." end
-    if h.weak > 0 then t[#t + 1] = "Weakened: your hits do a quarter less. Turns: " .. h.weak .. "." end
-    if h.tough > 0 then t[#t + 1] = "This fight: +" .. h.tough .. " Armor and resistances." end
+    if h.guard > 0 then t[#t + 1] = W.Glyph("guard") .. "Guard stops the next " .. h.guard .. " damage, until your next turn." end
+    if h.dodge > 0 then t[#t + 1] = W.Glyph("wait") .. "Dodge: until your next turn, hits on you miss. Hits: " .. h.dodge .. "." end
+    if h.spikes > 0 then t[#t + 1] = W.Glyph("phys") .. "Spikes: a hit your Guard stops in full deals " .. h.spikes .. " back." end
+    if h.poison > 0 then t[#t + 1] = W.Glyph("nature") .. "Poison: " .. h.poison .. " damage as your turn starts. Guard does not stop it." end
+    if h.weak > 0 then t[#t + 1] = W.Glyph("shadow", W.TINT.weak) .. "Weakened: your hits do a quarter less. Turns: " .. h.weak .. "." end
+    if h.tough > 0 then t[#t + 1] = W.Glyph("guard") .. "This fight: +" .. h.tough .. " Armor and resistances." end
     if F.b.oil then t[#t + 1] = "Weapon oil: every hit also counts as " .. D.SCHOOLS[F.b.oil].name .. " against weak spots." end
     if (F.b.owe or 0) > 0 then t[#t + 1] = "Next turn you have " .. F.b.owe .. " Energy less." end
     showLook(HERO_X, D.HEROES[F.b.hero].name, t)
@@ -1068,21 +1077,21 @@ end
 -- Four short tips in the first fight
 ---------------------------------------------------------------------------
 local TIPS = {
-    {484, 150, "Next moves", "Above each monster is what it does next. The number is what every hit will do to you."},
-    {484, 520, "Your cards", "Point at a card: the health bars show what it will do. Click to use it. The gem is its Energy cost. You get 3 a turn.", "play"},
-    {484, 150, "Aiming", "Click a monster to aim at it. Point at it to see its weak spot.", "aim"},
-    {1120, 560, "End turn", "When you are done, end your turn. Guard you gained now stops the hits that follow.", "end"},
+    {484, 130, "Next moves", "Above each monster is what it does next. The number is what every hit will do to you."},
+    {484, 464, "Your cards", "Point at a card and the health bars show what it will do. Click to use it. The gem is its Energy cost.", "play"},
+    {484, 130, "Aiming", "Click a monster to aim at it. Point at it to see its weak spot.", "aim"},
+    {1120, 464, "End turn", "When you are done, end your turn. Guard you gained now stops the hits that follow.", "end"},
 }
 function F.CreateTip(f)
-    local t = W.Frame(f, 0, 0, 350, 212, 62)
+    local t = W.Frame(f, 0, 0, 350, 232, 62)
     t:EnableMouse(true)
     W.Panel(t)
     t.head = W.Text(t, 21, W.GOLD, 22, 16, 220, 30, "LEFT")
     t.count = W.Text(t, 16, W.DIM, 242, 18, 86, 26, "RIGHT", "")
     t.body = W.Text(t, 18, W.CREAM, 22, 48, 308, 104, "LEFT", "")
     t.body:SetJustifyV("TOP")
-    t.next = W.Button(t, "Next", 22, 154, 146, 42, function() F.Tip("next") end)
-    t.skip = W.Button(t, "Skip tips", 182, 154, 146, 42, function() ns.db.tip = #TIPS + 1; t:Hide() end)
+    t.next = W.Button(t, "Next", 22, 174, 146, 42, function() F.Tip("next") end)
+    t.skip = W.Button(t, "Skip tips", 182, 174, 146, 42, function() ns.db.tip = #TIPS + 1; t:Hide() end)
     W.Font(t.next.label, 18); W.Font(t.skip.label, 18)
     t:Hide()
     S.tip = t
@@ -1096,7 +1105,7 @@ function F.Tip(why)
     if not now then return end
     t:ClearAllPoints(); t:SetPoint("TOPLEFT", F.frame, "TOPLEFT", now[1], -now[2])
     t.head:SetText(now[3]); t.body:SetText(now[4]); t.count:SetText(db.tip .. " of " .. #TIPS)
-    t.next:Label(db.tip == #TIPS and "Got it" or "Next")
+    t.next:Label(db.tip == #TIPS and "Got it" or "Next"); t.skip:SetShown(db.tip < #TIPS)
 end
 
 ---------------------------------------------------------------------------
@@ -1106,7 +1115,7 @@ function F.Open(b, step)
     F.b, F.target, F.over, F.act = b, nil, nil, nil
     queue, wait = {}, 0
     F.cutDone, F.shake, S.cut.t, F.stop, F.actor = nil, 0.01, nil, 0, nil
-    F.shown, F.sure, F.rush, F.lock, F.foesMoved = {}, nil, nil, nil, nil
+    F.shown, F.sure, F.rush, F.lock, F.foesMoved, F.waiting, F.used = {}, nil, nil, nil, nil, nil, nil
     S.cut:Hide(); S.flown:Hide(); S.flown.t = nil
     for _, c in ipairs(S.cards) do c:Hide() end
     b.ev = b.ev or {}

@@ -226,6 +226,13 @@ function W.SetIcon(t, id)
     local l, y = i % 4 / 4, math.floor(i / 4) / 4
     t:SetTexCoord(l + 0.004, l + 0.246, y + 0.004, y + 0.246)
 end
+W.TINT = {bleed = {1, 0.45, 0.4}, weak = {0.6, 0.8, 1}} -- two that share a picture with something else
+-- The same picture inside a line of text.
+function W.Glyph(id, tint)
+    local i, c = ICON_AT[id], tint or {1, 1, 1}
+    local l, y = i % 4 * 64, math.floor(i / 4) * 64
+    return string.format("|TInterface\\AddOns\\ProjectX\\Media\\icons:20:20:0:0:256:256:%d:%d:%d:%d:%d:%d:%d|t ", l + 1, l + 63, y + 1, y + 63, c[1] * 255, c[2] * 255, c[3] * 255)
+end
 function W.Icon(parent, id, x, y, size, layer)
     local t = W.Tex(parent, "icons", x, y, size, size, layer)
     W.SetIcon(t, id)
@@ -273,6 +280,13 @@ local WORDS = {
     {"[Ii]dol", "Idol", "Stands beside you for the whole fight and acts each turn."},
     {"Power", "Power", "Added to every hit. Twice for an ability that costs 2 and hits one monster, half for many small hits."},
 }
+-- What the symbols of the hero's numbers stand for.
+function W.StatLines()
+    GameTooltip:AddLine(W.Glyph("power") .. "Power: added to every hit you deal", 1, 1, 1)
+    GameTooltip:AddLine(W.Glyph("armor") .. "Armor: taken off each Physical hit on you", 1, 1, 1)
+    for _, k in ipairs(ns.Data.RESISTS) do GameTooltip:AddLine(W.Glyph(k) .. ns.Data.STAT_NAMES[k] .. ": taken off each " .. ns.Data.SCHOOLS[k].name .. " hit on you", 1, 1, 1) end
+    GameTooltip:AddLine("Never more than half of a hit.", 0.6, 0.9, 1)
+end
 local FLAG = {once = true, last = true, hold = true, x = true} -- the rest is looked for in the text
 function W.Explain(card)
     local d, any = ns.Data.CARDS[card.id], false

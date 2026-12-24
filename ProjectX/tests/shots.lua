@@ -44,7 +44,7 @@ while run.state ~= "won" and run.state ~= "lost" do
         turns = turns + 1
         local kind = run.roads[run.road].kind .. run.step
         if not seen[kind] then seen[kind] = true; mock.advance(2); shot(string.format("2%d-%s", run.step, kind)) end
-        if kind:find("boss") then run.b.h.hp = run.b.h.max end -- the tour has to reach the end
+        run.b.h.hp = run.b.h.max -- the tour has to reach the end
         local s = best(run.b)
         if s then F.PlaySlot(s) else F.EndTurn() end
         settle()
@@ -100,6 +100,19 @@ do
     for _ = 1, 40 do mock.advance(0.25, 0.05); M.Key(M.window, "SPACE") end
     assert(b.turn == turn + 1 and not F.Busy(), "hurrying ended another turn")
     mock.advance(1, 0.05); M.Key(M.window, "1"); assert(b.played == 1 or not E.CanPlay(b, 1)); settle()
+end
+-- a second card picked while the first still plays goes next; a double-click does not count
+do
+    local b = ns.db.run.b
+    local function round(gap)
+        b.hand, b.h.energy, b.played, b.over = {}, 3, 0, nil
+        for i = 1, 3 do b.hand[i] = table.remove(b.draw) or table.remove(b.discard) end
+        for _, e in ipairs(b.e) do if e.hp > 0 then e.hp, e.max = 500, 500 end end
+        b.h.hp = b.h.max; F.frame:Hide(); F.b = nil; M.Refresh(); settle()
+        F.PlaySlot(1); mock.advance(gap, 0.05); F.PlaySlot(1); settle()
+        return b.played
+    end
+    if b.mine then assert(round(0.1) == 1, "a double-click played two cards"); assert(round(0.4) == 2, "the second card was lost") end
 end
 -- the fullest screens: a champion with every effect, eight cards, and a turn that would kill
 run = ns.db.run
