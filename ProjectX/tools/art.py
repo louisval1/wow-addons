@@ -392,6 +392,21 @@ def cards():
             more.paste(fit(pic, 384, 256), (i % 5 * 400, i // 5 * 256))
             i += 1
     save(more, "cards2")
+    for hero, letter in (("orrun", "s"), ("maelis", "h")): # later heroes: all 24 pictures on a sheet of their own
+        if not os.path.exists(f"{SRC}/cards-{letter}1.png"): continue
+        own = Image.new("RGB", (2048, 2048))
+        i = 0
+        for n in "1234":
+            im = source(f"cards-{letter}{n}")
+            for pic in panels(im, 3, 2) if im else blank(6, 384, 256):
+                own.paste(fit(pic, 384, 256), (i % 5 * 400, i // 5 * 256))
+                i += 1
+        save(own, "cards_" + hero)
+    if os.path.exists(f"{SRC}/actions-2.png"):
+        moves = Image.new("RGB", (2048, 1024))
+        for i, pic in enumerate(panels(source("actions-2"), 3, 2)):
+            moves.paste(fit(pic, 384, 256), (i % 5 * 400, i // 5 * 256))
+        save(moves, "actions2")
     moves = Image.new("RGB", (2048, 1024))
     im = source("actions")
     for i, pic in enumerate(panels(im, 3, 2) if im else blank(6, 384, 256)):

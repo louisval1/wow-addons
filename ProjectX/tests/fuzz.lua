@@ -14,7 +14,9 @@ while ended.won + ended.lost < stop do
     local st = run and run.state
     if st == "won" or st == "lost" then ended[st] = ended[st] + 1; mock.press("New run")
     elseif not run then
-        M.hero = D.HERO_ORDER[math.random(3)]; M.war = 0; M.ShowHeroes()
+        local list = {}
+        for _, id in ipairs(M.Heroes()) do if D.Unlocked(id, ns.db.stats) then list[#list + 1] = id end end
+        M.hero = list[math.random(#list)]; M.war = 0; M.ShowHeroes()
         mock.press("Begin with " .. D.HEROES[M.hero].name)
         ns.db.run.hp, ns.db.run.max = 72, 72
         ns.db.run.gold = 400 -- so that every upgrade gets used

@@ -194,6 +194,12 @@ end
 ---------------------------------------------------------------------------
 -- Choosing a hero
 ---------------------------------------------------------------------------
+-- The heroes this build can show: those whose pictures are in.
+function M.Heroes()
+    local t = {}
+    for _, id in ipairs(D.HERO_ORDER) do if ns.LOOKS[id] then t[#t + 1] = id end end
+    return t
+end
 function M.CreateHeroes(stage)
     local p = page("heroes", W.Frame(stage, 0, 0, W.WIDTH, W.HEIGHT, 5))
     back(p, "key")
@@ -201,21 +207,29 @@ function M.CreateHeroes(stage)
     W.Title(p, 78, W.GOLD, 40, 26, 900, 96, "LEFT"):SetText("Project X")
     W.Text(p, 23, W.CREAM, 46, 118, 900, 34, "LEFT"):SetText("Sixteen stops between you and the Iron Wyrm")
     p.panels = {}
-    for i, id in ipairs(D.HERO_ORDER) do
+    local list = M.Heroes()
+    local n = #list
+    local wide = n <= 3 and 460 or math.floor((W.WIDTH - 96 - (n - 1) * 14) / n)
+    for i, id in ipairs(list) do
         local h = D.HEROES[id]
-        local b = W.Frame(p, 48 + (i - 1) * 490, 560, 460, 318, 8, "Button")
-        b.glow = W.Tex(b, "glow", -70, -60, 600, 440, "BACKGROUND", true)
+        local b = W.Frame(p, 48 + (i - 1) * (wide + (n <= 3 and 30 or 14)), 560, wide, 318, 8, "Button")
+        b.glow = W.Tex(b, "glow", -70, -60, wide + 140, 440, "BACKGROUND", true)
         b.glow:SetVertexColor(1, 0.8, 0.3)
-        W.Tex(b, "panel", 0, 0, 460, 318, "BORDER")
-        W.Tex(b, "face_" .. id, 18, 18, 104, 104)
-        W.Title(b, 38, W.GOLD, 138, 22, 310, 48, "LEFT"):SetText(h.name)
-        W.Text(b, 21, W.CREAM, 140, 72, 300, 28, "LEFT"):SetText(h.title .. ", " .. h.hp .. " health")
-        b.record = W.Text(b, 17, W.DIM, 280, 30, 158, 34, "RIGHT")
-        local t = W.Text(b, 19, W.CREAM, 22, 132, 416, 84, "LEFT", "")
-        t:SetJustifyV("TOP"); t:SetText(h.help)
+        W.Tex(b, "panel", 0, 0, wide, 318, "BORDER")
+        local small = wide < 400
+        local face = small and 78 or 104
+        b.face = W.Tex(b, "face_" .. id, 16, 16, face, face)
+        b.name = W.Title(b, small and 30 or 38, h.epic and W.EPIC or W.GOLD, face + 28, small and 14 or 22, wide - face - 40, small and 40 or 48, "LEFT")
+        b.name:SetText(h.name)
+        b.title = W.Text(b, small and 17 or 21, W.CREAM, face + 30, small and 54 or 72, wide - face - 40, 28, "LEFT")
+        b.record = small and W.Text(b, 17, W.DIM, 18, 100, wide - 36, 26, "LEFT") or W.Text(b, 17, W.DIM, 280, 30, 158, 34, "RIGHT")
+        b.help = W.Text(b, small and 17 or 19, W.CREAM, small and 18 or 22, 132, wide - (small and 36 or 44), small and 108 or 84, "LEFT", "")
+        b.help:SetJustifyV("TOP")
+        b.arts = {}
+        local aw = small and math.floor((wide - 36 - 9) / 4) or 100
         for k, c in ipairs({h.deck[7], h.deck[8], h.pool[2], h.pool[8]}) do
-            local a = W.Tex(b, "cards", 22 + (k - 1) * 105, 230, 100, 66)
-            W.CardArt(a, c)
+            b.arts[k] = W.Tex(b, "cards", (small and 18 or 22) + (k - 1) * (aw + (small and 3 or 5)), small and 252 or 230, aw, aw * 0.66)
+            W.CardArt(b.arts[k], c)
         end
         b:SetScript("OnClick", function() ns.Sound("click"); M.hero = id; M.ShowHeroes() end)
         p.panels[id] = b
@@ -225,6 +239,7 @@ function M.CreateHeroes(stage)
     p.less = W.Button(p, "-", 470, 900, 44, 44, function() M.war = M.war - 1; M.ShowHeroes() end, true)
     p.more = W.Button(p, "+", 946, 900, 44, 44, function() M.war = M.war + 1; M.ShowHeroes() end, true)
     p.go = W.Button(p, "Begin", 1210, 906, 290, 78, function()
+        if not D.Unlocked(M.hero, ns.db.stats) then return end
         local run = E.NewRun(math.floor((time() * 97 + GetTime() * 1000) % 2147483646), M.hero, M.war)
         run.used = {}
         E.Begin(run)
@@ -239,15 +254,25 @@ function M.ShowHeroes()
     local p, db = M.heroes, ns.db
     M.hero = M.hero or db.lastHero or "krugga"
     M.war = ns.Clamp(M.war or db.war, 0, db.war)
+    if not p.panels[M.hero] then M.hero = "krugga" end
+    local open = D.Unlocked(M.hero, db.stats)
     for id, b in pairs(p.panels) do
+        local h, free = D.HEROES[id], D.Unlocked(id, db.stats)
         b.glow:SetShown(id == M.hero)
         local r = db.stats.heroes[id]
-        b.record:SetText(not r and "Not played yet" or r.wins > 0 and "Wins: " .. r.wins or "Best: stop " .. r.best)
+        b.record:SetText(not free and "Locked" or not r and "Not played yet" or r.wins > 0 and "Wins: " .. r.wins or "Best: stop " .. r.best)
+        b.title:SetText(h.epic and not free and "Epic hero" or (h.epic and "Epic " or "") .. h.title .. ", " .. h.hp .. " health")
+        b.help:SetText(free and h.help or "To unlock: " .. h.unlock)
+        b.help:SetTextColor(unpack(free and W.CREAM or W.GOLD))
+        local dark = free and 1 or 0.08 -- a locked hero is only a dark shape
+        b.face:SetVertexColor(dark, dark, dark * 1.6)
+        for _, a in ipairs(b.arts) do a:SetVertexColor(dark, dark, dark * 1.6) end
     end
     p.war:SetText("War Rank " .. M.war)
     p.warHelp:SetText(M.war == 0 and "Win a run to unlock a harder War Rank." or "Monsters have " .. M.war * 4 .. "% more health and damage. " .. (M.war > 1 and "All earlier twists, and: " or "") .. D.WAR[M.war])
     p.less:SetShown(M.war > 0); p.more:SetShown(M.war < db.war)
-    p.go:Label("Begin with " .. D.HEROES[M.hero].name)
+    p.go:Label(open and "Begin with " .. D.HEROES[M.hero].name or "Locked")
+    p.go:SetAlpha(open and 1 or 0.5)
     p.stats:SetText("Runs: " .. db.stats.runs .. "     Wins: " .. db.stats.wins)
     p:Show()
 end

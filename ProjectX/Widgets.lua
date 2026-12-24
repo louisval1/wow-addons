@@ -6,6 +6,7 @@ ns.W = W
 W.WIDTH, W.HEIGHT = 1536, 1024
 
 W.GOLD = {1, 0.82, 0.2}
+W.EPIC = {0.78, 0.5, 1}
 W.CREAM = {0.93, 0.93, 0.9}
 W.DIM = {0.72, 0.79, 0.93}
 W.RED = {1, 0.45, 0.36}
@@ -153,26 +154,29 @@ end
 -- Cards, gear and small symbols, all cut from shared sheets
 ---------------------------------------------------------------------------
 W.CARD_ORDER, W.MORE_ORDER = {}, {}
-for _, id in ipairs(ns.Data.HERO_ORDER) do -- the order of tools/art.py
-    local h, seen = ns.Data.HEROES[id], {}
-    for _, l in ipairs({h.deck, h.pool}) do
-        for _, c in ipairs(l) do if not seen[c] then seen[c] = true; W.CARD_ORDER[#W.CARD_ORDER + 1] = c end end
-    end
-    for _, c in ipairs(h.more) do W.MORE_ORDER[#W.MORE_ORDER + 1] = c end
-end
 local AT, SHEET, ITEM_AT, ICON_AT = {}, {}, {}, {}
+for n, id in ipairs(ns.Data.HERO_ORDER) do -- the order of tools/art.py
+    local h, seen, own = ns.Data.HEROES[id], {}, {}
+    local first = n <= ns.Data.FIRST_HEROES
+    for _, l in ipairs({h.deck, h.pool}) do
+        for _, c in ipairs(l) do if not seen[c] then seen[c] = true; table.insert(first and W.CARD_ORDER or own, c) end end
+    end
+    for _, c in ipairs(h.more) do table.insert(first and W.MORE_ORDER or own, c) end
+    for i, c in ipairs(own) do AT[c], SHEET[c] = i - 1, "cards_" .. id end -- a later hero: all 24 on one sheet
+    for k, a in ipairs(h.actions) do
+        if first then AT[a], SHEET[a] = (n - 1) * 2 + k - 1, "actions"
+        else AT[a], SHEET[a] = (n - ns.Data.FIRST_HEROES - 1) * 2 + k - 1, "actions2" end
+    end
+end
 for i, id in ipairs(W.CARD_ORDER) do AT[id], SHEET[id] = i - 1, "cards" end
 for i, id in ipairs(W.MORE_ORDER) do AT[id], SHEET[id] = i - 1, "cards2" end
-for i, id in ipairs(ns.Data.HERO_ORDER) do
-    for k, a in ipairs(ns.Data.HEROES[id].actions) do AT[a], SHEET[a] = (i - 1) * 2 + k - 1, "actions" end
-end
 for i, id in ipairs(ns.Data.ITEM_ORDER) do ITEM_AT[id] = i - 1 end
 for i, id in ipairs({"phys", "fire", "frost", "nature", "shadow", "guard", "power", "wait", "health", "gold", "forge", "train"}) do ICON_AT[id] = i - 1 end
 
 -- top and low cut a strip out of the picture (0 to 1 down its height)
 function W.CardArt(t, id, top, low)
     local i, wide, tall = AT[id], 5, 2048
-    if SHEET[id] == "actions" then tall = 1024 end -- the same cells on a sheet half as high
+    if SHEET[id] == "actions" or SHEET[id] == "actions2" then tall = 1024 end -- the same cells on a sheet half as high
     W.Pic(t, SHEET[id])
     local l, y = i % wide * 400, math.floor(i / wide) * 256
     t:SetTexCoord((l + 2) / 2048, (l + 382) / 2048, (y + (top and top * 256 or 9)) / tall, (y + (low and low * 256 or 247)) / tall)
@@ -250,7 +254,7 @@ end
 -- Worn gear lies over them, piece by piece, as cut by tools/art.py.
 ---------------------------------------------------------------------------
 W.TALL = {krugga = 370, selwyn = 385, tazji = 360, gnoll = 300, spinner = 225, goblin = 230, wight = 345, hexer = 345, golem = 385, ogre = 400, skarn = 440, wyrm = 450,
-    stalker = 345, shaman = 330, treant = 400, hydra = 440}
+    stalker = 345, shaman = 330, treant = 400, hydra = 440, orrun = 385, maelis = 365}
 local FOOT = 490 / 512
 local IDLE = {0, 1, 2, 1}
 local WORN = {"body", "boots", "chest", "trinket", "helm", "weapon"} -- drawn in this order

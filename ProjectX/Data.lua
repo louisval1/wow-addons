@@ -16,7 +16,8 @@ D.RESISTS = {"fire", "frost", "nature", "shadow"}
 D.STAT_NAMES = {power = "Power", armor = "Armor", health = "Health", fire = "Fire Resistance", frost = "Frost Resistance",
     nature = "Nature Resistance", shadow = "Shadow Resistance"}
 
-D.HERO_ORDER = {"krugga", "selwyn", "tazji"}
+D.HERO_ORDER = {"krugga", "selwyn", "tazji", "orrun", "maelis"}
+D.FIRST_HEROES = 3 -- these share the first sheets of card pictures; later heroes each have their own
 D.HEROES = {
     krugga = {name = "Krugga", title = "Orc Warrior", hp = 72,
         help = "Tough and direct. Cracks armor so every later hit lands harder, and turns Guard into damage.",
@@ -33,11 +34,27 @@ D.HEROES = {
         deck = {"stab", "stab", "stab", "slip", "slip", "slip", "venom", "knife"},
         pool = {"fan", "twin", "step", "ambush", "finish", "cloud", "smoke", "thousand"},
         more = {"vanish", "hidden", "sleeves", "coat", "rot", "flurry", "pocket", "quick", "patient", "hamstring", "dance", "heart"}, actions = {"storm", "shade"}, weapons = {"daggers", "claws"}},
+    orrun = {name = "Orrun", title = "Storm Caller", hp = 76,
+        help = "Plants totems that work every turn for the whole fight, and calls lightning down on many enemies at once.",
+        deck = {"mace", "mace", "mace", "ward", "ward", "ward", "bolt", "ember"},
+        pool = {"chain", "stone", "spring", "clap", "shock", "drum", "overload", "lava"},
+        more = {"rain", "stormt", "rock", "fury", "static", "frost", "rift", "pack", "wolf", "rush", "thorn", "eye"}, actions = {"tempest", "drums"}, weapons = {"totem", "sticks"}},
+    maelis = {name = "Maelis", title = "Owl Archer", hp = 64, epic = true, unlock = "Win a run with two different heroes.",
+        help = "Marks her prey so every arrow lands harder, bleeds it from afar, and her owl hunts beside her.",
+        deck = {"shot", "shot", "shot", "side", "side", "side", "mark", "owl"},
+        pool = {"opening", "volley", "barbed", "firearrow", "tumble", "screech", "pin", "arrows"},
+        more = {"nocked", "night", "keen", "double", "kill", "camo", "quiver", "arrow", "rico", "snare", "steady", "cloak"}, actions = {"dive", "hail"}, weapons = {"longbow", "recurve"}},
 }
 
 -- v holds the numbers for rank 1, 2 and 3. In the text {1} is the first
 -- number as it is, {d1} the same number as damage, with Power added.
 D.MAX_RANK = 3
+-- A living enemy picked by chance, other than the one at `but`.
+local function other(E, b, but)
+    local t = {}
+    for i, e in ipairs(b.e) do if e.hp > 0 and i ~= but then t[#t + 1] = i end end
+    return t[1] and t[E.Rand(b, #t)]
+end
 D.CARDS = {
     -- Krugga
     swing = {name = "Heavy Swing", cost = 1, aim = true, school = "phys", anim = "attack", v = {{6}, {9}, {12}},
@@ -259,8 +276,149 @@ D.CARDS = {
     shade = {name = "Shadow Walk", cost = 0, action = true, anim = "cast", v = {{2, 2}, {2, 3}, {3, 3}},
         text = "Dodge the next {1} hits on you. Draw {2} cards.",
         play = function(E, b, v) E.Dodge(b, v[1]); E.Draw(b, v[2]) end},
+    -- Orrun. A totem is a lasting ability that stands on the field.
+    mace = {name = "Stone Mace", cost = 1, aim = true, school = "phys", anim = "attack", v = {{6}, {9}, {12}},
+        text = "Deal {d1} damage.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys") end},
+    ward = {name = "Drum Ward", cost = 1, anim = "cast", v = {{6}, {9}, {12}},
+        text = "Gain {1} Guard.", play = function(E, b, v) E.Guard(b, v[1]) end},
+    bolt = {name = "Lightning Bolt", cost = 1, aim = true, school = "nature", anim = "cast", v = {{6, 3}, {8, 5}, {11, 7}},
+        text = "Deal {d1} Nature damage, and {d2} to one other enemy.",
+        play = function(E, b, v, t) E.Hit(b, t, v[1], "nature"); local o = other(E, b, t); if o then E.Hit(b, o, v[2], "nature") end end},
+    ember = {name = "Ember Totem", cost = 1, anim = "cast", last = true, totem = true, v = {{2}, {3}, {4}},
+        text = "Each turn, deal {d1} Fire damage to all enemies.",
+        play = function(E, b, v) E.HitAll(b, v[1], "fire") end, turn = function(E, b, v) E.HitAll(b, v[1], "fire") end},
+    chain = {name = "Chain Lightning", cost = 2, aim = true, school = "nature", anim = "cast", v = {{9, 5}, {12, 7}, {16, 10}},
+        text = "Deal {d1} Nature damage, and {d2} to all other enemies.",
+        play = function(E, b, v, t) E.Hit(b, t, v[1], "nature"); for i in ipairs(b.e) do if i ~= t then E.Hit(b, i, v[2], "nature") end end end},
+    stone = {name = "Stone Totem", cost = 2, anim = "cast", last = true, totem = true, v = {{4}, {6}, {9}},
+        text = "Each turn, gain {1} Guard.",
+        play = function(E, b, v) E.Guard(b, v[1]) end, turn = function(E, b, v) E.Guard(b, v[1]) end},
+    spring = {name = "Spring Totem", cost = 2, anim = "cast", last = true, totem = true, v = {{2}, {3}, {4}},
+        text = "Each turn, heal {1} health.",
+        play = function(E, b, v) E.Heal(b, v[1]) end, turn = function(E, b, v) E.Heal(b, v[1]) end},
+    clap = {name = "Thunderclap", cost = 1, school = "nature", anim = "attack", v = {{4, 1}, {6, 1}, {8, 2}},
+        text = "Deal {d1} Nature damage to all enemies and weaken them. Turns: {2}.",
+        play = function(E, b, v) E.HitAll(b, v[1], "nature"); for i in ipairs(b.e) do E.Weaken(b, i, v[2]) end end},
+    shock = {name = "Earth Shock", cost = 2, aim = true, school = "nature", anim = "cast", once = true, v = {{7}, {11}, {16}},
+        text = "Deal {d1} Nature damage and stun it.", play = function(E, b, v, t) E.Hit(b, t, v[1], "nature"); E.Stun(b, t) end},
+    drum = {name = "Drum Call", cost = 1, anim = "cast", v = {{3}, {5}, {8}},
+        text = "Gain {1} Guard. Draw 2 cards.", play = function(E, b, v) E.Guard(b, v[1]); E.Draw(b, 2) end},
+    overload = {name = "Overload", cost = 1, x = true, school = "nature", anim = "cast", v = {{4}, {6}, {8}},
+        text = "Spend all Energy. Deal {d1} Nature damage to all enemies for each.",
+        play = function(E, b, v, t, x) for _ = 1, x do E.HitAll(b, v[1], "nature") end end},
+    lava = {name = "Lava Burst", cost = 2, aim = true, school = "fire", anim = "cast", v = {{9, 4}, {12, 6}, {16, 8}},
+        text = "Deal {d1} Fire damage and apply {2} Burn.",
+        play = function(E, b, v, t) E.Hit(b, t, v[1], "fire"); E.Dot(b, t, "burn", v[2]) end},
+    rain = {name = "Healing Rain", cost = 2, anim = "cast", once = true, v = {{7, 6}, {10, 8}, {13, 11}},
+        text = "Heal {1} health. Gain {2} Guard.", play = function(E, b, v) E.Heal(b, v[1]); E.Guard(b, v[2]) end},
+    stormt = {name = "Storm Totem", cost = 2, anim = "cast", last = true, totem = true, v = {{2}, {3}, {4}},
+        text = "Each time you use an ability, deal {d1} Nature damage to a random enemy.",
+        play = function() end, used = function(E, b, v) local i = other(E, b); if i then E.Hit(b, i, v[1], "nature") end end},
+    rock = {name = "Rockbiter", cost = 1, aim = true, school = "phys", anim = "attack", v = {{5, 4}, {7, 6}, {9, 9}},
+        text = "Deal {d1} damage. Gain {2} Guard.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys"); E.Guard(b, v[2]) end},
+    fury = {name = "Totemic Fury", cost = 1, aim = true, school = "nature", anim = "cast", v = {{5, 4}, {7, 5}, {9, 7}},
+        text = "Deal {d1} Nature damage, {2} more for each totem you have.",
+        play = function(E, b, v, t)
+            local n = 0
+            for _, x in ipairs(b.last) do if D.CARDS[x.id].totem then n = n + 1 end end
+            E.Hit(b, t, v[1] + v[2] * n, "nature")
+        end},
+    static = {name = "Static Charge", cost = 0, anim = "cast", once = true, v = {{1, 1}, {1, 2}, {2, 2}},
+        text = "Gain {1} Energy. Draw {2}.", play = function(E, b, v) E.Energy(b, v[1]); E.Draw(b, v[2]) end},
+    frost = {name = "Frost Shock", cost = 1, aim = true, school = "frost", anim = "cast", v = {{5, 1}, {8, 1}, {11, 2}},
+        text = "Deal {d1} Frost damage and apply {2} Chill.", play = function(E, b, v, t) E.Hit(b, t, v[1], "frost"); E.Chill(b, t, v[2]) end},
+    rift = {name = "Earthquake", cost = 3, school = "phys", anim = "attack", once = true, v = {{11, 2}, {15, 3}, {20, 4}},
+        text = "Deal {d1} damage to all enemies. Every later hit on them does {2} more.",
+        play = function(E, b, v) E.HitAll(b, v[1], "phys"); for i in ipairs(b.e) do E.Sunder(b, i, v[2]) end end},
+    pack = {name = "Call the Pack", cost = 1, anim = "cast", v = {{2}, {2}, {3}},
+        text = "Put {1} Wolf Bites, which cost 0, in your hand.", play = function(E, b, v, t, x, n, rank) E.Make(b, "wolf", v[1], rank) end},
+    wolf = {name = "Wolf Bite", cost = 0, aim = true, school = "nature", anim = "cast", token = true, hold = true, v = {{4}, {6}, {8}},
+        text = "Deal {d1} Nature damage.", play = function(E, b, v, t) E.Hit(b, t, v[1], "nature") end},
+    rush = {name = "Wind Rush", cost = 1, aim = true, school = "phys", anim = "attack", hold = true, v = {{9}, {12}, {16}},
+        text = "Deal {d1} damage. Stays in hand until used.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys") end},
+    thorn = {name = "Thorn Totem", cost = 1, anim = "cast", last = true, totem = true, v = {{3}, {5}, {7}},
+        text = "When a monster hits you, it takes {d1} Nature damage.",
+        play = function() end, hurt = function(E, b, v, i) E.Hit(b, i, v[1], "nature") end},
+    eye = {name = "Eye of the Storm", cost = 2, anim = "cast", last = true, v = {{1}, {1}, {2}},
+        text = "Each turn, draw {1} more.", play = function() end, turn = function(E, b, v) E.Draw(b, v[1]) end},
+    -- Maelis
+    shot = {name = "Quick Shot", cost = 1, aim = true, school = "phys", anim = "attack", v = {{6}, {9}, {12}},
+        text = "Deal {d1} damage.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys") end},
+    side = {name = "Sidestep", cost = 1, anim = "cast", v = {{6}, {9}, {12}},
+        text = "Gain {1} Guard.", play = function(E, b, v) E.Guard(b, v[1]) end},
+    mark = {name = "Hunter's Mark", cost = 0, aim = true, anim = "cast", v = {{1}, {2}, {3}},
+        text = "Every later hit on it does {1} more.", play = function(E, b, v, t) E.Sunder(b, t, v[1]) end},
+    owl = {name = "Owl Strike", cost = 1, aim = true, school = "phys", anim = "cast", v = {{5, 1}, {7, 1}, {9, 2}},
+        text = "Deal {d1} damage and weaken it. Turns: {2}.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys"); E.Weaken(b, t, v[2]) end},
+    opening = {name = "Opening Shot", cost = 2, aim = true, school = "phys", anim = "attack", v = {{10, 8}, {14, 10}, {18, 14}},
+        text = "Deal {d1} damage, {2} more if it is at full health.",
+        play = function(E, b, v, t) E.Hit(b, t, v[1] + (b.e[t].hp >= b.e[t].max and v[2] or 0), "phys") end},
+    volley = {name = "Volley", cost = 1, school = "phys", anim = "attack", v = {{2}, {3}, {5}},
+        text = "Deal {d1} damage to all enemies twice.", play = function(E, b, v) E.HitAll(b, v[1], "phys"); E.HitAll(b, v[1], "phys") end},
+    barbed = {name = "Barbed Arrow", cost = 1, aim = true, school = "phys", anim = "attack", v = {{4, 4}, {5, 6}, {7, 8}},
+        text = "Deal {d1} damage and apply {2} Bleed.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys"); E.Dot(b, t, "bleed", v[2]) end},
+    firearrow = {name = "Fire Arrow", cost = 1, aim = true, school = "fire", anim = "attack", v = {{4, 3}, {6, 4}, {8, 6}},
+        text = "Deal {d1} Fire damage and apply {2} Burn.", play = function(E, b, v, t) E.Hit(b, t, v[1], "fire"); E.Dot(b, t, "burn", v[2]) end},
+    tumble = {name = "Tumble", cost = 1, anim = "cast", v = {{5}, {7}, {10}},
+        text = "Gain {1} Guard. Draw 1 card.", play = function(E, b, v) E.Guard(b, v[1]); E.Draw(b, 1) end},
+    screech = {name = "Owl Screech", cost = 1, school = "phys", anim = "cast", v = {{1, 3}, {2, 4}, {2, 8}},
+        text = "Deal {d2} damage to all enemies and weaken them. Turns: {1}.",
+        play = function(E, b, v) E.HitAll(b, v[2], "phys"); for i in ipairs(b.e) do E.Weaken(b, i, v[1]) end end},
+    pin = {name = "Pinning Shot", cost = 2, aim = true, school = "phys", anim = "attack", once = true, v = {{7}, {11}, {16}},
+        text = "Deal {d1} damage and stun it.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys"); E.Stun(b, t) end},
+    arrows = {name = "Rain of Arrows", cost = 3, school = "phys", anim = "attack", once = true, v = {{4}, {6}, {8}},
+        text = "Deal {d1} damage to all enemies three times.", play = function(E, b, v) for _ = 1, 3 do E.HitAll(b, v[1], "phys") end end},
+    nocked = {name = "Nocked Arrow", cost = 1, aim = true, school = "phys", anim = "attack", hold = true, v = {{9}, {12}, {16}},
+        text = "Deal {d1} damage. Stays in hand until used.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys") end},
+    night = {name = "Night Hunter", cost = 2, anim = "cast", last = true, v = {{3}, {5}, {7}},
+        text = "Each turn, the owl deals {d1} damage to the weakest enemy.",
+        play = function() end, turn = function(E, b, v)
+            local best
+            for i, e in ipairs(b.e) do if e.hp > 0 and (not best or e.hp < b.e[best].hp) then best = i end end
+            if best then E.Hit(b, best, v[1], "phys") end
+        end},
+    keen = {name = "Keen Eye", cost = 2, anim = "cast", last = true, v = {{1}, {1}, {2}},
+        text = "Each turn, every later hit on all enemies does {1} more.",
+        play = function() end, turn = function(E, b, v) for i in ipairs(b.e) do E.Sunder(b, i, v[1]) end end},
+    double = {name = "Double Shot", cost = 1, aim = true, school = "phys", anim = "attack", v = {{4}, {5}, {7}},
+        text = "Deal {d1} damage twice.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys"); E.Hit(b, t, v[1], "phys") end},
+    kill = {name = "Kill Shot", cost = 1, aim = true, school = "phys", anim = "attack", v = {{6}, {8}, {11}},
+        text = "Deal {d1} damage. Triple if it is below half health.",
+        play = function(E, b, v, t) E.Hit(b, t, v[1], "phys", b.e[t].hp * 2 < b.e[t].max and 3 or 1) end},
+    camo = {name = "Camouflage", cost = 1, anim = "cast", once = true, v = {{4, 1}, {7, 1}, {7, 2}},
+        text = "Gain {1} Guard. Dodge hits on you. Number of hits: {2}.", play = function(E, b, v) E.Guard(b, v[1]); E.Dodge(b, v[2]) end},
+    quiver = {name = "Full Quiver", cost = 1, anim = "cast", v = {{2}, {3}, {4}},
+        text = "Put {1} Loose Arrows, which cost 0, in your hand.", play = function(E, b, v, t, x, n, rank) E.Make(b, "arrow", v[1], rank) end},
+    arrow = {name = "Loose Arrow", cost = 0, aim = true, school = "phys", anim = "attack", token = true, hold = true, v = {{3}, {5}, {7}},
+        text = "Deal {d1} damage.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys") end},
+    rico = {name = "Ricochet", cost = 1, aim = true, school = "phys", anim = "attack", v = {{5}, {7}, {10}},
+        text = "Deal {d1} damage, then again to a random enemy.",
+        play = function(E, b, v, t) E.Hit(b, t, v[1], "phys"); local o = other(E, b); if o then E.Hit(b, o, v[1], "phys") end end},
+    snare = {name = "Snare Trap", cost = 1, anim = "cast", last = true, v = {{3, 2}, {5, 3}, {7, 4}},
+        text = "Each turn, the first monster to hit you takes {d1} damage and {2} Bleed.",
+        play = function() end, hurt = function(E, b, v, i, n) if n == 1 then E.Hit(b, i, v[1], "phys"); E.Dot(b, i, "bleed", v[2]) end end},
+    steady = {name = "Steady Aim", cost = 1, anim = "cast", once = true, v = {{2}, {3}, {4}},
+        text = "Gain {1} Power for this fight. Draw 1 card.", play = function(E, b, v) E.Power(b, v[1]); E.Draw(b, 1) end},
+    cloak = {name = "Feather Cloak", cost = 2, anim = "cast", once = true, v = {{10, 1}, {14, 1}, {18, 2}},
+        text = "Gain {1} Guard. This fight, +{2} Armor and resistances.",
+        play = function(E, b, v) E.Guard(b, v[1]); E.Toughen(b, v[2]) end},
+    tempest = {name = "Tempest", cost = 0, action = true, school = "nature", anim = "cast", v = {{5}, {7}, {9}},
+        text = "Deal {d1} Nature damage to all enemies twice.", play = function(E, b, v) E.HitAll(b, v[1], "nature"); E.HitAll(b, v[1], "nature") end},
+    drums = {name = "Ancestors' Drum", cost = 0, action = true, anim = "cast", v = {{8, 2}, {11, 2}, {14, 3}},
+        text = "Heal {1} health. Gain {2} Power.", play = function(E, b, v) E.Heal(b, v[1]); E.Power(b, v[2]) end},
+    dive = {name = "Owl Dive", cost = 0, action = true, aim = true, school = "phys", anim = "cast", v = {{10}, {14}, {18}},
+        text = "Deal {d1} damage and stun it.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys"); E.Stun(b, t) end},
+    hail = {name = "Arrow Storm", cost = 0, action = true, school = "phys", anim = "attack", v = {{6, 2}, {9, 2}, {12, 3}},
+        text = "Deal {d1} damage to all enemies. Draw {2} cards.", play = function(E, b, v) E.HitAll(b, v[1], "phys"); E.Draw(b, v[2]) end},
 }
-for _, id in ipairs(D.HERO_ORDER) do
+-- Epic heroes have to be earned. stats is the saved record of all runs.
+function D.Unlocked(id, stats)
+    if not D.HEROES[id].unlock then return true end
+    local n = 0
+    for _, r in pairs(stats.heroes) do if r.wins > 0 then n = n + 1 end end
+    return n >= 2
+end
+for id in pairs(D.HEROES) do
     for _, l in ipairs({D.HEROES[id].deck, D.HEROES[id].pool, D.HEROES[id].more, D.HEROES[id].actions}) do for _, c in ipairs(l) do D.CARDS[c].hero = id end end
 end
 
@@ -277,6 +435,10 @@ D.SLOTS = {"weapon", "helm", "chest", "boots", "trinket"}
 D.SLOT_NAMES = {weapon = "Weapon", helm = "Helm", chest = "Chest", boots = "Boots", trinket = "Trinket"}
 D.MAX_FORGE = 3
 D.ITEMS = {
+    totem = {slot = "weapon", name = "Carved Mace", s = {power = {1, 2, 3, 5}}, up = {power = 1}},
+    sticks = {slot = "weapon", name = "Storm Drums", s = {power = {1, 1, 2, 3}, health = {2, 6, 10, 16}}, up = {power = 1, health = 2}},
+    longbow = {slot = "weapon", name = "Pale Longbow", s = {power = {1, 2, 3, 5}}, up = {power = 1}},
+    recurve = {slot = "weapon", name = "Owlfeather Bow", s = {power = {1, 1, 2, 3}, health = {2, 6, 10, 16}}, up = {power = 1, health = 2}},
     axe = {slot = "weapon", name = "Broadaxe", s = {power = {1, 2, 3, 5}}, up = {power = 1}},
     maul = {slot = "weapon", name = "Spiked Maul", s = {power = {1, 1, 2, 3}, health = {2, 6, 10, 16}}, up = {power = 1, health = 2}},
     staff = {slot = "weapon", name = "Rimestaff", s = {power = {1, 2, 3, 5}}, up = {power = 1}},
@@ -303,7 +465,7 @@ D.ITEMS = {
     feather = {slot = "trinket", name = "Crow Feather", s = {feather = {1, 1, 2, 3}}, up = {feather = 1}, text = "Your Burn, Bleed and Poison are {feather} stronger."},
 }
 D.ITEM_ORDER = {"axe", "maul", "staff", "orb", "daggers", "claws", "helm_fire", "helm_frost", "helm_nature", "helm_shadow", "chest_fire", "chest_frost",
-    "chest_nature", "chest_shadow", "boots_iron", "boots_frost", "boots_nature", "boots_shadow", "fang", "heart", "drum", "tooth", "thorn", "feather"}
+    "chest_nature", "chest_shadow", "boots_iron", "boots_frost", "boots_nature", "boots_shadow", "fang", "heart", "drum", "tooth", "thorn", "feather", "totem", "sticks", "longbow", "recurve"}
 
 ---------------------------------------------------------------------------
 -- Monsters. They repeat their moves in order, starting anywhere.
