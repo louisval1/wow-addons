@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0-dev8
+
+- About 20 MB less on disk at the same picture quality: the frames of the heroes, monsters and gear share fewer, fuller pictures. Delete the old ProjectX folder before you copy this one in, or the old pictures stay behind.
+
 ## 0.6.0-dev7
 
 Two independent reviews, a game designer's and an interface designer's, and everything they found.

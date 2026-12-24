@@ -380,6 +380,12 @@ local FOOT = 490 / 512
 local IDLE = {0, 1, 2, 1}
 local WORN = {"body", "boots", "chest", "trinket", "helm", "weapon"} -- drawn in this order
 
+-- Shows one frame, {width, height, place in its cell (2), place in its picture (2), picture}.
+local function cut(t, q)
+    local s = ns.SHEETS[q[7]]
+    if t.sheet ~= q[7] then t.sheet = q[7]; W.Pic(t, q[7]) end
+    t:SetTexCoord(q[5] / s[1], (q[5] + q[1]) / s[1], q[6] / s[2], (q[6] + q[2]) / s[2])
+end
 function W.Figure(parent)
     local f = {x = 0, y = 0, dx = 0, dy = 0, t = 0, alpha = 1, want = 1, flash = 0, shake = 0, squash = 0, trail = 0, gear = {}}
     f.level = parent:GetFrameLevel()
@@ -398,7 +404,7 @@ function W.Figure(parent)
         for _, t in ipairs(p) do t:SetDrawLayer(t == p[1] and "ARTWORK" or "OVERLAY", k); t:Hide() end
         return p
     end
-    f.pieces = {}
+    f.pieces, f.ready = {}, {}
     for i, slot in ipairs(WORN) do f.pieces[slot] = pair(i - 1) end
 
     function f:Set(id, x, y, side, k)
@@ -417,10 +423,16 @@ function W.Figure(parent)
     function f:Tint(r, g, b) for _, p in pairs(self.pieces) do p[1]:SetVertexColor(r, g, b) end end
     function f:Sheets()
         self.gear.body = ns.LOOKS[self.look]
-        for slot, c in pairs(self.gear) do
-            for _, t in ipairs(self.pieces[slot]) do W.Pic(t, c.tex) end
-        end
         self.frame = nil
+        -- all the pictures this figure needs are loaded now, unseen, so that no frame waits for its own later
+        local need, n = {}, 0
+        for _, c in pairs(self.gear) do for i = 1, 16 do if c[i] then need[c[i][7]] = true end end end
+        for name in pairs(need) do
+            n = n + 1
+            self.ready[n] = self.ready[n] or W.Tex(parent, nil, 0, 0, 1, 1, "BACKGROUND")
+            W.Pic(self.ready[n], name); self.ready[n]:SetAlpha(0.01); self.ready[n]:Show()
+        end
+        for i = n + 1, #self.ready do self.ready[i]:Hide() end
     end
     -- Puts the hero's gear on the figure. gear = {slot = item}, as the run keeps it.
     function f:Wear(gear)
@@ -491,19 +503,17 @@ function W.Figure(parent)
             local q = g and g[n + 1]
             p.q, p.cell = q, g and 512 * (n < 8 and g.a or g.b)
             p[1]:SetShown(self.on and q ~= nil)
-            if q then for _, t in ipairs(p) do t:SetTexCoord(q[1] / g.w, (q[1] + q[3]) / g.w, q[2] / g.h, (q[2] + q[4]) / g.h) end end
+            if q then for _, t in ipairs(p) do cut(t, q) end end
         end
     end
     function f:Ghost(x)
         local g = self.ghosts[self.nextGhost or 1]
         self.nextGhost = (self.nextGhost or 1) % 3 + 1
-        local look = self.gear.body
         local q, cell = self.pieces.body.q, self.pieces.body.cell
-        W.Pic(g, look.tex)
-        g:SetTexCoord(q[1] / look.w, (q[1] + q[3]) / look.w, q[2] / look.h, (q[2] + q[4]) / look.h)
+        cut(g, q)
         local s = self.size * (self.frame > 7 and ns.BIG[self.id] or 1)
-        g:ClearAllPoints(); g:SetSize(q[3] / cell * s, q[4] / cell * s)
-        g:SetPoint("TOPLEFT", parent, "TOPLEFT", x - s / 2 + q[5] / cell * s, -(self.y - self.dy + s * (1 - FOOT) - s + q[6] / cell * s))
+        g:ClearAllPoints(); g:SetSize(q[1] / cell * s, q[2] / cell * s)
+        g:SetPoint("TOPLEFT", parent, "TOPLEFT", x - s / 2 + q[3] / cell * s, -(self.y - self.dy + s * (1 - FOOT) - s + q[4] / cell * s))
         g.life = 0.5
         g:Show()
     end
@@ -551,8 +561,8 @@ function W.Figure(parent)
             if q then
                 local kx, ky = sx / pr.cell, sy / pr.cell
                 for _, t in ipairs(pr) do
-                    t:ClearAllPoints(); t:SetSize(q[3] * kx, q[4] * ky)
-                    t:SetPoint("TOPLEFT", parent, "TOPLEFT", left + q[5] * kx, -(top + q[6] * ky))
+                    t:ClearAllPoints(); t:SetSize(q[1] * kx, q[2] * ky)
+                    t:SetPoint("TOPLEFT", parent, "TOPLEFT", left + q[3] * kx, -(top + q[4] * ky))
                 end
                 pr[1]:SetAlpha(self.alpha); pr[2]:SetAlpha(self.flash * 0.8 * self.alpha)
             end

@@ -2,7 +2,7 @@
 #   python3 tools/art.py [step ...]     sprites cards gear scenes chrome (default: all)
 # Then: python3 tools/blp.py Media && find Media -name '*.tga' ! -name icon.tga -delete
 # Art that hasn't been painted yet becomes a plain stand-in and is listed.
-import multiprocessing, os, sys
+import io, multiprocessing, os, re, sys, tempfile
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw
 from scipy import ndimage as nd
@@ -26,7 +26,10 @@ SLID = {("fig", "goblin"): {6: 9}, ("fig", "hexer"): {6: 19}, ("fig", "ogre"): {
 # attack sheets are painted smaller, so that the lunges fit: how much
 REACH = {"krugga": .81, "gnoll": .73, "golem": .76, "gate": 1, "ogre": .81, "goblin": .85, "spinner": .85, "wight": .85, "hexer": .85, "bell": 1, "kiln": 1, "heron": 1,
          "stalker": .79, "shaman": .90, "treant": .85, "hydra": .82, "selwyn": .77, "tazji": .85, "orrun": .79, "maelis": .81}
+CUT = tempfile.mkdtemp(prefix="px-cut-") # the trimmed frames on their way into the shared pictures
+TRIES = int(os.environ.get("TRIES", 12)) # how many orders of packing are tried
 PAINTED_FOOT = 470 # the line the feet stand on in a painted cell
+CHARMS = ("fang", "heart", "drum", "tooth", "thorn", "feather")
 LOOSE = {"selwyn"} # heroes whose own clothes are wider than the armour
 SECOND = {"krugga": "maul", "selwyn": "orb", "tazji": "claws", "orrun": "sticks", "maelis": "recurve"} # the weapon each hero does not start with
 # where the ground lies in each scene, brought to the same height in all fights
@@ -176,8 +179,9 @@ SHAPES = sorted(((w, h) for w in (256, 512, 1024, 2048) for h in (256, 512, 1024
 
 
 def pack(frames, name, least=.84):
-    """Trims sixteen frames, given as (picture, size, middle), and packs them into the smallest picture that holds them.
-    Nothing is stored larger than it was painted, and nothing below `least` of that. Returns the Lua numbers: a and b =
+    """Trims sixteen frames, given as (picture, size, middle), and sets them aside for bundle(), which packs them together
+    with others. Their size is what fits the smallest picture of their own, never larger than they were painted and never
+    below `least` of that. Returns the Lua numbers, with marks where bundle() fills in the picture and the places: a and b =
     the scale of frames 0-7 and 8-15, then for each frame its place in the picture, its size and its place in the scaled cell."""
     caps = [min(1, 1 / next((f[1] for f in frames[h:h + 8] if f is not None), 1)) for h in (0, 8)]
     def cut(s):
@@ -199,15 +203,74 @@ def pack(frames, name, least=.84):
         spots = fits(sizes(got), W, H)
         if spots: break
         s -= .01
-    sheet = np.zeros((H, W, 4), np.uint8)
     lua = []
     for i, (ox, oy, pic) in sorted(got.items()):
-        (x, y), (h, w) = spots[i], pic.shape[:2]
-        sheet[y:y + h, x:x + w] = pic
-        lua.append("[%d] = {%d, %d, %d, %d, %d, %d}" % (i + 1, x, y, w, h, ox, oy))
-    save(Image.fromarray(sheet), name)
-    print("%-32s %4d x %-4d stored at %3d%% of the painted size" % (name, W, H, round(s * 100)))
-    return 'tex = "%s", w = %d, h = %d, a = %.4f, b = %.4f, %s' % (name, W, H, caps[0] * s, caps[1] * s, ", ".join(lua))
+        h, w = pic.shape[:2]
+        lua.append("[%d] = {%d, %d, %d, %d, @%s:%d@}" % (i + 1, w, h, ox, oy, name, i))
+    np.savez(os.path.join(CUT, name), **{str(i): g[2] for i, g in got.items()})
+    print("%-32s stored at %3d%% of the painted size" % (name, round(s * 100)))
+    return 'a = %.4f, b = %.4f, %s' % (caps[0] * s, caps[1] * s, ", ".join(lua))
+
+
+def blocks(w, h): return (w + 5) // 4 * 4, (h + 5) // 4 * 4 # room for a picture in whole blocks of four pixels, as textures are compressed
+
+
+def bundle(job):
+    """Packs the trimmed frames of one group (a hero with all gear, or the monsters) into as few and as full pictures as
+    it can. Frames that are the same are stored once. Returns what replaces the marks, and the size of each picture."""
+    group, looks = job
+    pics, same, first = {}, {}, {}
+    for n in looks:
+        for i, p in np.load(os.path.join(CUT, n + ".npz")).items():
+            key = (p.shape, p.tobytes())
+            same[n, i] = first.setdefault(key, (n, i))
+            if same[n, i] == (n, i): pics[n, i] = p
+    room = {k: blocks(p.shape[1], p.shape[0]) for k, p in pics.items()}
+    def area(keys): return sum(room[k][0] * room[k][1] for k in keys)
+    def tight(keys, W, H): return fits({k: (room[k][0] - 2, room[k][1] - 2) for k in keys}, W, H) if area(keys) <= W * H else None
+    rng, best = np.random.default_rng(1), None
+    for turn in range(TRIES):
+        order = sorted(looks, key=lambda n: -area([k for k in pics if k[0] == n]) * (rng.uniform(.3, 3) if turn else 1))
+        left, sheets = [k for n in order for k in sorted(pics, key=lambda k: -max(room[k])) if k[0] == n], []
+        while left:
+            whole = next((s for s in SHAPES if tight(left, *s)), None)
+            if whole: # the rest, in one picture or in two smaller ones, whichever takes less room
+                pairs = sorted((a[0] * a[1] + b[0] * b[1], a, b) for a in SHAPES for b in SHAPES if a[0] * a[1] >= b[0] * b[1])
+                for total, a, b in pairs:
+                    if total >= whole[0] * whole[1] or total * .96 < area(left): continue
+                    inside = []
+                    for k in left:
+                        if tight(inside + [k], *a): inside.append(k)
+                    rest = [k for k in left if k not in set(inside)]
+                    if tight(rest, *b) is not None: sheets += [(a, inside), (b, rest)]; break
+                else: sheets.append((whole, left))
+                break
+            lo, hi = 0, len(left) # the most frames in order that fit, then any small ones of the next looks in the gaps
+            while hi - lo > 1:
+                mid = (lo + hi) // 2
+                if tight(left[:mid], *SHAPES[-1]): lo = mid
+                else: hi = mid
+            inside = left[:lo]
+            near = {n for n in order if n in {k[0] for k in left[lo:lo + (24 if group == "foes" else 999)]}}
+            misses = 0
+            for k in sorted((k for k in left[lo:] if k[0] in near), key=lambda k: -max(room[k])):
+                if misses > 30 or area(inside) > .97 * SHAPES[-1][0] * SHAPES[-1][1]: break
+                if tight(inside + [k], *SHAPES[-1]): inside.append(k)
+                else: misses += 1
+            sheets.append((SHAPES[-1], inside))
+            left = [k for k in left if k not in set(inside)]
+        total = sum(w * h for (w, h), _ in sheets)
+        if best is None or total < best[0]: best = (total, sheets)
+    places, sizes = {}, {}
+    for s, ((W, H), inside) in enumerate(best[1]):
+        name, sheet = "%s_%d" % (group, s + 1), np.zeros((H, W, 4), np.uint8)
+        for k, (x, y) in tight(inside, W, H).items():
+            sheet[y:y + pics[k].shape[0], x:x + pics[k].shape[1]] = pics[k]
+            places[k] = '%d, %d, "%s"' % (x, y, name)
+        sizes[name] = (W, H)
+        save(Image.fromarray(sheet), name)
+        print("%-10s %4d x %-4d %3d%% full, %d frames" % (name, W, H, 100 * area(inside) / W / H, len(inside)))
+    return {"%s:%s" % k: places[v] for k, v in same.items()}, sizes
 
 
 def film(fa, fb, a, b): return [(f, k, mids[i]) for fr, (k, mids) in ((fa, a), (fb, b)) for i, f in enumerate(fr)]
@@ -215,8 +278,14 @@ def film(fa, fb, a, b): return [(f, k, mids[i]) for fr, (k, mids) in ((fa, a), (
 
 def sprites():
     with multiprocessing.Pool(4) as pool: done = dict(zip(FIGS, pool.map(figure, FIGS)))
+    names = [f[:-4] for f in sorted(os.listdir(CUT))]
+    owner = lambda n: next((h for h in HEROES if n.split("_")[1] == h), "foes")
+    groups = [(g, [n for n in names if owner(n) == g]) for g in HEROES + ["foes"]]
+    marks, sizes = {}, {}
+    with multiprocessing.Pool(4) as pool:
+        for m, s in pool.imap_unordered(bundle, groups[::-1]): marks.update(m); sizes.update(s)
     fill, big, worn = ({n: done[n][k] for n in FIGS if done[n][k] is not None} for k in range(3))
-    write(fill, big, worn, {look: v for n in FIGS for look, v in done[n][3].items()})
+    write(fill, big, worn, {look: v for n in FIGS for look, v in done[n][3].items()}, marks, sizes)
 
 
 def figure(name):
@@ -230,18 +299,23 @@ def figure(name):
     return tall * ka, big, wear(name, fa, fb, (ka, ma), (kb, mb), cells("trinkets"), looks) if name in HEROES else None, looks
 
 
-def write(fill, big, worn, looks):
-    with open(os.path.join(HERE, "../Art.lua"), "w") as f:
+def write(fill, big, worn, looks, marks, sizes):
+    text = io.StringIO()
+    with text as f:
         f.write("-- Written by tools/art.py: how the painted figures and the gear cut for them fit together.\nlocal ADDON, ns = ...\n")
         f.write("-- how tall each first frame is in its 512 cell, and how much larger the attack sheet is drawn\n")
         f.write("ns.FILL = {%s}\n" % ", ".join("%s = %d" % (n, round(v)) for n, v in fill.items()))
         f.write("ns.BIG = {%s}\n" % ", ".join("%s = %.4f" % (n, v) for n, v in big.items()))
-        f.write("-- every figure, frame by frame: place in its picture, size, place in its cell; a and b = the scale of frames 1-8 and 9-16\nns.LOOKS = {\n")
+        f.write("-- the pictures that hold the frames, with their size: those of one hero, or those of the monsters, share a few\n")
+        f.write("ns.SHEETS = {%s}\n" % ", ".join("%s = {%d, %d}" % (n, *s) for n, s in sorted({**sizes, **{"charm_" + c: (128, 128) for c in CHARMS}}.items())))
+        f.write("-- every figure, frame by frame: size, place in its cell, place in its picture, picture; a and b = the scale of frames 1-8 and 9-16\nns.LOOKS = {\n")
         f.write("".join("    %s = {%s},\n" % x for x in looks.items()) + "}\n")
         f.write("-- each piece of gear in the same way\nns.WORN = {\n")
         for n in HEROES:
             f.write("    %s = {\n" % n + "".join("        %s = %s,\n" % (k, v if v == "true" else "{%s}" % v) for k, v in worn[n].items()) + "    },\n")
         f.write("}\n")
+        lua = re.sub("@([^@]+)@", lambda m: marks[m[1]], f.getvalue())
+    open(os.path.join(HERE, "../Art.lua"), "w").write(lua)
 
 
 def wear(name, fa, fb, a, b, charms, looks):
@@ -306,12 +380,12 @@ def wear(name, fa, fb, a, b, charms, looks):
             xs, ys = xs[near], ys[near]
             low_ = np.percentile(ys, 96); row = xs[ys > low_ - 26]
             belt.append((int(np.median(row)), int(low_)))
-        for n, item in enumerate(("fang", "heart", "drum", "tooth", "thorn", "feather")):
+        for n, item in enumerate(CHARMS):
             x0, y0, x1, y1 = box(charms[n])
             pic = Image.fromarray(charms[n][y0:y1, x0:x1]); size = 66
             pic = pic.resize((round(pic.width * size / pic.height), size), Image.LANCZOS)
             sheet = Image.new("RGBA", (128, 128)); sheet.paste(pic, (0, 0)); save(sheet, "charm_" + item)
-            out[item] = 'tex = "charm_%s", w = 128, h = 128, a = 1, b = 1, ' % item + ", ".join("[%d] = {0, 0, %d, %d, %d, %d}" % (i + 1, pic.width, size, bx - pic.width // 2, by - 8) for i, (bx, by) in enumerate(belt))
+            out[item] = 'a = 1, b = 1, ' + ", ".join('[%d] = {%d, %d, %d, %d, 0, 0, "charm_%s"}' % (i + 1, pic.width, size, bx - pic.width // 2, by - 8, item) for i, (bx, by) in enumerate(belt))
     return out
 
 
