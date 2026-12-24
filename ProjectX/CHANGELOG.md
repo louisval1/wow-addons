@@ -13,7 +13,7 @@ Safer and clearer
 - A card, a special move or End turn clicked while a card still plays goes next. The window stays where you put it.
 - Keys pressed to hurry a fight never reach your character. `/px keys` turns the game's keys off.
 - Four short tips in the first fight, a new How to play page, and keys: 1 to 8, 9 and 0, Tab and Space.
-- The M button turns off flashes, shaking, sliding pictures and moving backgrounds.
+- The Calm button turns off flashes, shaking, sliding pictures and moving backgrounds.
 
 New
 - Four new bosses: Ossavel, the Bell Wyrm, waits at the summit. The Hungry Gate takes the place of the two-headed ogre. The Kiln Widow and Old Stilts share the other two boss stops with the Hungry Gate and Threejaw.
