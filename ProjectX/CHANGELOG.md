@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0-dev14
+
+- Fenna's attack is repainted: her staff stays in the same hand as when she stands, and she no longer seems to have an arm too many.
+
 ## 0.6.0-dev13
 
 - Two new heroes, both open from the start. Each has 24 abilities, two special moves, two weapons and all four armor sets painted on.

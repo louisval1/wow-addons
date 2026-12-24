@@ -31,7 +31,7 @@ TRIES = int(os.environ.get("TRIES", 12)) # how many orders of packing are tried
 PAINTED_FOOT = 470 # the line the feet stand on in a painted cell
 CHARMS = ("fang", "heart", "drum", "tooth", "thorn", "feather")
 LOOSE = {"selwyn", "fenna"} # heroes whose own clothes are wider than the armour
-BELT = {"fenna": {2: (149, 281), 5: (190, 345), 13: (170, 345)}} # frames whose reaching arm hides where the belt is: its painted place
+BELT = {"fenna": {2: (149, 281), 5: (190, 345), 13: (188, 345)}} # frames whose reaching arm hides where the belt is: its painted place
 HEM = {"fenna": {2: 272}} # frames of which the legs were redrawn a little aside: chest pieces end above this painted line
 SECOND = {"krugga": "maul", "selwyn": "orb", "tazji": "claws", "orrun": "sticks", "maelis": "recurve", "dorrin": "mattock", "fenna": "sickle"} # the weapon each hero does not start with
 # where the ground lies in each scene, brought to the same height in all fights
