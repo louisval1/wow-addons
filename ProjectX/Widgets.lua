@@ -278,7 +278,7 @@ local WORDS = {
     {"[Ww]eaken", "Weakened", "Its hits do a quarter less."},
     {"[Mm]ark", "Marked", "Every hit on it does that much more, for the whole fight."},
     {"[Ii]dol", "Idol", "Stands beside you for the whole fight and acts each turn. Woken, it acts at once: Storm and Thorn Idols then strike a random monster."},
-    {"Power", "Power", "Added to every hit. Twice for an ability that costs 2 and hits one monster, half for many small hits."},
+    {"Power", "Power", "Added to every hit. Twice for an ability that costs 2 and is aimed at one monster, half for many small hits."},
 }
 -- What the symbols of the hero's numbers stand for.
 function W.StatLines()

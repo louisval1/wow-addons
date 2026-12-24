@@ -130,16 +130,17 @@ end
 
 function M.Labels()
     local s = ns.db.settings
-    W.Font(M.calmB.label, 11); W.Font(M.soundB.label, 13)
+    W.Font(M.calmB.label, 13); W.Font(M.soundB.label, 13)
     M.speedB:Label(s.speed .. "x")
-    M.calmB:Label(s.calm and "|cff7dff5aCalm|r" or "|cff777777Calm|r")
-    M.soundB:Label(s.sound and "|cff7dff5aSnd|r" or "|cff777777Snd|r")
+    M.calmB:Label("Calm\n" .. (s.calm and "|cff7dff5aon|r" or "|cffb0a898off|r"))
+    M.soundB:Label("Snd\n" .. (s.sound and "|cff7dff5aon|r" or "|cffb0a898off|r"))
 end
 
 function M.Toggle()
     M.Create()
     M.reopen = nil -- opened or closed by hand: the end of combat changes nothing any more
     if M.window:IsShown() then M.window:Hide(); GameTooltip:Hide(); return end
+    M.rest:Hide(); M.Keys(true)
     M.window:Show()
     ns.Sound("open")
     M.Refresh()
@@ -237,6 +238,12 @@ function M.CreateBoxes(stage)
     shield:SetScript("OnMouseDown", function() M.held = math.max(M.held, 0.35) end) -- whoever is still hammering has not read the page yet
     shield:Hide()
     M.shield = shield
+    -- after real combat the game waits for a click: whoever is still pressing keys means the character
+    local rest = veil(stage, 95)
+    M.rest = rest
+    W.Title(rest, 44, W.GOLD, 268, 420, 1000, 60):SetText("Your real fight is over")
+    W.Text(rest, 24, W.CREAM, 268, 490, 1000, 40):SetText("Click to go on with the game")
+    rest:SetScript("OnMouseUp", function() rest:Hide(); M.Hold(0.4); M.Keys(true) end)
     local p = veil(stage, 80)
     M.picker = p
     local r = W.Frame(p, 148, 90, 1240, 850, 81)
@@ -275,11 +282,16 @@ end
 
 -- Keys, while the window is open and the character is not in combat. Whatever the
 -- game does not use goes on to the client.
-function M.Keys(on) if M.window and not (on and InCombatLockdown()) then M.window:EnableKeyboard(on and ns.db.settings.keys ~= false) end end
+function M.Keys(on) if M.window and not (on and InCombatLockdown()) then M.window:EnableKeyboard(on and not M.rest:IsShown() and ns.db.settings.keys ~= false) end end
+function M.Rest()
+    M.rest:Show(); M.Hold(0.6)
+    M.window:Show()
+end
 local OURS = {TAB = true, SPACE = true}
 for i = 0, 9 do OURS[tostring(i)] = true end
 function M.Key(w, key)
     if InCombatLockdown() then return end
+    if M.rest:IsShown() then w:SetPropagateKeyboardInput(true); return end
     local used = true
     if key == "ESCAPE" then
         if M.report and M.report:IsShown() then M.report:Hide()
@@ -885,7 +897,7 @@ function M.ShowLoot()
         if id then
             local have = run.ranks[id]
             local rank = E.NewRank(run, id)
-            c:Set(id, rank, E.Text(id, rank, nil, st), have and (rank > have and "Yours to Rank " .. rank or "Yours: Rank " .. have) or rank > 1 and "New, at Rank " .. rank or "New ability")
+            c:Set(id, rank, E.Text(id, rank, nil, st), have and (rank > have and "To Rank " .. rank or "Yours: Rank " .. have) or rank > 1 and "New, at Rank " .. rank or "New ability")
             c:Hot(false)
         end
     end
@@ -978,6 +990,13 @@ function M.CreateCamp(stage)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:AddLine(itemName(it))
             for _, l in ipairs(E.ItemText(it)) do GameTooltip:AddLine(l, 1, 1, 1) end
+            local slot = D.ITEMS[it.id].slot
+            local o = ns.db.run.gear[slot]
+            if o then
+                GameTooltip:AddLine("Instead of " .. itemName(o), 0.8, 0.76, 0.68)
+                if slot == "trinket" then for _, l in ipairs(E.ItemText(o)) do GameTooltip:AddLine(l, 0.8, 0.76, 0.68, true) end
+                else for _, x in ipairs(E.Compare(it, o)) do GameTooltip:AddLine(tint(x[2] > 0 and W.GREEN or W.RED, (x[2] > 0 and "+" or "") .. x[2] .. " " .. D.STAT_NAMES[x[1]])) end end
+            end
             GameTooltip:AddLine("Click to wear it. Shift + right-click to sell it for " .. E.Worth(it) .. " gold.", 0.6, 0.9, 1)
             GameTooltip:Show()
         end)
@@ -1110,6 +1129,7 @@ function M.CreateShop(stage)
     W.Title(p.text, 50, W.GOLD, 40, 16, 800, 62, "LEFT"):SetText("Merchant")
     W.Text(p.text, 19, W.CREAM, 330, 32, 900, 34, "LEFT"):SetText("Click a price to buy. Gear goes straight on, and your old piece goes in your bag.")
     p.items, p.cards, p.tags = {}, {}, {}
+    p.out = W.Text(p, 17, W.GOLD, 1070, 474, 440, 50)
     local function buy(kind, i)
         if E.Buy(ns.db.run, kind, i) then ns.Log("buy", kind); ns.Sound("pick"); M.Hold(0.35); M.ShowShop() end
     end
@@ -1138,11 +1158,16 @@ function M.CreateShop(stage)
         f.text = W.Text(f, 18, W.CREAM, 128, 62, 322, 104, "LEFT", "")
         f.text:SetJustifyV("TOP")
         f.buy = W.Button(f, "", 128, 178, 240, 50, function()
-            if w[1] ~= "forget" then buy(w[1]); return end
+            if w[1] ~= "forget" then buy(w[1], M.oil); return end
             M.PickCard("forget", function(id) if E.Forget(ns.db.run, id) then ns.Log("forget", id); ns.Sound("slain"); M.ShowShop() end end, E.FORGET_PRICE)
         end)
         p.wares[w[1]] = f
     end
+    M.oil = M.oil or "fire"
+    p.kind = W.Button(p.wares.oil, "", 376, 178, 88, 50, function()
+        for i, k in ipairs(E.OILS) do if k == M.oil then M.oil = E.OILS[i % #E.OILS + 1]; break end end
+        M.ShowShop()
+    end, true)
     p.strip = strip(p)
     p.camp = W.Button(p, "Hero and gear", 944, 926, 250, 72, function() M.inCamp = true; M.Refresh() end)
     p.camp:SetFrameLevel(14)
@@ -1167,12 +1192,14 @@ function M.ShowShop()
         if id then
             local have = run.ranks[id]
             local rank = E.NewRank(run, id)
-            c:Set(id, rank, E.Text(id, rank, nil, st), have and (rank > have and "Yours to Rank " .. rank or "Yours: Rank " .. have) or rank > 1 and "New, at Rank " .. rank or "New ability")
+            c:Set(id, rank, E.Text(id, rank, nil, st), have and (rank > have and "To Rank " .. rank or "Yours: Rank " .. have) or rank > 1 and "New, at Rank " .. rank or "New ability")
             c:Hot(false)
         end
         b:Label(id and price(run, E.CARD_PRICE) or "Sold")
         b:Enable2(id and run.gold >= E.CARD_PRICE or false)
     end
+    local out = (s.cards[1] or s.cards[2]) and E.Pushed(run)
+    p.out:SetText(out and "Either one takes the place of one " .. D.CARDS[out].name .. "." or "")
     local function ware(k, text, cost, sold, can)
         local f = p.wares[k]
         f.text:SetText(text)
@@ -1180,8 +1207,9 @@ function M.ShowShop()
         f.buy:Enable2(not sold and can ~= false and run.gold >= cost)
     end
     ware("heal", run.hp >= run.max and "You are at full health." or "Heal " .. math.min(run.max - run.hp, math.ceil(run.max * 0.25)) .. " health now. You have " .. run.hp .. " of " .. run.max .. ".", E.HEAL_PRICE, s.healed and "Used" or run.hp >= run.max and "Full health")
-    local oil = s.oil or run.oil
-    ware("oil", oil and "Your hits also count as " .. tint(D.SCHOOLS[oil].color, D.SCHOOLS[oil].name) .. " against weak spots, for the next fight only." or "None left.", E.OIL_PRICE, not s.oil and "Sold")
+    local oil = s.oil and M.oil or run.oil
+    p.kind:SetShown(s.oil and true or false); p.kind:Label("Change")
+    ware("oil", oil and tint(D.SCHOOLS[oil].color, D.SCHOOLS[oil].name) .. " oil: your hits do a quarter more damage to monsters weak to " .. D.SCHOOLS[oil].name .. ", in the next fight only." or "None left.", E.OIL_PRICE, not s.oil and "Sold")
     ware("forget", "Take one card out of your deck. A smaller deck brings your best abilities around sooner.", E.FORGET_PRICE, not s.forget and "Used" or #run.deck <= E.LEAST and "Deck too small")
     p.strip:Fill(run)
     p:Show()

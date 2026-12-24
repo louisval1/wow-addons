@@ -93,8 +93,9 @@ ev:SetScript("OnEvent", function(_, event)
         if M.report then M.report.box:ClearFocus() end
         if ns.db.settings.combatHide and M.window and M.window:IsShown() then M.reopen = true; M.window:Hide() end
     elseif event == "PLAYER_REGEN_ENABLED" then
+        if M.window and (M.reopen or M.window:IsShown()) then M.Rest() end
+        M.reopen = nil
         M.Keys(true)
-        if M.reopen then M.reopen = nil; if not M.window:IsShown() then M.window:Show() end end
     elseif event == "PLAYER_LOGOUT" then
         if ns.db.run and ns.db.run.b then ns.db.run.b.ev = {} end
     end

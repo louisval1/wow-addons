@@ -261,6 +261,7 @@ function E.MakeMap(run)
             if node.kind == "boss" then
                 node.foes, node.x, node.y = {D.BOSSES[s][E.Rand(run, #D.BOSSES[s])]}, 0, 0
                 if run.war >= 2 and s > 5 or run.war >= 6 then node.trait = trait() end
+                if s == 5 and node.trait == "furious" then node.trait = "hulking" end -- too much for a hero with four stops of gear
             elseif node.kind == "elite" then
                 local list = D.ELITES[D.Land(s)]
                 node.foes = {list[E.Rand(run, #list)]}
@@ -333,7 +334,7 @@ function E.NextStep(run)
     E.MakeRoads(run)
 end
 
-local OILS = {"fire", "frost", "nature", "shadow"}
+E.OILS = {"fire", "frost", "nature", "shadow"}
 function E.RestHeals(run) return min(run.max - run.hp, ceil(run.max * (run.war >= 3 and 0.3 or 0.45))) end
 function E.Take(run, i)
     local road = run.roads[i]
@@ -346,7 +347,7 @@ function E.Take(run, i)
     elseif road.kind == "merchant" then
         local q = max(2, D.Land(run.step))
         run.state = "shop"
-        run.shop = {items = rollItems(run, 3, q, min(4, q + 2)), cards = rollCards(run, 2), forget = true, oil = OILS[E.Rand(run, #OILS)]}
+        run.shop = {items = rollItems(run, 3, q, min(4, q + 2)), cards = rollCards(run, 2), forget = true, oil = true}
         for _, it in ipairs(run.shop.items) do it.price = 20 + it.q * 22 end
         return "merchant"
     elseif road.kind == "event" then
@@ -467,9 +468,9 @@ function E.Buy(run, kind, i)
         run.hp = min(run.max, run.hp + ceil(run.max * 0.25))
         s.healed = true
     elseif kind == "oil" then
-        if not s.oil or run.gold < E.OIL_PRICE then return end
+        if not s.oil or not i or run.gold < E.OIL_PRICE then return end
         run.gold = run.gold - E.OIL_PRICE
-        run.oil, s.oil = s.oil, nil
+        run.oil, s.oil = i, nil
     end
     return true
 end
@@ -514,7 +515,7 @@ function E.EndFight(run)
     local late = run.step > 5
     local l = {gold = 16 + E.Rand(run, 9) + run.step * 2}
     if road.kind == "boss" then l.gold = l.gold + 35; l.cards = rollCards(run, 3); l.items = rollItems(run, 3, 3, 4)
-    elseif road.kind == "elite" then l.gold = l.gold + 15; l.cards = rollCards(run, 3); l.items = rollItems(run, 3, late and 3 or 2, late and 4 or 3)
+    elseif road.kind == "elite" then l.gold = l.gold + 25; l.cards = rollCards(run, 3); l.items = rollItems(run, 3, late and 3 or 2, late and 4 or 3)
     elseif road.loot == "gear" then l.items = rollItems(run, 3, D.Land(run.step), late and 4 or 3)
     else l.gold = l.gold + 14; l.cards = rollCards(run, 3) end -- learning pays a little more, towards the training
     run.gold = run.gold + l.gold
@@ -657,7 +658,7 @@ function E.Worked(b, t, base, school, mult, id)
     if h.weak > 0 then n = n * 0.75 end
     if e then
         local d = D.FOES[e.id]
-        if d.weak == school or d.weak and d.weak == b.oil then n = n * 1.5 elseif d.tough == school then n = n * 0.67 end
+        if d.weak == school then n = n * 1.5 elseif d.weak and d.weak == b.oil then n = n * 1.25 elseif d.tough == school then n = n * 0.67 end
     end
     return max(0, floor(n))
 end
@@ -893,12 +894,13 @@ end
 -- The move after the one a monster is showing.
 function E.After(e)
     local d = D.FOES[e.id]
-    if e.half and e.woken and not e.halved then return e.half end
+    if e.half and e.woken and (not e.halved or e.again and e.move == d.loop) then return e.half end -- from then on it ends every round
     return (e.back or e.move) % (d.loop or #d.moves) + 1
 end
 local function advance(e)
     local to = E.After(e)
-    if to == e.half then e.back, e.halved = e.move, true else e.back = nil end
+    if to == e.half then e.back, e.halved, e.again = e.move, true, nil
+    else e.back = nil; if to == 1 then e.again = true end end
     e.move = to
 end
 

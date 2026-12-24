@@ -90,6 +90,14 @@ M.window:Hide(); F.Close(); M.Toggle(); settle()
 assert(ns.db.run.b.e[1].hp == hp and not F.Busy())
 mock.fire("PLAYER_REGEN_DISABLED"); assert(not M.window:IsShown())
 mock.fire("PLAYER_REGEN_ENABLED"); assert(M.window:IsShown())
+do -- keys still pressed for the character do nothing here until the player clicks
+    local b, on = ns.db.run.b, M.rest:IsShown()
+    local n, turn = b.played, b.turn
+    assert(on, "no pause after combat"); shot("94-rest")
+    for _ = 1, 8 do mock.advance(0.2, 0.05); M.Key(M.window, "1"); M.Key(M.window, "SPACE") end
+    assert(b.played == n and b.turn == turn, "a key from the real fight played a card")
+    M.rest:GetScript("OnMouseUp")(M.rest); assert(not M.rest:IsShown()); settle(); mock.advance(0.6, 0.05)
+end
 io.write("save, reopen and combat hiding ok\n")
 -- hammering the space bar plays one monster turn out, never the next turn as well; an idle turn asks first
 do
@@ -114,13 +122,22 @@ do
     end
     for speed = 1, 3 do ns.db.settings.speed = speed; if b.mine then for _, gap in ipairs({0.1, 0.15, 0.25}) do assert(round(gap) == 1, "a double-click played two cards") end end end
     ns.db.settings.speed = 1
-    if b.mine then assert(round(0.1) == 1, "a double-click played two cards"); assert(round(0.4) == 2, "the second card was lost") end
+    if b.mine then assert(round(0.1) == 1, "a double-click played two cards"); assert(round(0.45) == 1, "a slow double-click played two cards"); assert(round(0.6) == 2, "the second card was lost") end
     b.hand, b.h.energy = {}, 3
     for i = 1, 3 do b.hand[i] = D.HEROES[hero].deck[i == 2 and 4 or 1] end
     if b.mine then
         local n = b.played; F.frame:Hide(); F.b = nil; M.Refresh(); settle()
         M.Key(M.window, "1"); mock.advance(0.1, 0.05); M.Key(M.window, "2"); settle(); assert(b.played == n + 2, "two keys in a row are two cards")
-        local turn = b.turn; F.PlaySlot(1); mock.advance(0.35, 0.05); F.EndTurn(); settle(); assert(b.turn == turn + 1, "End turn was lost")
+        b.hand, b.h.energy, b.played = {}, 3, 0
+        for i = 1, 4 do b.hand[i] = D.HEROES[hero].deck[i == 2 and 4 or 1] end
+        F.frame:Hide(); F.b = nil; M.Refresh(); settle(); mock.advance(0.5, 0.05)
+        local turn = b.turn; for i, key in ipairs({"1", "2", "3", "SPACE"}) do if i > 1 then mock.advance(0.1, 0.05) end; M.Key(M.window, key) end
+        settle(); assert(b.turn == turn + 1 or F.sure, "a quick turn lost a key"); if b.turn == turn then assert(b.played == 3, "a quick turn lost a card") end
+        b.mine = b.mine and not b.over
+        if b.mine then F.queue = {}; b.h.hp, b.h.energy, b.played = b.h.max, 3, 1; mock.advance(1, 0.05); turn = b.turn; F.Unsure() end
+        b.hand = {}; for i = 1, 3 do b.hand[i] = D.HEROES[hero].deck[i == 2 and 4 or 1] end
+        F.frame:Hide(); F.b = nil; M.Refresh(); settle()
+        turn = b.turn; F.PlaySlot(1); mock.advance(0.35, 0.05); F.EndTurn(); settle(); assert(b.turn == turn + 1, "End turn was lost")
     end
 end
 -- the fullest screens: a champion with every effect, eight cards, and a turn that would kill

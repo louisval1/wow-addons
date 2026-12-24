@@ -10,16 +10,17 @@ Safer and clearer
 - Your own health bar shows what you are about to lose, Poison included. Pointing at a card shows what it will do to every bar.
 - Pointing at a monster explains its next two moves and everything on it. Pointing at a card explains the words on it.
 - Cards always say if they are one use or lasting, also as a reward and at the merchant. Prices you can't pay say how much is missing.
-- A card, a special move or End turn clicked while a card still plays goes next. The window stays where you put it.
+- When a real fight ends the game waits for a click, so keys meant for your character never play a card.
+- Cards, special moves and End turn chosen while a card still plays wait in line, and every card shows its number key. The window stays where you put it.
 - Keys pressed to hurry a fight never reach your character. `/px keys` turns the game's keys off.
 - Four short tips in the first fight, a new How to play page, and keys: 1 to 8, 9 and 0, Tab and Space.
 - The Calm button turns off flashes, shaking, sliding pictures and moving backgrounds.
 
 New
 - Four new bosses: Ossavel, the Bell Wyrm, waits at the summit. The Hungry Gate takes the place of the two-headed ogre. The Kiln Widow and Old Stilts share the other two boss stops with the Hungry Gate and Threejaw.
-- At half health every boss changes its plan. The last one has three ways to do so.
+- At half health every boss changes its plan, and keeps its new move for the rest of the fight. The last one has three ways to do so.
 - Feats: four abilities of each hero are earned by what you do in a fight.
-- Rests let you heal, train an ability or forget one. The merchant sells bandages and weapon oil.
+- Rests let you heal, train an ability or forget one. The merchant sells bandages and the weapon oil of your choice.
 
 Rules
 - Many abilities, traits and places have new names, and several abilities work differently, so that the game is its own.

@@ -176,7 +176,7 @@ local function play(hero, how, seed, war)
             E.Leave(run)
         else
             if run.shop.items[1] then E.Buy(run, "item", 1) end
-            E.Buy(run, "heal"); E.Buy(run, "oil"); E.Forget(run, run.deck[1])
+            E.Buy(run, "heal"); E.Buy(run, "oil", E.OILS[E.Rand(run, #E.OILS)]); E.Forget(run, run.deck[1])
             E.NextStep(run)
         end
         assert(run.gold >= 0 and run.hp <= run.max)
