@@ -145,7 +145,7 @@ function W.Button(parent, label, x, y, w, h, onClick, small)
     function b:Enable2(v)
         self.on = v
         if not small then W.Pic(self.bg, v and "button" or "button_dim") end
-        self.label:SetAlpha(v and 1 or 0.45)
+        self.label:SetAlpha(v and 1 or 0.78)
         if not v then self.hot:Hide() end
     end
     return b
@@ -293,7 +293,7 @@ function W.Explain(card)
     if not d then return end
     GameTooltip:SetOwner(card, "ANCHOR_TOP", 0, 40)
     for _, x in ipairs(WORDS) do
-        if d[x[1]] or not FLAG[x[1]] and d.text:find(x[1]) then
+        if d[x[1]] or x[1] == "Power" and ns.Data.Share(card.id) == 2 or not FLAG[x[1]] and d.text:find(x[1]) then
             any = true
             GameTooltip:AddLine(x[2])
             GameTooltip:AddLine(x[3], 1, 1, 1, true)
@@ -350,7 +350,7 @@ end
 --   the attack: 8 ready, 9 wind-up, 10 full wind-up, 11 swing, 12 through, 13 impact, 14 follow-through, 15 recover
 -- Worn gear lies over them, piece by piece, as cut by tools/art.py.
 ---------------------------------------------------------------------------
-W.TALL = {krugga = 370, selwyn = 385, tazji = 360, gnoll = 300, spinner = 225, goblin = 230, wight = 345, hexer = 345, golem = 385, ogre = 400, skarn = 440, kiln = 420, heron = 450, bell = 390,
+W.TALL = {krugga = 370, selwyn = 385, tazji = 360, gnoll = 300, spinner = 225, goblin = 230, wight = 345, hexer = 345, golem = 385, ogre = 400, gate = 440, kiln = 420, heron = 450, bell = 390,
     stalker = 345, shaman = 330, treant = 400, hydra = 440, orrun = 385, maelis = 365}
 local FOOT = 490 / 512
 local IDLE = {0, 1, 2, 1}

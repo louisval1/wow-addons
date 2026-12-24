@@ -135,15 +135,21 @@ function E.NewRank(run, id) return max(run.ranks[id] or 1, run.step >= 5 and 2 o
 E.KEEP = 2
 function E.Pushed(run)
     local d, _, n = D.HEROES[run.hero].deck, E.Known(run)
-    local a, g = n[d[1]] or 0, n[d[4]] or 0
+    local function spare(id) return (n[id] or 0) - max(0, E.KEEP - (run.less and run.less[id] or 0)) end
+    local a, g = spare(d[1]), spare(d[4])
     local id = a >= g and d[1] or d[4]
-    return n[id] and n[id] > E.KEEP and id or nil
+    return max(a, g) > 0 and n[id] and id or nil
 end
 function E.Learn(run, id)
     local out = E.Pushed(run)
     if out then E.Drop(run, out) end
     run.ranks[id] = E.NewRank(run, id)
     run.deck[#run.deck + 1] = id
+end
+-- One forgotten by choice stays forgotten: fewer of it are kept from then on.
+function E.Lessen(run, id)
+    run.less = run.less or {}
+    run.less[id] = (run.less[id] or 0) + 1
 end
 -- The abilities in a deck, once each, in a steady order.
 function E.Known(run)
@@ -254,7 +260,7 @@ function E.MakeMap(run)
         for i, node in ipairs(col) do
             if node.kind == "boss" then
                 node.foes, node.x, node.y = {D.BOSSES[s][E.Rand(run, #D.BOSSES[s])]}, 0, 0
-                if run.war >= 2 and s > 5 then node.trait = trait() end
+                if run.war >= 2 and s > 5 or run.war >= 6 then node.trait = trait() end
             elseif node.kind == "elite" then
                 local list = D.ELITES[D.Land(s)]
                 node.foes = {list[E.Rand(run, #list)]}
@@ -280,7 +286,7 @@ end
 function E.MakeRoads(run)
     local s = run.step
     run.state, run.roads = "road", {}
-    if D.BOSSES[s] then run.hp = min(run.max, run.hp + ceil(run.max * E.BREATHER * (run.war < 4 and 1 or 0.5))) end
+    if D.BOSSES[s] and run.rested ~= s then run.rested = s; run.hp = min(run.max, run.hp + ceil(run.max * E.BREATHER * (run.war < 4 and 1 or 0.5))) end
     local before = s > 1 and run.path[s - 1] and run.map[s - 1][run.path[s - 1]]
     if before then for _, k in ipairs(before.to) do run.roads[#run.roads + 1] = run.map[s][k] end
     else for i, node in ipairs(run.map[s]) do run.roads[i] = node end end
@@ -393,6 +399,7 @@ function E.Practice(run, id)
 end
 function E.LetGo(run, id)
     if #run.deck <= E.LEAST or not E.Drop(run, id) then return end
+    E.Lessen(run, id)
     return "By morning you no longer reach for it. You forget one " .. D.CARDS[id].name .. "."
 end
 function E.FreeTrain(run)
@@ -421,6 +428,7 @@ end
 function E.FreeForget(run) -- a basic attack, or the oldest ability once those are gone
     local id = D.HEROES[run.hero].deck[1]
     if not E.Drop(run, id) then id = table.remove(run.deck, 1) end
+    E.Lessen(run, id)
     return D.CARDS[id].name
 end
 -- May this choice be picked? If not, why.
@@ -473,6 +481,7 @@ function E.Forget(run, id)
             table.remove(run.deck, i)
             run.gold = run.gold - E.FORGET_PRICE
             run.shop.forget = false
+            E.Lessen(run, id)
             return true
         end
     end
@@ -507,7 +516,7 @@ function E.EndFight(run)
     if road.kind == "boss" then l.gold = l.gold + 35; l.cards = rollCards(run, 3); l.items = rollItems(run, 3, 3, 4)
     elseif road.kind == "elite" then l.gold = l.gold + 15; l.cards = rollCards(run, 3); l.items = rollItems(run, 3, late and 3 or 2, late and 4 or 3)
     elseif road.loot == "gear" then l.items = rollItems(run, 3, D.Land(run.step), late and 4 or 3)
-    else l.cards = rollCards(run, 3) end
+    else l.gold = l.gold + 14; l.cards = rollCards(run, 3) end -- learning pays a little more, towards the training
     run.gold = run.gold + l.gold
     run.loot = l
     run.state = "loot"
@@ -548,14 +557,14 @@ function E.StartFight(run, road)
     local st = E.Stats(run)
     local b = {rng = run.rng, st = st, ranks = copy(run.ranks), turn = 0, ev = {}, hand = {}, discard = {}, draw = {}, e = {}, played = 0, step = run.step, kind = road.kind,
         h = {hp = run.hp, max = run.max, guard = 0, energy = 0, power = st.power, weak = 0, poison = 0, tough = 0, dodge = 0, spikes = 0, charge = min(E.CHARGE, min(E.CARRY, run.charge or 0) + st.drum)}, oil = run.oil, feat = {}, later = {},
-        hero = run.hero, from = run.hp, last = {}, held = {}, uses = {}, seen = {}}
+        hero = run.hero, early = run.war >= 7, from = run.hp, last = {}, held = {}, uses = {}, seen = {}}
     for _, id in ipairs(D.HEROES[run.hero].actions) do b.ranks[id] = D.Land(run.step) end
     local war = 1.23 + 0.037 * run.war
     local k = (road.kind == "boss" and 1 or 1 + 0.057 * (run.step - 1)) * war
     for i, id in ipairs(road.foes) do
         local d = D.FOES[id]
         local hp = floor(d.hp * k * (0.95 + E.Rand(b, 11) / 100) + 0.5)
-        b.e[i] = {id = id, uid = i, hp = hp, max = hp, k = k, guard = 0, power = 0, sunder = 0, bleed = 0, burn = 0, poison = 0, chill = 0, weak = 0, steady = 0, fed = 0,
+        b.e[i] = {id = id, uid = i, hp = hp, max = hp, k = run.war >= 8 and road.kind ~= "fight" and k * 1.1 or k, guard = 0, power = 0, sunder = 0, bleed = 0, burn = 0, poison = 0, chill = 0, weak = 0, steady = 0, fed = 0,
             move = d.boss and 1 or E.Rand(b, #d.moves), half = d.loop and d.loop + E.Rand(b, #d.moves - d.loop) or nil}
         if i == 1 and road.trait then
             local e = b.e[1]
@@ -643,7 +652,7 @@ end
 -- What a hit from the hero does, before the monster's Guard.
 function E.Worked(b, t, base, school, mult, id)
     local h, e = b.h, t and b.e[t]
-    local n = base + floor(h.power * (id and D.Share(id) or 1)) + (not b.fang and b.st.fang or 0) + (e and e.sunder or 0)
+    local n = base + floor(h.power * (id and D.Share(id) or 1)) + (id and not b.fang and b.st.fang or 0) + (e and e.sunder or 0)
     n = n * (mult or 1)
     if h.weak > 0 then n = n * 0.75 end
     if e then
@@ -672,7 +681,7 @@ local function damage(b, i, n, school, dot)
     local d = D.FOES[e.id]
     E.Say(b, {k = "hit", e = i, n = n - stop, stop = stop, school = school, dot = dot, wide = b.wide, mark = (d.weak == school or not dot and d.weak and d.weak == b.oil) and 1 or d.tough == school and -1 or 0})
     if e.hp <= 0 then slain(b, i)
-    elseif e.half and not e.woken and e.hp * 2 <= e.max then
+    elseif e.half and not e.woken and e.hp <= e.max * (b.early and 2 / 3 or 0.5) then
         e.woken = true
         E.Say(b, {k = "warn", text = d.wounded})
     end
@@ -681,7 +690,7 @@ function E.Hit(b, i, base, school, mult)
     local e = b.e[i]
     if not e or e.hp <= 0 then return end
     local n = E.Worked(b, i, base, school, mult, b.now)
-    b.fang = true
+    if b.now then b.fang = true end -- what works by itself leaves the fang alone
     E.Feat(b, "hit", n)
     damage(b, i, n, school)
     b.landed = (b.landed or 0) + 1

@@ -14,6 +14,16 @@ function M.FitWindow()
     M.window:SetScale(math.min(ns.db.settings.scale or most * 0.9, most * 0.98))
 end
 
+-- Where the window was left, in the screen's own units.
+function M.Place(w)
+    local at = ns.db.settings.at
+    w:ClearAllPoints()
+    if at then local k = w:GetScale(); w:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", at[1] / k, at[2] / k) else w:SetPoint("CENTER") end
+end
+local function remember(w)
+    local k = w:GetScale()
+    if w:GetLeft() then ns.db.settings.at = {w:GetLeft() * k, w:GetTop() * k} end
+end
 -- Drag the corner to resize; the top left corner stays where it is.
 local function grip(w, stage)
     local g = W.Frame(stage, W.WIDTH - 34, W.HEIGHT - 34, 34, 34, 92)
@@ -35,7 +45,7 @@ local function grip(w, stage)
         g.left, g.top = w:GetLeft() * s, w:GetTop() * s
         g:SetScript("OnUpdate", drag)
     end)
-    g:SetScript("OnMouseUp", stop)
+    g:SetScript("OnMouseUp", function() stop(); remember(w) end)
     g:SetScript("OnHide", stop)
     g:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
@@ -49,7 +59,6 @@ function M.Create()
     if M.window then return end
     local w = CreateFrame("Frame", "ProjectXFrame", UIParent)
     w:SetSize(W.WIDTH, W.HEIGHT)
-    w:SetPoint("CENTER")
     w:SetFrameStrata("HIGH")
     w:SetMovable(true)
     w:SetClampedToScreen(true)
@@ -57,6 +66,7 @@ function M.Create()
     w:SetClipsChildren(false)
     M.window = w
     M.FitWindow()
+    M.Place(w)
     tinsert(UISpecialFrames, "ProjectXFrame") -- Escape closes it
     W.Solid(w, -8, -8, W.WIDTH + 16, W.HEIGHT + 16, 0.06, 0.05, 0.05, 1, "BACKGROUND")
     W.Solid(w, -5, -5, W.WIDTH + 10, W.HEIGHT + 10, 0.6, 0.48, 0.28, 1, "BORDER")
@@ -83,7 +93,7 @@ function M.Create()
     drag:EnableMouse(true)
     drag:RegisterForDrag("LeftButton")
     drag:SetScript("OnDragStart", function() w:StartMoving() end)
-    drag:SetScript("OnDragStop", function() w:StopMovingOrSizing() end)
+    drag:SetScript("OnDragStop", function() w:StopMovingOrSizing(); remember(w) end)
 
     grip(w, stage)
 
@@ -122,8 +132,8 @@ function M.Labels()
     local s = ns.db.settings
     W.Font(M.calmB.label, 11); W.Font(M.soundB.label, 13)
     M.speedB:Label(s.speed .. "x")
-    M.calmB:Label(s.calm and "|cffffffffCalm|r" or "|cff777777Calm|r")
-    M.soundB:Label(s.sound and "|cffffffffSnd|r" or "|cff777777Snd|r")
+    M.calmB:Label(s.calm and "|cff7dff5aCalm|r" or "|cff777777Calm|r")
+    M.soundB:Label(s.sound and "|cff7dff5aSnd|r" or "|cff777777Snd|r")
 end
 
 function M.Toggle()
@@ -281,7 +291,7 @@ function M.Key(w, key)
     elseif not IsModifierKeyDown() and OURS[key] and (M.shield:IsShown() or GetTime() - (M.fought or -9) < 1.5 or F.frame:IsShown() and (M.box:IsShown() or M.help:IsShown())) then
         if M.shield:IsShown() then M.held = math.max(M.held, 0.35) end -- pressed for the fight: neither the game nor the character gets it
     elseif not F.b or not F.frame:IsShown() or M.box:IsShown() or M.help:IsShown() or M.report and M.report:IsShown() or M.shield:IsShown() or IsModifierKeyDown() then used = false
-    elseif key:match("^[1-8]$") then F.PlaySlot(tonumber(key))
+    elseif key:match("^[1-8]$") then F.PlaySlot(tonumber(key), key)
     elseif key == "9" then F.Act(1)
     elseif key == "0" then F.Act(2)
     elseif key == "TAB" then F.NextTarget()
@@ -306,7 +316,7 @@ local function lower(p, h)
     low:SetVertexColor(0.05, 0.08, 0.2)
 end
 -- A price, or how much gold is missing for it.
-local function price(run, c, what) return run.gold >= c and (what or "") .. c .. " gold" or c .. " gold, " .. c - run.gold .. " short" end
+local function price(run, c, what) return run.gold >= c and (what or "") .. c .. " gold" or c .. " gold, " .. "|cffff7a60" .. c - run.gold .. " short|r" end
 local function itemLines(it) return table.concat(E.ItemText(it), "\n") end
 local function tint(c, text) return string.format("|cff%02x%02x%02x%s|r", c[1] * 255, c[2] * 255, c[3] * 255, text) end
 local function itemName(it) return tint(D.QUALITY[it.q].color, E.ItemName(it)) end
@@ -502,6 +512,9 @@ function M.CreateRoad(stage)
     p:SetScript("OnMouseWheel", function(_, d) p.want = (p.want or p.scroll) - d * 260 end)
     p:SetScript("OnDragStart", function() p.grab = {GetCursorPosition() / p:GetEffectiveScale(), p.scroll} end)
     p:SetScript("OnDragStop", function() p.grab = nil end)
+    local x0
+    local function down() x0 = GetCursorPosition() / p:GetEffectiveScale() end
+    local function moved() return x0 and math.abs(GetCursorPosition() / p:GetEffectiveScale() - x0) > 8 end -- a pull, not a click
     p:SetScript("OnHide", function() p.grab = nil end)
     p.left = W.Button(p, "<", 1262, 852, 54, 60, function() p.want = (p.want or p.scroll) - 700 end)
     p.right = W.Button(p, ">", 1454, 852, 54, 60, function() p.want = (p.want or p.scroll) + 700 end)
@@ -540,7 +553,8 @@ function M.CreateRoad(stage)
             b.pic = W.Tex(b, not D.BOSSES[s] and "mapicons" or nil, 0, 0, size, size)
             b:SetScript("OnEnter", function() M.StopInfo(s, i) end)
             b:SetScript("OnLeave", function() M.StopInfo(nil) end)
-            b:SetScript("OnClick", function() M.Travel(s, i) end)
+            b:SetScript("OnMouseDown", down)
+            b:SetScript("OnClick", function() if not moved() then M.Travel(s, i) end; x0 = nil end)
             p.nodes[s][i] = b
         end
     end
@@ -677,7 +691,7 @@ function M.StopInfo(s, i)
         k.who:SetText(table.concat(names, " and "))
         k.lines:SetText("Attacks with " .. list(deals) .. "\nWeak to " .. list(weak) .. (r.trait and "\n\n" .. tint(W.GOLD, D.TRAITS[r.trait].name) .. ": " .. D.TRAITS[r.trait].text or ""))
         k.gets:SetText(r.kind == "boss" and (s == D.STEPS and "Win the run" or "Rare gear, an ability, lots of gold")
-            or r.kind == "elite" and "Better gear, an ability and extra gold" or r.loot == "gear" and "Reward: gear and gold" or "Reward: a new ability and gold")
+            or r.kind == "elite" and "Better gear, an ability and extra gold" or r.loot == "gear" and "Reward: gear and gold" or "Reward: a new ability and more gold")
     elseif r.kind == "rest" then
         k.who:SetText("Make camp")
         k.lines:SetText(run.hp >= run.max and "You are at full health. Train an ability for free, or forget a card." or "Heal " .. E.RestHeals(run) .. " health, train an ability for free, or forget a card.")
@@ -754,7 +768,7 @@ function M.FightDone()
             for _, id in ipairs(M.Heroes()) do if not before[id] and D.Unlocked(id, s) then run.newHero = id end end
             s.heroes[run.hero].wins = s.heroes[run.hero].wins - 1 -- counted with the rest below
             s.wins = s.wins + 1
-            if run.war == db.war and db.war < 5 then db.war = db.war + 1; run.unlocked = db.war; M.war = db.war end
+            if run.war == db.war and db.war < #D.WAR then db.war = db.war + 1; run.unlocked = db.war; M.war = db.war end
         end
         local r = s.heroes[run.hero] or {runs = 0, wins = 0, best = 0}
         s.heroes[run.hero] = r
@@ -785,7 +799,7 @@ local function itemPanel(p, x, y, onClick)
     b.item = W.Item(b, 111, 26, 108)
     b.name = W.Text(b, 21, W.CREAM, 14, 142, 302, 54)
     b.slot = W.Text(b, 16, W.DIM, 14, 194, 302, 22, "CENTER", "")
-    b.stats = W.Text(b, 19, W.GREEN, 18, 218, 294, 92, "CENTER", "")
+    b.stats = W.Text(b, 19, W.CREAM, 18, 218, 294, 92, "CENTER", "")
     b.old = W.Text(b, 15, W.DIM, 22, 300, 286, 104, "CENTER", "")
     if onClick then
         b:SetScript("OnEnter", function(self) self.glow:Show(); self.rim:SetShown(true) end)
@@ -1108,7 +1122,7 @@ function M.CreateShop(stage)
         local c = W.Card(p)
         c:SetPoint("TOPLEFT", p, "TOPLEFT", 1080 + (k - 1) * 222, -110)
         c:SetFrameLevel(12)
-        c:SetScript("OnEnter", function(self) self:Hot(true); W.Explain(self) end)
+        c:SetScript("OnEnter", function(self) W.Explain(self) end)
         c:SetScript("OnLeave", function(self) self:Hot(false); GameTooltip:Hide() end)
         p.cards[k] = c
         p.tags["c" .. k] = W.Button(p, "", 1080 + (k - 1) * 222, 412, 198, 52, function() buy("card", k) end)

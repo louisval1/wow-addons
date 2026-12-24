@@ -10,13 +10,13 @@ Safer and clearer
 - Your own health bar shows what you are about to lose, Poison included. Pointing at a card shows what it will do to every bar.
 - Pointing at a monster explains its next two moves and everything on it. Pointing at a card explains the words on it.
 - Cards always say if they are one use or lasting, also as a reward and at the merchant. Prices you can't pay say how much is missing.
-- A second card clicked while the first still plays goes next.
+- A card, a special move or End turn clicked while a card still plays goes next. The window stays where you put it.
 - Keys pressed to hurry a fight never reach your character. `/px keys` turns the game's keys off.
 - Four short tips in the first fight, a new How to play page, and keys: 1 to 8, 9 and 0, Tab and Space.
 - The M button turns off flashes, shaking, sliding pictures and moving backgrounds.
 
 New
-- Three new bosses: Ossavel, the Bell Wyrm, waits at the summit. The Kiln Widow and Old Stilts share the other two boss stops with Morrug (called Skarn before) and Threejaw.
+- Four new bosses: Ossavel, the Bell Wyrm, waits at the summit. The Hungry Gate takes the place of the two-headed ogre. The Kiln Widow and Old Stilts share the other two boss stops with the Hungry Gate and Threejaw.
 - At half health every boss changes its plan. The last one has three ways to do so.
 - Feats: four abilities of each hero are earned by what you do in a fight.
 - Rests let you heal, train an ability or forget one. The merchant sells bandages and weapon oil.
@@ -33,6 +33,8 @@ Rules
 - Written Twice waits for your next ability, also in a later turn. Night Owl and Patient Eyes act at once.
 - Last Word counts how empty your hand is. Free cards made in a fight get half of your Power. Borrowed Strength is one use. Tazji is a little tougher.
 - Pointing at a card no longer gives away which monster a random hit will strike.
+- Three more War Ranks, 6 to 8, each with its own twist.
+- Forgetting a basic ability is for good: fewer of it are kept from then on. Battles for an ability pay more gold.
 - The first boss is tougher. From turn 10 on monsters gain Power, so no fight goes on for ever.
 
 ## 0.6.0-dev6

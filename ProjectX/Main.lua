@@ -52,9 +52,8 @@ SlashCmdList.PROJECTX = function(msg)
         if M.window then M.FitWindow() end
         ns.Print("Window size " .. s.scale .. ".")
     elseif cmd == "reset" then
-        if M.window then M.window:ClearAllPoints(); M.window:SetPoint("CENTER") end
-        s.scale = nil
-        if M.window then M.FitWindow() end
+        s.scale, s.at = nil, nil
+        if M.window then M.FitWindow(); M.Place(M.window) end
     elseif cmd == "minimap" then
         s.minimap.hide = not s.minimap.hide
         ns.PlaceMinimap()

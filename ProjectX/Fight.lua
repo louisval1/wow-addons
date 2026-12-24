@@ -25,7 +25,7 @@ function F.Named(id, trait) return trait and D.TRAITS[trait].name .. " " .. shor
 ---------------------------------------------------------------------------
 -- Building
 ---------------------------------------------------------------------------
-local MARKS = {{"poison", "nature"}, {"burn", "fire"}, {"bleed", "phys"}, {"chill", "frost"}, {"sunder", "forge"}, {"weak", "shadow"}, {"power", "power"}, {"tough", "guard"}}
+local MARKS = {{"poison", "nature"}, {"burn", "fire"}, {"bleed", "phys"}, {"chill", "frost"}, {"sunder", "forge"}, {"weak", "shadow"}, {"power", "power"}, {"tough", "armor"}}
 
 local function plate(parent, wide, kind)
     local p = W.Frame(parent, 0, 0, wide, 130, 40, kind)
@@ -759,11 +759,18 @@ local function ready()
     if F.b.over then ns.Screens.FightDone(); return end
     if F.foesMoved then F.lock = F.clock + 0.45; F.Hand() end -- clicks meant to hurry the monsters must not play the next turn
     F.foesMoved = nil
-    local id = F.waiting
-    F.waiting = nil
-    if id then for i, x in ipairs(F.b.hand) do if x == id then F.used = nil; F.PlaySlot(i); return end end end
+    local next_ = F.waiting -- what was asked for while the last card still played
+    F.waiting, F.used = nil, next_ and -1 or F.used
+    if next_ then
+        F.rush = nil
+        if next_ == "end" then F.EndTurn(); return end
+        if type(next_) == "number" then F.Act(next_); return end
+        for i, x in ipairs(F.b.hand) do if x == next_ then F.PlaySlot(i); return end end
+    end
     under()
     F.Hover()
+    F.TipMeter()
+    if F.over and S.cards[F.over]:IsShown() then W.Explain(S.cards[F.over]) end
     if F.looking then F.Look(F.looking) elseif F.lookingHero then F.LookHero() end
 end
 -- True while a click or key still counts as hurrying. Hammering on keeps it so.
@@ -847,11 +854,13 @@ function F.Update(dt)
     tickFx(fast)
     for i, c in ipairs(S.cards) do -- the card under the mouse rises
         if c:IsShown() then
-            local want = c.y - (F.over == i and not busy() and 34 or 0)
+            local over = not busy() and F.over
+            local want = c.y - (over == i and 34 or 0)
+            local wx = c.x + (over and #F.b.hand > 6 and (i > over and 26 or i < over and -26) or 0) -- a full hand makes room for it
             if (c.late or 0) > 0 then c.late = c.late - dt * speed()
-            elseif math.abs(c.cy - want) > 0.2 or math.abs(c.cx - c.x) > 0.2 then
+            elseif math.abs(c.cy - want) > 0.2 or math.abs(c.cx - wx) > 0.2 then
                 local k = math.min(1, dt * 14)
-                c.cx, c.cy = c.cx + (c.x - c.cx) * k, c.cy + (want - c.cy) * k
+                c.cx, c.cy = c.cx + (wx - c.cx) * k, c.cy + (want - c.cy) * k
                 F.Place(c)
             end
         end
@@ -903,11 +912,14 @@ function F.Target(i)
     F.Aim(); F.Hand(); F.Hover()
 end
 
-function F.PlaySlot(slot)
+-- A choice made while the hero's own card still plays waits for it.
+local function mayWait() return busy() and F.b and F.b.mine and not F.foesMoved and not F.b.over end
+-- key: the key that was pressed, or nil for a click
+function F.PlaySlot(slot, key)
     local b = F.b
-    if F.clock - (F.used or -1) < 0.3 then return F.Rush() end -- the second half of a double-click
+    if F.clock - (F.used or -1) < 0.3 and key == F.usedKey then return F.Rush() end -- the second half of a double-click
     local c = S.cards[slot]
-    if busy() and b and b.mine and not F.foesMoved and c:IsShown() then
+    if mayWait() and c:IsShown() then
         F.waiting = c.id -- picked while the last one is still playing: it goes next
         c:Hot(true)
     end
@@ -920,7 +932,8 @@ function F.PlaySlot(slot)
         return
     end
     if not E.Play(b, slot, F.target) then return end
-    F.used = F.clock
+    F.used, F.usedKey = F.clock, key
+    GameTooltip:Hide()
     local used = ns.db.run.used
     used[id] = (used[id] or 0) + 1
     F.over = nil; F.Unsure()
@@ -931,6 +944,7 @@ end
 
 function F.Act(k)
     local b = F.b
+    if mayWait() and E.CanAct(b) then F.waiting = k end
     if early() then return end
     if not b or not b.mine then return end
     local id = D.HEROES[b.hero].actions[k]
@@ -957,6 +971,7 @@ end
 -- The question on the End turn button is off the table.
 function F.Unsure() F.sure = nil; S.finish:Label("End turn") end
 function F.EndTurn()
+    if mayWait() and F.waiting == nil then F.waiting = "end" end
     if early() then return end
     local b = F.b
     if not b or not b.mine then return end
@@ -1081,7 +1096,7 @@ function F.LookHero()
     if h.spikes > 0 then t[#t + 1] = W.Glyph("phys") .. "Spikes: a hit your Guard stops in full deals " .. h.spikes .. " back." end
     if h.poison > 0 then t[#t + 1] = W.Glyph("nature") .. "Poison: " .. E.Soak(F.b, h.poison, "nature") .. " damage as your turn starts. Guard does not stop it." end
     if h.weak > 0 then t[#t + 1] = W.Glyph("shadow", W.TINT.weak) .. "Weakened: your hits do a quarter less. Turns: " .. h.weak .. "." end
-    if h.tough > 0 then t[#t + 1] = W.Glyph("guard") .. "This fight: +" .. h.tough .. " Armor and resistances." end
+    if h.tough > 0 then t[#t + 1] = W.Glyph("armor") .. "This fight: +" .. h.tough .. " Armor and resistances." end
     if F.b.oil then t[#t + 1] = "Weapon oil: every hit also counts as " .. D.SCHOOLS[F.b.oil].name .. " against weak spots." end
     if (F.b.owe or 0) > 0 then t[#t + 1] = "Next turn you have " .. F.b.owe .. " Energy less." end
     showLook(HERO_X, D.HEROES[F.b.hero].name, t)
@@ -1110,10 +1125,21 @@ function F.CreateTip(f)
     t:Hide()
     S.tip = t
 end
+-- Once, when the Special meter is full for the first time.
+function F.TipMeter()
+    local db, t = ns.db, S.tip
+    if db.metered or t:IsShown() or not E.CanAct(F.b) then return end
+    db.metered, F.meterTip = true, true
+    t:ClearAllPoints(); t:SetPoint("TOPLEFT", F.frame, "TOPLEFT", 200, -440)
+    t.head:SetText("Special"); t.count:SetText(""); t.body:SetText("The meter is full. Click one of the two special moves: it costs no Energy and empties the meter.")
+    t.next:Label("Got it"); t.skip:Hide(); t:Show()
+end
 -- why: "next", or what the player just did, which can answer the tip by itself.
 function F.Tip(why)
     local db, t = ns.db, S.tip
     local now = TIPS[db.tip]
+    if F.meterTip then F.meterTip = nil; t:Hide() end
+    if now and why and db.tip == 1 and why ~= "next" then db.tip = 2; now = TIPS[2] end -- whoever acts has seen the first one
     if now and why and (why == "next" or now[5] == why) then db.tip = db.tip + 1; now = TIPS[db.tip] end
     t:SetShown(now ~= nil)
     if not now then return end

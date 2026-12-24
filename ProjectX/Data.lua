@@ -97,7 +97,7 @@ D.CARDS = {
     whirl = {name = "Wide Arc", cost = 1, school = "phys", anim = "attack", v = {{6}, {9}, {12}},
         text = "Deal {d1} damage to all enemies.", play = function(E, b, v) E.HitAll(b, v[1], "phys") end},
     skull = {name = "Crownbreaker", cost = 2, aim = true, school = "phys", anim = "attack", v = {{21}, {29}, {39}},
-        text = "Deal {d1} damage. Power counts twice.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys") end},
+        text = "Deal {d1} damage.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys") end},
     bash = {name = "Rim Strike", grow = {nil, "Guard spent"}, cost = 1, aim = true, school = "phys", anim = "attack", v = {{4, 5}, {6, 7}, {8, 10}},
         text = "Deal {d1} damage. Spends up to {2} Guard for 2 more damage each.",
         play = function(E, b, v, t) local n = min(b.h.guard, v[2]); b.h.guard = b.h.guard - n; E.Hit(b, t, v[1] + n * 2, "phys") end},
@@ -131,7 +131,7 @@ D.CARDS = {
         text = "Deal {d1} Frost damage and 1 Chill to all enemies.",
         play = function(E, b, v) E.HitAll(b, v[1], "frost"); each(b, function(i) E.Chill(b, i, 1) end) end},
     lance = {name = "Pyre Lance", cost = 2, aim = true, school = "fire", anim = "cast", v = {{21}, {29}, {39}},
-        text = "Deal {d1} Fire damage. Power counts twice.", play = function(E, b, v, t) E.Hit(b, t, v[1], "fire") end},
+        text = "Deal {d1} Fire damage.", play = function(E, b, v, t) E.Hit(b, t, v[1], "fire") end},
     insight = {name = "Margin Notes", cost = 1, anim = "cast", v = {{3}, {4}, {5}},
         text = "Draw {1} cards.", play = function(E, b, v) E.Draw(b, v[1]) end},
     wave = {name = "Brushfire", cost = 1, school = "fire", anim = "cast", v = {{5}, {7}, {10}},
@@ -168,13 +168,13 @@ D.CARDS = {
     step = {name = "Side Door", cost = 1, anim = "cast", v = {{5}, {7}, {10}},
         text = "Gain {1} Guard. Draw 1 card, 2 if you used two abilities before it.",
         play = function(E, b, v) E.Guard(b, v[1]); E.Draw(b, b.played > 2 and 2 or 1) end},
-    ambush = {name = "Out of the Dark", cost = 2, aim = true, school = "shadow", anim = "attack", v = {{12}, {16}, {21}},
+    ambush = {name = "Out of the Dark", cost = 2, aim = true, school = "shadow", anim = "attack", v = {{14}, {19}, {25}},
         text = "Deal {d1} Shadow damage. Double as your first ability this turn.",
         play = function(E, b, v, t) E.Hit(b, t, v[1], "shadow", b.played == 1 and 2 or 1) end, share = 1},
     finish = {name = "Last Word", cost = 1, aim = true, school = "phys", anim = "attack", v = {{4, 3}, {5, 4}, {7, 5}},
         text = "Deal {d1} damage, {2} more for each card your hand is short of five.",
         play = function(E, b, v, t) E.Hit(b, t, v[1] + v[2] * max(0, 5 - #b.hand), "phys") end},
-    cloud = {name = "Swamp Breath", cost = 2, school = "nature", anim = "cast", v = {{5}, {7}, {10}},
+    cloud = {name = "Swamp Breath", cost = 2, school = "nature", anim = "cast", v = {{6}, {9}, {12}},
         text = "Apply {1} Poison to all enemies.", play = function(E, b, v) each(b, function(i) E.Dot(b, i, "poison", v[1]) end) end},
     smoke = {name = "Pocket Smoke", cost = 1, anim = "cast", v = {{1, 3}, {2, 4}, {2, 9}},
         text = "Gain {2} Guard. Weaken all enemies. Turns: {1}.",
@@ -498,7 +498,7 @@ D.ITEMS = {
     boots_frost = {slot = "boots", name = "Winterfur Boots", s = {armor = {0, 1, 1, 2}, frost = {2, 2, 4, 5}}, up = {armor = 1, frost = 1}},
     boots_nature = {slot = "boots", name = "Snakeskin Boots", s = {armor = {0, 1, 1, 2}, nature = {2, 2, 4, 5}}, up = {armor = 1, nature = 1}},
     boots_shadow = {slot = "boots", name = "Duskwrap Boots", s = {armor = {0, 1, 1, 2}, shadow = {2, 2, 4, 5}}, up = {armor = 1, shadow = 1}},
-    fang = {slot = "trinket", name = "Wolf Fang", s = {fang = {2, 4, 6, 9}}, up = {fang = 2}, text = "Your first hit each turn does {fang} more damage."},
+    fang = {slot = "trinket", name = "Wolf Fang", s = {fang = {2, 4, 6, 9}}, up = {fang = 2}, text = "The first hit of your abilities each turn does {fang} more damage."},
     heart = {slot = "trinket", name = "Stone Heart", s = {heart = {7, 10, 14, 19}}, up = {heart = 3}, text = "Your special moves also give you {heart} Guard."},
     drum = {slot = "trinket", name = "War Drum", s = {drum = {2, 3, 4, 5}, health = {0, 5, 5, 12}}, up = {health = 4}, text = "The Special meter starts each fight {drum} fuller."},
     tooth = {slot = "trinket", name = "Blood Tooth", s = {tooth = {2, 3, 4, 6}}, up = {tooth = 1}, text = "Heal {tooth} whenever an enemy dies."},
@@ -539,10 +539,10 @@ D.FOES = {
         {name = "Three Bites", n = 9, times = 3, school = "phys"}, {name = "Acid Spit", n = 16, school = "nature", poison = 4},
         {name = "Regrow", guard = 20, buff = 2}, {name = "Tidal Crush", n = 30, school = "frost"},
         {name = "Drag Under", n = 13, times = 2, school = "nature", poison = 5}}},
-    skarn = {name = "Morrug Twinskull", short = "Morrug", hp = 146, boss = true, loop = 4, wounded = "Both heads agree on something", weak = "nature", moves = {
-        {name = "Cleaver", n = 15, school = "phys"}, {name = "Cold Shout", n = 12, school = "frost", weaken = 1},
-        {name = "Argue", guard = 12, buff = 2}, {name = "Double Chop", n = 9, times = 2, school = "phys"},
-        {name = "Two Minds, One Axe", n = 23, school = "phys", buff = 2}}},
+    gate = {name = "The Hungry Gate", hp = 146, boss = true, loop = 4, wounded = "The portcullis tears loose from its rails", weak = "fire", moves = {
+        {name = "Slam Shut", n = 15, school = "phys"}, {name = "Red Dust", n = 12, school = "nature", weaken = 1},
+        {name = "Wind the Winch", guard = 12, buff = 2}, {name = "Two Chains", n = 9, times = 2, school = "phys"},
+        {name = "Swallow the Road", n = 23, school = "phys", buff = 2}}},
     kiln = {name = "The Kiln Widow", hp = 140, boss = true, loop = 5, wounded = "The kiln cracks and glows white", weak = "frost", moves = {
         {name = "Ash Rake", n = 16, school = "fire"}, {name = "Smoke Veil", guard = 10, weaken = 1}, {name = "Falling Pots", n = 6, times = 3, school = "phys"},
         {name = "Stoke the Fire", buff = 2}, {name = "Open Door", n = 20, school = "fire"},
@@ -573,7 +573,7 @@ D.GROUPS = {
 }
 D.ELITES = {{"golem", "ogre"}, {"golem", "ogre"}, {"treant", "ogre", "treant"}}
 -- who may wait at each boss stop; the map says which one it is
-D.BOSSES = {[5] = {"skarn", "kiln"}, [14] = {"hydra", "heron"}, [16] = {"bell"}}
+D.BOSSES = {[5] = {"gate", "kiln"}, [14] = {"hydra", "heron"}, [16] = {"bell"}}
 
 ---------------------------------------------------------------------------
 -- Chance meetings on the road. Each choice does its work on the run through
@@ -628,7 +628,7 @@ D.BOONS = {
     feast = {"Eat like a giant", "+7 Health for this run.", function(E, run) E.Extra(run, "health", 7); return "You can barely stand, but nothing will knock you over. +7 Health." end},
     light = {"Travel light", "Forget one basic attack and one basic Guard ability.", function(E, run)
         local d = D.HEROES[run.hero].deck
-        E.Drop(run, d[1]); E.Drop(run, d[4])
+        E.Drop(run, d[1]); E.Drop(run, d[4]); E.Lessen(run, d[1]); E.Lessen(run, d[4])
         return "Less to carry, less to think about. You forget one " .. D.CARDS[d[1]].name .. " and one " .. D.CARDS[d[4]].name .. "."
     end},
     smith = {"Call in a favor", "Forge your weapon and boots once.", function(E, run) return "The smith owed you. You now wear " .. E.FreeForge(run) .. " and " .. E.FreeForge(run) .. "." end},
@@ -649,4 +649,5 @@ D.TRAITS = {
 D.TRAIT_ORDER = {"plated", "furious", "barbed", "leeching", "hulking"}
 
 -- Each War Rank adds its line to all those before it.
-D.WAR = {"Champions always have a trait.", "The last two bosses have a trait.", "Resting heals a third less.", "You heal half as much on the way to a boss.", "From stop 6 on, one monster in every fight has a trait."}
+D.WAR = {"Champions always have a trait.", "The last two bosses have a trait.", "Resting heals a third less.", "You heal half as much on the way to a boss.", "From stop 6 on, one monster in every fight has a trait.",
+    "The first boss has a trait too.", "Bosses change their plan earlier, at two thirds of their health.", "Champions and bosses hit a tenth harder."}
