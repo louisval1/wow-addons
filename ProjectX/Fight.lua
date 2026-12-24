@@ -72,8 +72,7 @@ end
 function F.Create(stage)
     local f = W.Frame(stage, 0, 0, W.WIDTH, W.HEIGHT, 5)
     F.frame = f
-    W.Solid(f, 0, 0, W.WIDTH, W.HEIGHT, 0.05, 0.08, 0.2, 1, "BACKGROUND")
-    S.bg = W.Tex(f, "bg_canyon", -20, -20, W.WIDTH + 40, W.HEIGHT + 40, "BORDER") -- a margin for the shaking
+    S.bg = ns.Scenery.New(f, 4)
     local air = W.Frame(f, 0, 0, W.WIDTH, W.HEIGHT, 6)
     S.fogs = {}
     for i = 1, 3 do
@@ -519,7 +518,7 @@ end
 -- Playing events
 ---------------------------------------------------------------------------
 local function reach(i) return S.foe[i].x - HERO_X - 165 - W.TALL[S.foe[i].id] * 0.3 end -- how far the hero charges
-local CLAWS = {gnoll = true, spinner = true, wyrm = true}
+local CLAWS = {gnoll = true, spinner = true, wyrm = true, hydra = true}
 local HANDLERS = {
     play = function(ev)
         local c = D.CARDS[ev.card]
@@ -714,7 +713,7 @@ function F.Update(dt)
     local lean = S.hero.dx
     for _, g in ipairs(S.foe) do if g.on then g:Tick(real); lean = lean + g.dx end end
     F.pan = (F.pan or 0) + (ns.Clamp(-lean * 0.035, -20, 20) - (F.pan or 0)) * math.min(1, dt * 7) -- the view follows a charge
-    S.bg:ClearAllPoints(); S.bg:SetPoint("TOPLEFT", F.frame, "TOPLEFT", -20 + F.pan, 20)
+    S.bg:Tick(dt, F.pan)
     S.plate.hp:Tick(dt)
     for _, p in ipairs(S.fplate) do p.hp:Tick(dt) end
     tickFx(fast)
@@ -878,7 +877,7 @@ function F.Open(b, step)
     if not b.last then -- a fight saved by an older version
         b.hero, b.last, b.held, b.uses, b.seen, b.hits = ns.db.run.hero, {}, {}, {}, {}, 0
         b.h.dodge, b.h.spikes, b.h.charge = 0, 0, 0
-        for _, id in ipairs(D.HEROES[b.hero].actions) do b.ranks[id] = step < 5 and 1 or step < 8 and 2 or 3 end
+        for _, id in ipairs(D.HEROES[b.hero].actions) do b.ranks[id] = D.Land(step) end
     end
     queue, wait = {}, 0
     F.cutDone, F.shake, S.cut.t, F.stop, F.actor = nil, 0.01, nil, 0, nil
@@ -887,7 +886,7 @@ function F.Open(b, step)
     b.ev = b.ev or {}
     F.summit = step == D.STEPS
     S.flash:SetAlpha(0)
-    W.Pic(S.bg, F.summit and "bg_boss" or step > 5 and "bg_keep" or "bg_canyon")
+    S.bg:Set(D.Back(step))
     S.where:SetText(D.PLACES[step])
     local hero = ns.db.run.hero
     S.hero:Set(hero, HERO_X, GROUND, 1)

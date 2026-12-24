@@ -177,12 +177,14 @@ end
 
 E.BREATHER = 0.2 -- the share of health regained on the way to a boss
 
--- The map: ten columns of stops, joined by paths that never cross. Bosses
+-- The map: sixteen columns of stops, joined by paths that never cross. Bosses
 -- stand alone in theirs. node = {kind, foes, loot, trait, i = place in its
 -- column, x, y = a small shift for the picture, to = {places in the next}}.
 local COLUMNS = {
     {"fight", "fight", "fight"}, {"fight", "fight", "fight", "event/elite"}, {"fight", "fight", "event/elite", "merchant"}, {"rest", "elite", "fight"}, {"boss"},
-    {"fight", "fight", "event"}, {"fight", "fight", "merchant/rest", "elite"}, {"fight", "fight", "rest", "elite/event"}, {"rest", "elite", "merchant"}, {"boss"}}
+    {"fight", "fight", "event"}, {"fight", "fight", "merchant/rest", "elite"}, {"fight", "fight", "event"}, {"rest", "elite", "merchant"},
+    {"fight", "fight", "event"}, {"fight", "fight", "event/elite", "merchant"}, {"fight", "fight", "rest", "elite/event"}, {"rest", "elite", "merchant"}, {"boss"},
+    {"rest", "merchant", "event"}, {"boss"}}
 local function joinUp(run, from, to) -- no two paths cross, and no stop is left out
     local n, m, last = #from, #to, 0
     for i, node in ipairs(from) do
@@ -212,7 +214,7 @@ function E.MakeMap(run)
             col = {}
             for i, k in ipairs(shuffle(run, copy(kinds))) do
                 local one, two = k:match("(%a+)/(%a+)")
-                col[i] = {kind = one and (E.Rand(run, 2) == 1 and one or two) or k, i = i, x = E.Rand(run, 41) - 21, y = E.Rand(run, 49) - 25}
+                col[i] = {kind = one and (E.Rand(run, 2) == 1 and one or two) or k, i = i, x = E.Rand(run, 33) - 17, y = E.Rand(run, 49) - 25}
             end
             if s == 1 then break end
             joinUp(run, map[s - 1], col)
@@ -224,7 +226,8 @@ function E.MakeMap(run)
                 node.foes, node.x, node.y = {D.BOSSES[s]}, 0, 0
                 if run.war >= 2 then node.trait = trait() end
             elseif node.kind == "elite" then
-                node.foes = {D.ELITES[E.Rand(run, 2)]}
+                local list = D.ELITES[D.Land(s)]
+                node.foes = {list[E.Rand(run, #list)]}
                 if run.war >= 1 or s > 5 then node.trait = trait() end -- the first champions a new player meets are plain ones
             elseif node.kind == "fight" then
                 gear = gear + 1
@@ -234,7 +237,7 @@ function E.MakeMap(run)
                     for _, k in ipairs(before.to) do if k == i and before.foes then met[table.concat(before.foes, "+")] = true end end
                 end
                 local list = {}
-                for _, g in ipairs(D.GROUPS[s < 5 and 1 or 2]) do if not met[table.concat(g, "+")] then list[#list + 1] = g end end
+                for _, g in ipairs(D.GROUPS[D.Land(s)]) do if not met[table.concat(g, "+")] then list[#list + 1] = g end end
                 node.foes = copy(list[E.Rand(run, #list)])
                 if run.war >= 5 then node.trait = trait() end
             end
@@ -306,9 +309,9 @@ function E.Take(run, i)
         E.NextStep(run)
         return "rest", n
     elseif road.kind == "merchant" then
-        local q = run.step < 5 and 1 or 2
+        local q = D.Land(run.step)
         run.state = "shop"
-        run.shop = {items = rollItems(run, 3, q, q + 2), cards = rollCards(run, 2), forget = true}
+        run.shop = {items = rollItems(run, 3, q, min(4, q + 2)), cards = rollCards(run, 2), forget = true}
         for _, it in ipairs(run.shop.items) do it.price = 20 + it.q * 22 end
         return "merchant"
     elseif road.kind == "event" then
@@ -433,7 +436,7 @@ function E.EndFight(run)
     local l = {gold = 16 + E.Rand(run, 9) + run.step * 2}
     if road.kind == "boss" then l.gold = l.gold + 35; l.cards = rollCards(run, 3); l.items = rollItems(run, 3, 3, 4)
     elseif road.kind == "elite" then l.gold = l.gold + 15; l.cards = rollCards(run, 3); l.items = rollItems(run, 3, late and 3 or 2, late and 4 or 3)
-    elseif road.loot == "gear" then l.items = rollItems(run, 3, late and 2 or 1, late and 4 or 3)
+    elseif road.loot == "gear" then l.items = rollItems(run, 3, D.Land(run.step), late and 4 or 3)
     else l.cards = rollCards(run, 3) end
     run.gold = run.gold + l.gold
     run.loot = l
@@ -475,9 +478,9 @@ function E.StartFight(run, road)
     local b = {rng = run.rng, st = st, ranks = copy(run.ranks), turn = 0, ev = {}, hand = {}, discard = {}, draw = {}, e = {}, played = 0, step = run.step, kind = road.kind,
         h = {hp = run.hp, max = run.max, guard = 0, energy = 0, power = st.power, weak = 0, poison = 0, tough = 0, dodge = 0, spikes = 0, charge = 0},
         hero = run.hero, last = {}, held = {}, uses = {}, seen = {}}
-    for _, id in ipairs(D.HEROES[run.hero].actions) do b.ranks[id] = run.step < 5 and 1 or run.step < 8 and 2 or 3 end
-    local war = 1.23 + 0.045 * run.war
-    local k = (road.kind == "boss" and 1 or 1 + 0.075 * (run.step - 1)) * war
+    for _, id in ipairs(D.HEROES[run.hero].actions) do b.ranks[id] = D.Land(run.step) end
+    local war = 1.23 + 0.037 * run.war
+    local k = (road.kind == "boss" and 1 or 1 + 0.057 * (run.step - 1)) * war
     for i, id in ipairs(road.foes) do
         local d = D.FOES[id]
         local hp = floor(d.hp * k * (0.95 + E.Rand(b, 11) / 100) + 0.5)

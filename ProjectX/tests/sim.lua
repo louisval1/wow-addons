@@ -29,7 +29,7 @@ local function value(b)
     local s = -through * 2.2 - (through >= b.h.hp and 500 or 0) + b.h.power * 5 + b.h.hp * 2 + b.h.tough * 6 + #b.hand * 0.5 + b.h.charge * 1.5 + math.min(b.h.dodge, 3) * 6 + math.min(b.h.spikes, 9) + #b.last * 14
     for _, e in ipairs(b.e) do
         if e.hp > 0 then
-            s = s - e.hp - 12 + e.sunder * 4 + e.chill * 3 + e.weak * 3 - e.guard * 0.6
+            s = s - e.hp - 30 + e.sunder * 4 + e.chill * 3 + e.weak * 3 - e.guard * 0.6
             for _, k in ipairs(E.DOTS) do s = s + math.min(e.hp, e[k] * (e[k] + 1) / 2) * 0.8 end
         end
     end
@@ -114,7 +114,7 @@ local function play(hero, how, seed, war)
     E.Begin(run)
     local guard = 0
     while run.state ~= "won" and run.state ~= "lost" do
-        guard = guard + 1; assert(guard < 200, "stuck run")
+        guard = guard + 1; assert(guard < 300, "stuck run")
         if run.state == "road" then
             if not p.idle then camp(run, p.smart) end
             local r = math.random(#run.roads)
@@ -174,7 +174,7 @@ for _, how in ipairs{"random", "novice", "simple", "good"} do
             if run.state == "won" then wins = wins + 1; turns = turns + run.turns else died[run.step] = (died[run.step] or 0) + 1 end
         end
         local d = {}
-        for i = 1, 10 do d[i] = died[i] or 0 end
+        for i = 1, D.STEPS do d[i] = died[i] or 0 end
         io.write(string.format("%-7s %-7s wins %3d%%  turns per win %5.1f  deaths by stop %s\n", how, hero, wins / n * 100 + 0.5, wins > 0 and turns / wins or 0, table.concat(d, " ")))
     end
 end

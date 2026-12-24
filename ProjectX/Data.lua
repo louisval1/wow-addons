@@ -177,7 +177,7 @@ D.CARDS = {
         play = function(E, b, v) E.Guard(b, v[1]); b.echo = true end},
     spark = {name = "Spark", cost = 0, aim = true, school = "fire", anim = "cast", token = true, hold = true, v = {{3}, {5}, {7}},
         text = "Deal {d1} Fire damage. Gone after one use.", play = function(E, b, v, t) E.Hit(b, t, v[1], "fire") end},
-    sparks = {name = "Shower of Sparks", cost = 1, anim = "cast", v = {{2}, {3}, {4}},
+    sparks = {name = "Spark Shower", cost = 1, anim = "cast", v = {{2}, {3}, {4}},
         text = "Put {1} Sparks, which cost 0, in your hand.", play = function(E, b, v, t, x, n, rank) E.Make(b, "spark", v[1], rank) end},
     frostarmor = {name = "Frost Armor", cost = 2, anim = "cast", last = true, v = {{2}, {3}, {5}},
         text = "Each turn, gain {1} Guard and chill the first monster that hits you.",
@@ -240,7 +240,7 @@ D.CARDS = {
     heart = {name = "Heartseeker", cost = 2, aim = true, school = "phys", anim = "attack", v = {{11}, {15}, {20}},
         text = "Deal {d1} damage. Double if it is Poisoned.",
         play = function(E, b, v, t) E.Hit(b, t, v[1], "phys", b.e[t].poison > 0 and 2 or 1) end},
-    -- Special moves; the three steps are for stops 1 to 4, 5 to 7 and 8 to 10
+    -- Special moves; the three steps are for the three lands
     blow = {name = "Mountain Blow", cost = 0, action = true, aim = true, school = "phys", anim = "attack", v = {{12, 1}, {17, 2}, {22, 3}},
         text = "Deal {d1} damage. Every later hit on it does {2} more.",
         play = function(E, b, v, t) E.Hit(b, t, v[1], "phys"); E.Sunder(b, t, v[2]) end},
@@ -324,23 +324,38 @@ D.FOES = {
         {name = "Hammer Fist", n = 15, school = "phys"}, {name = "Plate Up", guard = 14, buff = 1}, {name = "Steam Blast", n = 11, school = "fire"}}},
     ogre = {name = "Ogre Crusher", hp = 88, elite = true, weak = "nature", moves = {
         {name = "Slam", n = 13, school = "phys"}, {name = "Pound", n = 6, times = 3, school = "phys"}, {name = "Bellow", buff = 3}}},
+    stalker = {name = "Mire Stalker", hp = 34, weak = "frost", tough = "nature", moves = {
+        {name = "Hooked Spear", n = 9, school = "phys"}, {name = "Lie in Wait", guard = 8, buff = 1}, {name = "Death Roll", n = 5, times = 2, school = "phys"}}},
+    shaman = {name = "Rot Shaman", hp = 30, weak = "fire", tough = "shadow", moves = {
+        {name = "Spore Cloud", n = 5, school = "nature", poison = 3}, {name = "Bog Curse", n = 7, school = "shadow", weaken = 2}, {name = "Feed the Roots", buffall = 1}}},
+    treant = {name = "Hollow Treant", hp = 92, elite = true, weak = "fire", tough = "nature", moves = {
+        {name = "Trunk Slam", n = 14, school = "phys"}, {name = "Thick Bark", guard = 15, buff = 1}, {name = "Root Grasp", n = 9, school = "nature", poison = 4}}},
+    hydra = {name = "Threejaw", hp = 215, boss = true, weak = "shadow", tough = "nature", moves = {
+        {name = "Three Bites", n = 7, times = 3, school = "phys"}, {name = "Acid Spit", n = 12, school = "nature", poison = 4},
+        {name = "Regrow", guard = 20, buff = 2}, {name = "Tidal Crush", n = 23, school = "frost"}}},
     skarn = {name = "Skarn Twinskull", hp = 128, boss = true, weak = "nature", tough = "frost", moves = {
         {name = "Cleaver", n = 14, school = "phys"}, {name = "Frost Totem", n = 11, school = "frost", weaken = 1},
         {name = "Argue", guard = 12, buff = 2}, {name = "Double Chop", n = 8, times = 2, school = "phys"}}},
-    wyrm = {name = "Vornaxis, the Iron Wyrm", short = "Vornaxis", hp = 245, boss = true, weak = "frost", tough = "fire", moves = {
-        {name = "Rend", n = 7, times = 2, school = "phys"}, {name = "Black Flame", n = 14, school = "fire"}, {name = "Iron Scales", guard = 16, buff = 1},
-        {name = "Deep Breath", wait = true}, {name = "Cataclysm", n = 26, school = "fire"}, {name = "Dread Roar", n = 10, school = "shadow", weaken = 2}}},
+    wyrm = {name = "Vornaxis, the Iron Wyrm", short = "Vornaxis", hp = 330, boss = true, weak = "frost", tough = "fire", moves = {
+        {name = "Rend", n = 9, times = 2, school = "phys"}, {name = "Black Flame", n = 18, school = "fire"}, {name = "Iron Scales", guard = 16, buff = 1},
+        {name = "Deep Breath", wait = true}, {name = "Cataclysm", n = 34, school = "fire"}, {name = "Dread Roar", n = 13, school = "shadow", weaken = 2}}},
 }
 
-D.STEPS = 10
-D.PLACES = {"Red Canyon", "Red Canyon", "Red Canyon", "Red Canyon", "Skarn's Gate", "Iron Keep", "Iron Keep", "Iron Keep", "Iron Keep", "The Shattered Summit"}
+D.STEPS = 16
+D.PLACES = {"Red Canyon", "Red Canyon", "Red Canyon", "Red Canyon", "Skarn's Gate", "Iron Keep", "Iron Keep", "Iron Keep", "Iron Keep",
+    "Iron Keep", "Sunken Wilds", "Sunken Wilds", "Sunken Wilds", "Threejaw's Pool", "The Last Climb", "The Shattered Summit"}
+-- 1 the canyon, 2 the keep, 3 the wilds and what follows
+function D.Land(step) return step <= 5 and 1 or step <= 10 and 2 or 3 end
+function D.Back(step) return step == D.STEPS and "bg_boss" or ({"bg_canyon", "bg_keep", "bg_wilds"})[D.Land(step)] end
 D.GROUPS = {
     {{"gnoll", "gnoll"}, {"spinner"}, {"goblin", "gnoll"}, {"goblin", "goblin"}},
     {{"wight", "hexer"}, {"goblin", "hexer"}, {"wight", "goblin"}, {"spinner", "hexer"}, {"gnoll", "gnoll", "goblin"},
         {"wight", "wight"}, {"gnoll", "hexer", "gnoll"}, {"spinner", "goblin"}},
+    {{"stalker", "stalker"}, {"shaman", "stalker"}, {"shaman", "spinner"}, {"stalker", "hexer"}, {"shaman", "goblin", "goblin"},
+        {"stalker", "gnoll", "gnoll"}, {"shaman", "shaman"}, {"wight", "stalker"}},
 }
-D.ELITES = {"golem", "ogre"}
-D.BOSSES = {[5] = "skarn", [10] = "wyrm"}
+D.ELITES = {{"golem", "ogre"}, {"golem", "ogre"}, {"treant", "ogre", "treant"}}
+D.BOSSES = {[5] = "skarn", [14] = "hydra", [16] = "wyrm"}
 
 ---------------------------------------------------------------------------
 -- Chance meetings on the road. Each choice does its work on the run through

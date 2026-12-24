@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.0-dev3
+
+A longer journey, and backgrounds that move.
+
+- The journey is now 16 stops through four lands instead of 10. The new land is the Sunken Wilds, a drowned jungle.
+- New monsters: the Mire Stalker, the Rot Shaman and a champion, the Hollow Treant.
+- A new boss at stop 14: Threejaw, a hydra with three heads.
+- A new map, twice as wide. It follows your hero. Drag it, turn the mouse wheel or use the arrows to look ahead.
+- Moving backgrounds in every fight: drifting clouds, waving flags and banners, birds, leaves, fireflies, embers and glinting water. The camp, event and end screens move too, and birds and cloud shadows cross the map.
+- Higher War Ranks add a little less to the monsters, to make up for the longer journey.
+- A run you started before this version keeps going, on a new map.
+
 ## 0.6.0-dev2
 
 - Fixed: heroes and monsters looked like they floated. They stood on the far edge of the floor with almost no shadow. The floor now reaches further back behind them, and everyone has a proper shadow under the feet.

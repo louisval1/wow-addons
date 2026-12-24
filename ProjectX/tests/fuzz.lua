@@ -42,7 +42,7 @@ while ended.won + ended.lost < stop do
         else mock.press("Move on") end
     elseif st == "event" then mock.click(M.event.options[math.random(3)])
     elseif math.random(3) == 1 then mock.press("Hero and gear")
-    elseif math.random(2) == 1 then local c = M.road.nodes[math.random(10)]; local b = c[math.random(#c)]; b.scripts.OnEnter(b); b.scripts.OnLeave(b); mock.click(b)
+    elseif math.random(2) == 1 then local c = M.road.nodes[math.random(D.STEPS)]; local b = c[math.random(#c)]; b.scripts.OnEnter(b); b.scripts.OnLeave(b); mock.click(b)
     else mock.click(M.road.nodes[run.step][run.roads[math.random(#run.roads)].i]) end
     mock.advance(math.random() < 0.3 and 0.05 or 0.5, 0.05)
     run = ns.db.run

@@ -50,6 +50,8 @@ def main():
                 src = tex(f[1]); sw, sh = src.size
                 fl, ft = l > r, t > b
                 l, r, t, b = min(l, r), max(l, r), min(t, b), max(t, b)
+                if r > 1.0001: # a picture that repeats sideways
+                    twice = Image.new("RGBA", (sw * 2, sh)); twice.paste(src, (0, 0)); twice.paste(src, (sw, 0)); src = twice
                 part = src.resize((iw, ih), Image.BILINEAR, (l * sw, t * sh, r * sw, b * sh), reducing_gap=2)
                 if fl: part = part.transpose(Image.FLIP_LEFT_RIGHT)
                 if ft: part = part.transpose(Image.FLIP_TOP_BOTTOM)

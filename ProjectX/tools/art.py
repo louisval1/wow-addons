@@ -11,10 +11,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC, OUT = os.path.join(HERE, "../art-source/anime"), os.path.join(HERE, "../Media")
 CELL, FOOT, TALL = 512, 490, 400
 HEROES = ["krugga", "selwyn", "tazji"]
-FIGS = HEROES + ["gnoll", "spinner", "goblin", "wight", "hexer", "golem", "ogre", "skarn", "wyrm"]
+FIGS = HEROES + ["gnoll", "spinner", "goblin", "wight", "hexer", "golem", "ogre", "skarn", "wyrm", "stalker", "shaman", "treant", "hydra"]
 # the enemies' heads in the first frame, in pixels of the painted cell: centre x, centre y and size of the round portrait
 HEADS = {"gnoll": (128, 208, 140), "goblin": (146, 212, 135), "spinner": (140, 372, 150), "wight": (155, 128, 125), "hexer": (122, 208, 145),
-         "golem": (122, 140, 125), "ogre": (174, 172, 130), "skarn": (204, 118, 185), "wyrm": (84, 226, 145)}
+         "golem": (122, 140, 125), "ogre": (174, 172, 130), "skarn": (204, 118, 185), "wyrm": (84, 226, 145),
+         "stalker": (131, 141, 130), "shaman": (134, 200, 120), "treant": (152, 210, 140), "hydra": (108, 158, 165)}
 
 # wide frames were painted a little to the right to fit their cell: frame -> source pixels to move back
 SLID = {("fig", "goblin"): {6: 9}, ("fig", "hexer"): {6: 19}, ("fig", "ogre"): {5: 10}, ("fig", "wyrm"): {5: 1, 6: 4},
@@ -22,7 +23,7 @@ SLID = {("fig", "goblin"): {6: 9}, ("fig", "hexer"): {6: 19}, ("fig", "ogre"): {
         ("atk", "golem"): {5: 11}, ("atk", "wyrm"): {5: 9}, ("atk", "goblin"): {5: 3}, ("atk", "spinner"): {3: 1}, ("atk", "tazji"): {2: 1, 5: 11}}
 # attack sheets are painted smaller, so that the lunges fit: how much
 REACH = {"krugga": .81, "gnoll": .73, "golem": .76, "skarn": .78, "ogre": .81, "goblin": .85, "spinner": .85, "wight": .85, "hexer": .85, "wyrm": .85,
-         "selwyn": .77, "tazji": .85}
+         "stalker": .79, "shaman": .90, "treant": .85, "hydra": .82, "selwyn": .77, "tazji": .85}
 PAINTED_FOOT = 470 # the line the feet stand on in a painted cell
 LOOSE = {"selwyn"} # heroes whose own clothes are wider than the armour
 SECOND = {"krugga": "maul", "selwyn": "orb", "tazji": "claws"} # the weapon each hero does not start with
@@ -421,15 +422,36 @@ def gear():
 
 def scenes():
     for name, src in (("bg_canyon", "bg-canyon"), ("bg_keep", "bg-keep"), ("bg_boss", "bg-boss"), ("bg_wilds", "bg-wilds"), ("bg_camp", "bg-camp"), ("key", "key-iron")):
-        im = source(src) or Image.new("RGB", (1536, 1024), (44, 50, 60))
-        im = im.convert("RGB")
+        cut = source(src.replace("bg-", "front-")) if name.startswith("bg_") else None # the land alone, over a moving sky
+        im = cut or source(src) or Image.new("RGB", (1536, 1024), (44, 50, 60))
+        im = Image.fromarray(unkey(im)) if cut else im.convert("RGB")
         g = GROUND.get(src, 750)
         if name != "key" and name != "bg_camp": # what is below the ground line is stretched to fit
             low = im.crop((0, g, im.width, im.height)).resize((im.width, im.height - EDGE), Image.LANCZOS)
             top = im.crop((0, max(0, g - EDGE), im.width, g))
-            im = Image.new("RGB", im.size)
+            im = Image.new(im.mode, im.size)
             im.paste(top, (0, EDGE - top.height)); im.paste(low, (0, EDGE))
         save(im.resize((2048, 1024), Image.LANCZOS), name)
+    for name in ("canyon", "keep", "boss", "wilds"):
+        im = source("sky-" + name)
+        if im: save(im.convert("RGB").resize((2048, 1024), Image.LANCZOS), "sky_" + name)
+    for src, name, slope in (("canyon", "canyon", 0), ("keep", "keep", .376), ("keep", "keep2", .13)): # the bars in the keep slope
+        im = source("flags-" + src)
+        if not im: continue
+        im, out = Image.fromarray(unkey(im)), Image.new("RGBA", (1536, 1024))
+        for i in range(6):
+            x, y = i % 3 * 512, i // 3 * 512
+            c = im.crop((x, y, x + 512, y + 512)).transform((512, 512), Image.AFFINE, (1, 0, 0, -slope, 1, slope * 256), Image.BICUBIC)
+            out.paste(c, (x, y))
+        save(out.resize((1024, 1024), Image.LANCZOS), "flags_" + name)
+    im = source("drift")
+    if im:
+        a = unkey(im); h, w = a.shape[0] // 2, a.shape[1] // 4
+        for i, name in enumerate(("leaf", "leaf_dry", None, "firefly", "ember", "bird", "bird_down", None)):
+            if not name: continue
+            c = Image.fromarray(drop_specks(a[i // 4 * h:(i // 4 + 1) * h, i % 4 * w:(i % 4 + 1) * w].copy()))
+            c.thumbnail((120, 120), Image.LANCZOS)
+            out = Image.new("RGBA", (128, 128)); out.paste(c, (64 - c.width // 2, 64 - c.height // 2)); save(out, name)
 
 
 def worldmap():

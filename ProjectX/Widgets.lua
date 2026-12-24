@@ -249,7 +249,8 @@ end
 --   the attack: 8 ready, 9 wind-up, 10 full wind-up, 11 swing, 12 through, 13 impact, 14 follow-through, 15 recover
 -- Worn gear lies over them, piece by piece, as cut by tools/art.py.
 ---------------------------------------------------------------------------
-W.TALL = {krugga = 370, selwyn = 385, tazji = 360, gnoll = 300, spinner = 225, goblin = 230, wight = 345, hexer = 345, golem = 385, ogre = 400, skarn = 440, wyrm = 450}
+W.TALL = {krugga = 370, selwyn = 385, tazji = 360, gnoll = 300, spinner = 225, goblin = 230, wight = 345, hexer = 345, golem = 385, ogre = 400, skarn = 440, wyrm = 450,
+    stalker = 345, shaman = 330, treant = 400, hydra = 440}
 local FOOT = 490 / 512
 local IDLE = {0, 1, 2, 1}
 local WORN = {"body", "boots", "chest", "trinket", "helm", "weapon"} -- drawn in this order

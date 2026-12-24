@@ -129,6 +129,7 @@ end
 
 -- Shows whatever the saved run is in the middle of.
 local PAGES = {}
+M.scenic = {} -- pages with a living background
 local function page(name, f) PAGES[name] = f; M[name] = f; f:Hide(); return f end
 function M.Refresh()
     local run = ns.db.run
@@ -149,11 +150,13 @@ function M.Refresh()
 end
 
 local function back(p, name, dim)
-    local t = W.Tex(p, name, 0, 0, W.WIDTH, W.HEIGHT, "BACKGROUND")
-    if dim then t:SetVertexColor(dim, dim, dim * 1.05) end
+    if ns.Scenery.SCENES[name] then
+        p.scene = ns.Scenery.New(p, 4, dim)
+        p.scene:Set(name)
+        M.scenic[#M.scenic + 1] = p
+    else W.Tex(p, name, 0, 0, W.WIDTH, W.HEIGHT, "BACKGROUND") end
     local top = W.Tex(p, "fade", 0, 0, W.WIDTH, 170, "BORDER")
     top:SetVertexColor(0.05, 0.08, 0.2)
-    return t
 end
 local function lower(p, h)
     local low = W.Tex(p, "fade", 0, W.HEIGHT - h, W.WIDTH, h, "BORDER")
@@ -196,7 +199,7 @@ function M.CreateHeroes(stage)
     back(p, "key")
     lower(p, 620)
     W.Title(p, 78, W.GOLD, 40, 26, 900, 96, "LEFT"):SetText("Project X")
-    W.Text(p, 23, W.CREAM, 46, 118, 900, 34, "LEFT"):SetText("Ten stops between you and the Iron Wyrm")
+    W.Text(p, 23, W.CREAM, 46, 118, 900, 34, "LEFT"):SetText("Sixteen stops between you and the Iron Wyrm")
     p.panels = {}
     for i, id in ipairs(D.HERO_ORDER) do
         local h = D.HEROES[id]
@@ -255,9 +258,11 @@ end
 local KIND = {fight = {"Battle", W.CREAM}, elite = {"Champion", {1, 0.55, 0.2}}, boss = {"Boss", W.RED}, rest = {"Rest", W.GREEN}, merchant = {"Merchant", W.GOLD}, event = {"Unknown", W.BLUE}}
 local MARK = {ability = 0, gear = 1, elite = 2, rest = 3, merchant = 4, event = 5, banner = 6, boss = 7} -- the cells of mapicons
 local LEGEND = {{"ability", "Battle: ability"}, {"gear", "Battle: gear"}, {"elite", "Champion"}, {"rest", "Rest"}, {"merchant", "Merchant"}, {"event", "Unknown"}}
-local COLX = {176, 280, 384, 488, 652, 836, 960, 1084, 1208, 1392}
-local BOSSY = {[5] = 506, [10] = 462} -- at the gate, and on the round floor of the summit
-local START = {70, 520}
+-- The land is two pictures wide and scrolls under the window.
+local LAND = W.WIDTH * 2
+local COLX = {230, 410, 590, 770, 1006, 1165, 1287, 1409, 1531, 1653, 1890, 2010, 2130, 2372, 2652, 2898}
+local BOSSY = {[5] = 510, [14] = 506, [16] = 468} -- the gate, the pool and the round floor of the summit
+local START = {66, 528}
 local function setMark(t, name)
     local i = MARK[name]
     t:SetTexCoord(i % 4 / 4, (i % 4 + 1) / 4, math.floor(i / 4) / 2, (math.floor(i / 4) + 1) / 2)
@@ -281,25 +286,48 @@ end
 
 function M.CreateRoad(stage)
     local p = page("road", W.Frame(stage, 0, 0, W.WIDTH, W.HEIGHT, 5))
-    back(p, "map")
-    lower(p, 190)
-    p.title = W.Title(p, 42, W.GOLD, 32, 12, 520, 52, "LEFT")
-    p.sub = W.Text(p, 19, W.CREAM, 34, 64, 520, 28, "LEFT")
-    W.Solid(p, 540, 6, 740, 96, 0.04, 0.07, 0.18, 0.72, "BORDER")
+    local land = W.Frame(p, 0, 0, LAND, W.HEIGHT, 5)
+    p.land, p.scroll = land, 0
+    W.Tex(land, "map_left", 0, 0, W.WIDTH + 1, W.HEIGHT, "BACKGROUND")
+    W.Tex(land, "map_right", W.WIDTH, 0, W.WIDTH, W.HEIGHT, "BACKGROUND")
+    local shade = W.Frame(p, 0, 0, W.WIDTH, W.HEIGHT, 6)
+    W.Tex(shade, "fade", 0, 0, W.WIDTH, 170, "BORDER"):SetVertexColor(0.05, 0.08, 0.2)
+    lower(shade, 190)
+    -- drag the land, turn the wheel, or use the arrows
+    p:EnableMouse(true); p:EnableMouseWheel(true); p:RegisterForDrag("LeftButton")
+    p:SetScript("OnMouseWheel", function(_, d) p.want = (p.want or p.scroll) - d * 260 end)
+    p:SetScript("OnDragStart", function() p.grab = {GetCursorPosition() / p:GetEffectiveScale(), p.scroll} end)
+    p:SetScript("OnDragStop", function() p.grab = nil end)
+    p:SetScript("OnHide", function() p.grab = nil end)
+    p.left = W.Button(p, "<", 14, 470, 54, 76, function() p.want = (p.want or p.scroll) - 700 end)
+    p.right = W.Button(p, ">", W.WIDTH - 68, 470, 54, 76, function() p.want = (p.want or p.scroll) + 700 end)
+    p.left:SetFrameLevel(14); p.right:SetFrameLevel(14)
+    local hud = W.Frame(p, 0, 0, W.WIDTH, 110, 12)
+    p.title = W.Title(hud, 42, W.GOLD, 32, 12, 520, 52, "LEFT")
+    p.sub = W.Text(hud, 19, W.CREAM, 34, 64, 520, 28, "LEFT")
+    W.Solid(hud, 540, 6, 740, 96, 0.04, 0.07, 0.18, 0.72, "BORDER")
     for i, l in ipairs(LEGEND) do
         local x = 556 + (i - 1) % 3 * 252
         local y = 12 + math.floor((i - 1) / 3) * 44
-        setMark(W.Tex(p, "mapicons", x, y, 40, 40), l[1])
-        W.Text(p, 17, W.CREAM, x + 46, y, 200, 40, "LEFT"):SetText(l[2])
+        setMark(W.Tex(hud, "mapicons", x, y, 40, 40), l[1])
+        W.Text(hud, 17, W.CREAM, x + 46, y, 200, 40, "LEFT"):SetText(l[2])
     end
-    p.paths = W.Frame(p, 0, 0, W.WIDTH, W.HEIGHT, 7)
+    p.paths = W.Frame(land, 0, 0, LAND, W.HEIGHT, 7)
     p.dashes = {}
     p.nodes = {}
+    -- the shadows of clouds, and birds, cross the land
+    local sky = W.Frame(land, 0, 0, LAND, W.HEIGHT, 6)
+    p.clouds, p.birds = {}, {}
+    for i = 1, 6 do
+        p.clouds[i] = W.Tex(sky, "fog", 0, 0, 760, 340, "BACKGROUND")
+        p.clouds[i]:SetVertexColor(0.05, 0.06, 0.2, 0.3)
+    end
+    for i = 1, 7 do p.birds[i] = W.Tex(sky, "bird", 0, 0, 34 + i % 3 * 6, 34 + i % 3 * 6, "ARTWORK") end
     for s = 1, D.STEPS do
         p.nodes[s] = {}
         local size = D.BOSSES[s] and 104 or 66
         for i = 1, D.BOSSES[s] and 1 or 4 do
-            local b = W.Frame(p, 0, 0, size, size, 9, "Button")
+            local b = W.Frame(land, 0, 0, size, size, 9, "Button")
             b.size = size
             b.glow = W.Tex(b, "glow", -size * 0.55, -size * 0.55, size * 2.1, size * 2.1, "BACKGROUND", true)
             b.glow:SetVertexColor(1, 0.85, 0.35)
@@ -312,7 +340,7 @@ function M.CreateRoad(stage)
             p.nodes[s][i] = b
         end
     end
-    p.fig = W.Figure(W.Frame(p, 0, 0, W.WIDTH, W.HEIGHT, 11))
+    p.fig = W.Figure(W.Frame(land, 0, 0, LAND, W.HEIGHT, 11))
     -- what the stop under the mouse holds
     local k = W.Frame(p, 0, 0, 380, 330, 20)
     W.Tex(k, "panel_big", 0, 0, 380, 330, "BORDER")
@@ -339,9 +367,15 @@ local function canSpend(run)
     for id in pairs(run.ranks) do local c = E.TrainCost(run, id); if c and c <= run.gold then return true end end
     for _, it in pairs(run.gear) do local c = E.ForgeCost(it); if c and c <= run.gold then return true end end
 end
+-- Slides the land so that x on it is at the left edge of the window.
+local function scroll(p, x)
+    p.scroll = ns.Clamp(x, 0, LAND - W.WIDTH)
+    p.land:ClearAllPoints(); p.land:SetPoint("TOPLEFT", p, "TOPLEFT", -p.scroll, 0)
+    p.left:SetShown(p.scroll > 1); p.right:SetShown(p.scroll < LAND - W.WIDTH - 1)
+end
 function M.ShowRoad()
     local p, run = M.road, ns.db.run
-    if not run.map then E.MakeMap(run); E.MakeRoads(run) end -- a run from before there was a map
+    if not run.map or #run.map ~= D.STEPS then E.MakeMap(run); E.MakeRoads(run) end -- a run from before this map
     p.title:SetText(D.PLACES[run.step])
     p.sub:SetText(D.BOSSES[run.step] and "There is no way around this one." .. (run.war < 4 and " You healed a little on the way." or "") or "Stop " .. run.step .. " of " .. D.STEPS .. ". Choose where to go next.")
     local open = E.Open(run)
@@ -386,7 +420,7 @@ function M.ShowRoad()
                 local under = been and s == run.step - 1 and not D.BOSSES[s] -- the hero stands here
                 b.pic:SetAlpha(under and 0 or (alive or been) and 1 or 0.6)
                 b.under:SetShown(not under)
-                W.Center(b, p, b.cx, b.cy)
+                W.Center(b, p.land, b.cx, b.cy)
                 if s < D.STEPS then for _, k in ipairs(node.to) do path(s, i, k) end end
             end
         end
@@ -394,6 +428,8 @@ function M.ShowRoad()
     for i = used + 1, #p.dashes do p.dashes[i]:Hide(); p.dashes[i].next = nil end
     local x, y = spot(run, run.step - 1, run.path[run.step - 1] or 1)
     p.walk = nil
+    p.want, p.grab = nil, nil
+    scroll(p, x - 480)
     p.fig:Set(run.hero, x, y + 16, 1, 0.27); p.fig:Wear(run.gear); p.fig:Show(true)
     M.StopInfo(nil)
     p.strip:Fill(run)
@@ -410,7 +446,7 @@ function M.StopInfo(s, i)
     if not r then return end
     local b = p.nodes[s][i]
     k:ClearAllPoints()
-    k:SetPoint("TOPLEFT", p, "TOPLEFT", b.cx < 800 and b.cx + b.size * 0.75 or b.cx - b.size * 0.75 - 380, -ns.Clamp(b.cy - 165, 112, 570))
+    k:SetPoint("TOPLEFT", p, "TOPLEFT", b.cx - p.scroll < 800 and b.cx - p.scroll + b.size * 0.75 or b.cx - p.scroll - b.size * 0.75 - 380, -ns.Clamp(b.cy - 165, 112, 570))
     k.head:SetText(KIND[r.kind][1]); k.head:SetTextColor(unpack(KIND[r.kind][2]))
     local n = r.foes and #r.foes or 1
     for j, t in ipairs(k.pics) do
@@ -463,6 +499,7 @@ function M.Travel(s, i)
             local x1, y1 = spot(run, s - 1, run.path[s - 1] or 1)
             local x2, y2 = spot(run, s, i)
             p.walk = {t = 0, road = k, x1, y1, x2, y2}
+            if x1 < p.scroll + 100 or x2 > p.scroll + W.WIDTH - 100 then p.want = x1 - 480 end
             M.StopInfo(nil)
             ns.Sound("swing")
         end
@@ -892,7 +929,7 @@ end
 ---------------------------------------------------------------------------
 function M.CreateEvent(stage)
     local p = page("event", W.Frame(stage, 0, 0, W.WIDTH, W.HEIGHT, 5))
-    p.bg = back(p, "bg_canyon", 0.7)
+    back(p, "bg_canyon", 0.7)
     lower(p, 300)
     p.fig = W.Figure(W.Frame(p, 0, 0, W.WIDTH, W.HEIGHT, 7))
     local r = W.Frame(p, 560, 130, 900, 730, 10)
@@ -915,7 +952,7 @@ end
 function M.ShowEvent()
     local p, run = M.event, ns.db.run
     local ev = E.Event(run)
-    W.Pic(p.bg, (run.step > 5 and "bg_keep" or "bg_canyon"))
+    p.scene:Set(D.Back(run.step))
     p.done = run.event.done
     p.title:SetText(ev.name)
     p.text:SetText(p.done or ev.text)
@@ -940,7 +977,7 @@ end
 ---------------------------------------------------------------------------
 function M.CreateEnd(stage)
     local p = page("finale", W.Frame(stage, 0, 0, W.WIDTH, W.HEIGHT, 5))
-    p.bg = back(p, "bg_boss", 0.6)
+    back(p, "bg_boss", 0.6)
     p.fig = W.Figure(W.Frame(p, 0, 0, W.WIDTH, W.HEIGHT, 7))
     local r = W.Frame(p, 600, 190, 820, 620, 10)
     W.Tex(r, "panel_big", 0, 0, 820, 620, "BACKGROUND")
@@ -1050,6 +1087,7 @@ end
 function M.Update(dt)
     M.clock = (M.clock or 0) + dt
     local pulse = 0.6 + 0.35 * math.sin(M.clock * 3)
+    for _, p in ipairs(M.scenic) do if p:IsShown() then p.scene:Tick(dt) end end
     if M.camp:IsShown() then M.camp.fig:Tick(dt)
     elseif M.loot:IsShown() then M.loot.fig:Tick(dt)
     elseif M.event:IsShown() then M.event.fig:Tick(dt)
@@ -1057,10 +1095,24 @@ function M.Update(dt)
     elseif M.road:IsShown() then
         local p = M.road
         for _, b in ipairs(p.nodes[ns.db.run.step]) do
-            if b.next then b.glow:SetAlpha(pulse); W.Center(b, p, b.cx, b.cy - 4 - 4 * math.sin(M.clock * 3.4 + b.cy)) end
+            if b.next then b.glow:SetAlpha(pulse); W.Center(b, p.land, b.cx, b.cy - 4 - 4 * math.sin(M.clock * 3.4 + b.cy)) end
         end
         for _, d in ipairs(p.dashes) do if d.next then d:SetAlpha(0.55 + 0.45 * math.sin(d.t * 9 - M.clock * 5)) end end -- light runs along the open paths
+        for i, t in ipairs(p.clouds) do
+            W.Center(t, p.land, (i * 620 + M.clock * 16) % (LAND + 800) - 400, 200 + i * 397 % 640)
+        end
+        for i, t in ipairs(p.birds) do
+            local at = M.clock * (0.8 + i % 3 * 0.15) + i * 5
+            W.Pic(t, math.floor(at * 4) % 7 % 2 == 1 and "bird_down" or "bird")
+            W.Center(t, p.land, (i * 470 + at * 60) % (LAND + 200) - 100, 150 + i * 283 % 640 + math.sin(at) * 16)
+        end
         p.fig:Tick(dt)
+        if p.grab then p.want = nil; scroll(p, p.grab[2] + p.grab[1] - GetCursorPosition() / p:GetEffectiveScale())
+        elseif p.want then
+            p.want = ns.Clamp(p.want, 0, LAND - W.WIDTH)
+            scroll(p, p.scroll + (p.want - p.scroll) * math.min(1, dt * 8))
+            if math.abs(p.want - p.scroll) < 1 then p.want = nil end
+        end
         if p.walk then walk(p, dt) end
     elseif M.heroes:IsShown() then for _, b in pairs(M.heroes.panels) do b.glow:SetAlpha(pulse) end end
 end
