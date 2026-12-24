@@ -69,20 +69,20 @@ end
 function F.Create(stage)
     local f = W.Frame(stage, 0, 0, W.WIDTH, W.HEIGHT, 5)
     F.frame = f
-    W.Solid(f, 0, 0, W.WIDTH, W.HEIGHT, 0.02, 0.03, 0.05, 1, "BACKGROUND")
-    S.bg = W.Tex(f, "bg_canyon", 0, -58, W.WIDTH, W.HEIGHT, "BORDER") -- raised so the ground meets the feet
+    W.Solid(f, 0, 0, W.WIDTH, W.HEIGHT, 0.05, 0.08, 0.2, 1, "BACKGROUND")
+    S.bg = W.Tex(f, "bg_canyon", -20, -20, W.WIDTH + 40, W.HEIGHT + 40, "BORDER") -- a margin for the shaking
     local air = W.Frame(f, 0, 0, W.WIDTH, W.HEIGHT, 6)
     S.fogs = {}
     for i = 1, 3 do
         S.fogs[i] = W.Tex(air, "fog", 0, 0, 1100, 360, "BORDER")
-        S.fogs[i]:SetVertexColor(0.5, 0.55, 0.62)
+        S.fogs[i]:SetVertexColor(1, 0.97, 0.9)
     end
     S.flash = W.Solid(air, 0, 0, W.WIDTH, W.HEIGHT, 0.8, 0.88, 1, 1, "ARTWORK") -- lightning at the summit
     S.flash:SetAlpha(0)
 
     local ground = W.Frame(f, 0, 0, W.WIDTH, W.HEIGHT, 8)
     S.target = W.Tex(ground, "ring", 0, 0, 240, 60, "BACKGROUND", true)
-    S.target:SetVertexColor(1, 0.2, 0.12)
+    S.target:SetVertexColor(1, 0.25, 0.15)
     S.hero = W.Figure(W.Frame(f, 0, 0, W.WIDTH, W.HEIGHT, 12))
     S.plate = plate(f, 260)
     S.plate.hp.fill:SetVertexColor(0.3, 0.68, 0.24)
@@ -104,14 +104,14 @@ function F.Create(stage)
     end
 
     local top = W.Frame(f, 0, 0, W.WIDTH, 120, 30)
-    W.Tex(top, "fade", 0, 0, W.WIDTH, 120, "BACKGROUND"):SetVertexColor(0.02, 0.03, 0.05)
+    W.Tex(top, "fade", 0, 0, W.WIDTH, 120, "BACKGROUND"):SetVertexColor(0.05, 0.08, 0.2)
     S.where = W.Title(top, 32, W.GOLD, 22, 8, 700, 44, "LEFT")
     S.turn = W.Text(top, 19, W.CREAM, 24, 50, 500, 26, "LEFT")
 
     local low = W.Frame(f, 0, 700, W.WIDTH, 324, 30)
     local dark = W.Tex(low, "fade", 0, 0, W.WIDTH, 324, "BACKGROUND")
     dark:SetTexCoord(0, 1, 1, 0)
-    dark:SetVertexColor(0.02, 0.03, 0.05)
+    dark:SetVertexColor(0.05, 0.08, 0.2)
     S.low = low
     -- energy and the hero's numbers
     local L = W.Frame(low, 20, 62, 230, 250, 31)
@@ -168,6 +168,16 @@ function F.Create(stage)
     S.fx, S.floats, S.bursts = fx, {}, {}
     for i = 1, 16 do S.floats[i] = {text = W.Text(fx, 40, W.GOLD)}; S.floats[i].text:Hide() end
     for i = 1, 20 do S.bursts[i] = {tex = fx:CreateTexture(nil, "ARTWORK")}; S.bursts[i].tex:Hide() end
+    -- the strip that slides past when a big ability is used
+    local cut = W.Frame(f, 0, 236, W.WIDTH, 230, 59)
+    cut:SetClipsChildren(true)
+    W.Solid(cut, 0, 0, W.WIDTH, 230, 1, 0.98, 0.92, 1, "BACKGROUND")
+    cut.band = W.Solid(cut, 0, 7, W.WIDTH, 216, 0.1, 0.14, 0.3, 1, "BORDER")
+    W.Tex(cut, "lines", 380, -485, 1300, 1200, "ARTWORK", true):SetVertexColor(0.55, 0.55, 0.55)
+    cut.art = W.Tex(cut, "cards", 0, 7, 620, 216, "OVERLAY")
+    cut.name = W.Title(cut, 66, {1, 1, 1}, 700, 60, 760, 110, "LEFT")
+    cut:Hide()
+    S.cut = cut
     S.banner = W.Title(fx, 64, W.GOLD, 168, 300, 1200, 90)
     S.banner:Hide()
     f:Hide()
@@ -210,7 +220,36 @@ local function burst(name, x, y, size, color, life, grow, spin)
     return pick
 end
 
+-- Shows the ability's picture across the screen for a moment.
+local function cutIn(id, color)
+    local c = S.cut
+    c.t = 0
+    W.CardArt(c.art, id, 0.05, 0.57)
+    if D.CARDS[id].school == "phys" then color = {1, 0.25, 0.2} end
+    c.band:SetColorTexture(color[1] * 0.7, color[2] * 0.7, color[3] * 0.7, 1)
+    c.name:SetText(D.CARDS[id].name)
+    c:SetAlpha(1); c:Show()
+end
+local function shake(n) F.shake = math.max(F.shake or 0, n) end
+
 local function tickFx(dt)
+    local c = S.cut
+    if c.t then
+        c.t = c.t + dt
+        local k = c.t / 0.62
+        if k >= 1 then c.t = nil; c:Hide()
+        else
+            local slide = (1 - math.min(1, k * 4)) ^ 2 * 700
+            c.art:ClearAllPoints(); c.art:SetPoint("TOPLEFT", c, "TOPLEFT", 60 - slide + k * 30, -7)
+            c.name:ClearAllPoints(); c.name:SetPoint("TOPLEFT", c, "TOPLEFT", 730 + slide - k * 30, -60)
+            c:SetAlpha(k < 0.8 and 1 or (1 - k) / 0.2)
+        end
+    end
+    if F.shake and F.shake > 0 then
+        F.shake = math.max(0, F.shake - dt * 40)
+        F.frame:ClearAllPoints()
+        F.frame:SetPoint("TOPLEFT", F.frame:GetParent(), "TOPLEFT", math.sin(F.clock * 90) * F.shake, math.cos(F.clock * 70) * F.shake * 0.6)
+    end
     for _, o in ipairs(S.floats) do
         if o.t then
             o.t = o.t + dt
@@ -366,8 +405,16 @@ local HANDLERS = {
     play = function(ev)
         local c = D.CARDS[ev.card]
         local x, y = heroMid()
-        if c.anim == "attack" then S.hero:Attack(speed()) else S.hero:Cast(speed()) end
         local col = c.school and D.SCHOOLS[c.school].color or {0.6, 0.75, 1}
+        if c.cost >= 2 and not F.cutDone then -- the picture first, then the move itself
+            F.cutDone = true
+            cutIn(ev.card, col)
+            ns.Sound("boom")
+            table.insert(queue, 1, ev)
+            return 0.6
+        end
+        F.cutDone = nil
+        if c.anim == "attack" then S.hero:Attack(speed()) else S.hero:Cast(speed()) end
         if c.anim == "cast" then burst("glow", x, y, 260, col, 0.5, 0.7) end
         if c.anim == "cast" and ev.e then -- a bolt flies over
             local o = burst("glow", x + 90, y - 40, 120, col, 0.3, 0.3)
@@ -377,7 +424,7 @@ local HANDLERS = {
             ns.Sound("cast")
             return 0.32
         end
-        ns.Sound(c.cost >= 3 and "boom" or c.anim == "attack" and "swing" or "cast")
+        ns.Sound(c.anim == "attack" and "swing" or "cast")
         return c.anim == "attack" and 0.3 or 0.16
     end,
     hit = function(ev)
@@ -391,6 +438,10 @@ local HANDLERS = {
         if ev.mark == 1 and not ev.dot then float(x + 10, y - 110, "Weak spot", W.GOLD, 24)
         elseif ev.mark == -1 and not ev.dot then float(x + 10, y - 110, "Resisted", W.DIM, 24) end
         if ev.stop > 0 then float(x + 70, y - 20, ev.stop .. " blocked", W.BLUE, 24) end
+        if not ev.dot then
+            shake(ev.n >= 14 and 16 or 6)
+            if ev.n >= 14 or ev.mark == 1 then burst("lines", x, y, 640, {1, 1, 1}, 0.3, 0.3) end
+        end
         ns.Sound(ev.dot and "tick" or "hit")
         return 0.24
     end,
@@ -426,7 +477,8 @@ local HANDLERS = {
             S.hero:Hurt(speed())
             burst("star", x + 20, y, 210, D.SCHOOLS[ev.school].color, 0.35, 0.7, 1)
             float(x, y - 70, "-" .. ev.n, ev.dot and D.SCHOOLS[ev.school].color or W.RED, 50)
-            if not ev.own then ns.Sound("hurt") end
+            if not ev.own then ns.Sound("hurt"); shake(ev.n >= 12 and 16 or 7) end
+            if ev.n >= 12 then burst("lines", x, y, 640, {1, 0.9, 0.85}, 0.3, 0.3) end
         end
         if ev.stop > 0 then
             burst("ring", x, y, 240, {0.5, 0.75, 1}, 0.45, 0.6)
@@ -490,7 +542,7 @@ function F.Update(dt)
     F.clock = (F.clock or 0) + dt
     for i, g in ipairs(S.fogs) do
         W.Center(g, g:GetParent(), 500 + i * 230 + math.sin(F.clock * 0.13 * i + i) * 220, 560 + i * 40)
-        g:SetAlpha(0.16 + 0.06 * math.sin(F.clock * 0.4 + i * 2))
+        g:SetAlpha(0.1 + 0.05 * math.sin(F.clock * 0.4 + i * 2))
     end
     if F.summit then
         F.bolt = (F.bolt or 4) - dt
@@ -601,6 +653,8 @@ end
 function F.Open(b, step)
     F.b, F.target, F.over = b, nil, nil
     queue, wait = {}, 0
+    F.cutDone, F.shake, S.cut.t = nil, 0.01, nil
+    S.cut:Hide()
     b.ev = b.ev or {}
     F.summit = step == D.STEPS
     S.flash:SetAlpha(0)

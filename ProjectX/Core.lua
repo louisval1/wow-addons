@@ -1,6 +1,6 @@
 -- Project X: shared helpers, settings and the playtest log.
 local ADDON, ns = ...
-ns.VERSION = "0.2.0-dev1"
+ns.VERSION = "0.3.0-dev1"
 ns.PATH = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
 
 function ns.Print(msg) print("|cffe04030Project X:|r " .. tostring(msg)) end

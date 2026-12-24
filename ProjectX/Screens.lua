@@ -21,9 +21,9 @@ function M.Create()
     w:SetClipsChildren(false)
     M.window = w
     tinsert(UISpecialFrames, "ProjectXFrame") -- Escape closes it
-    W.Solid(w, -8, -8, W.WIDTH + 16, W.HEIGHT + 16, 0.03, 0.04, 0.05, 1, "BACKGROUND")
-    W.Solid(w, -5, -5, W.WIDTH + 10, W.HEIGHT + 10, 0.45, 0.5, 0.56, 1, "BORDER")
-    W.Solid(w, -2, -2, W.WIDTH + 4, W.HEIGHT + 4, 0.03, 0.04, 0.05, 1, "ARTWORK")
+    W.Solid(w, -8, -8, W.WIDTH + 16, W.HEIGHT + 16, 0.06, 0.08, 0.18, 1, "BACKGROUND")
+    W.Solid(w, -5, -5, W.WIDTH + 10, W.HEIGHT + 10, 0.93, 0.91, 0.86, 1, "BORDER")
+    W.Solid(w, -2, -2, W.WIDTH + 4, W.HEIGHT + 4, 0.06, 0.08, 0.18, 1, "ARTWORK")
     local stage = W.Frame(w, 0, 0, W.WIDTH, W.HEIGHT, 3)
     stage:SetClipsChildren(true)
     M.stage = stage
@@ -111,13 +111,13 @@ local function back(p, name, dim)
     local t = W.Tex(p, name, 0, 0, W.WIDTH, W.HEIGHT, "BACKGROUND")
     if dim then t:SetVertexColor(dim, dim, dim * 1.05) end
     local top = W.Tex(p, "fade", 0, 0, W.WIDTH, 170, "BORDER")
-    top:SetVertexColor(0.02, 0.03, 0.05)
+    top:SetVertexColor(0.05, 0.08, 0.2)
     return t
 end
 local function lower(p, h)
     local low = W.Tex(p, "fade", 0, W.HEIGHT - h, W.WIDTH, h, "BORDER")
     low:SetTexCoord(0, 1, 1, 0)
-    low:SetVertexColor(0.02, 0.03, 0.05)
+    low:SetVertexColor(0.05, 0.08, 0.2)
 end
 local function itemLines(it) return table.concat(E.ItemText(it), "\n") end
 local function tint(c, text) return string.format("|cff%02x%02x%02x%s|r", c[1] * 255, c[2] * 255, c[3] * 255, text) end
@@ -161,7 +161,7 @@ function M.CreateHeroes(stage)
         local h = D.HEROES[id]
         local b = W.Frame(p, 48 + (i - 1) * 490, 560, 460, 318, 8, "Button")
         b.glow = W.Tex(b, "glow", -70, -60, 600, 440, "BACKGROUND", true)
-        b.glow:SetVertexColor(1, 0.2, 0.12)
+        b.glow:SetVertexColor(1, 0.8, 0.3)
         W.Tex(b, "panel", 0, 0, 460, 318, "BORDER")
         W.Tex(b, "face_" .. id, 18, 18, 104, 104)
         W.Title(b, 38, W.GOLD, 138, 22, 310, 48, "LEFT"):SetText(h.name)
@@ -213,13 +213,13 @@ function M.CreateRoad(stage)
     p.title = W.Title(p, 46, W.GOLD, 40, 20, 900, 58, "LEFT")
     p.sub = W.Text(p, 21, W.CREAM, 42, 78, 900, 30, "LEFT")
     p.dots = {}
-    W.Solid(p, 118, 160, 1300, 4, 0.42, 0.46, 0.52, 1, "ARTWORK")
+    W.Solid(p, 118, 160, 1300, 4, 0.93, 0.91, 0.86, 1, "ARTWORK")
     for i = 1, D.STEPS do
         local boss = D.BOSSES[i]
         local s = boss and 76 or 44
         local d = W.Frame(p, 118 + (i - 1) * 144.4 - s / 2, 162 - s / 2, s, s, 8)
         d.glow = W.Tex(d, "glow", -36, -36, s + 72, s + 72, "BACKGROUND", true)
-        d.glow:SetVertexColor(1, 0.25, 0.15)
+        d.glow:SetVertexColor(1, 0.8, 0.3)
         d.pic = W.Tex(d, boss and "face_" .. boss or "cost", 0, 0, s, s)
         d.n = W.Text(d, 19, {1, 1, 1}, 0, 0, s, s)
         if not boss then d.n:SetText(i) end
@@ -229,7 +229,7 @@ function M.CreateRoad(stage)
     for i = 1, 3 do
         local b = W.Frame(p, 0, 262, 420, 560, 8, "Button")
         b.glow = W.Tex(b, "glow", -70, -80, 560, 720, "BACKGROUND", true)
-        b.glow:SetVertexColor(1, 0.2, 0.12, 0.8); b.glow:Hide()
+        b.glow:SetVertexColor(1, 0.8, 0.3, 0.8); b.glow:Hide()
         W.Tex(b, "panel_big", 0, 0, 420, 560, "BORDER")
         b.kind = W.Title(b, 38, W.GOLD, 20, 22, 380, 48)
         b.pics = {}
@@ -367,7 +367,7 @@ end
 local function itemPanel(p, x, y, onClick)
     local b = W.Frame(p, x, y, 330, 430, 9, "Button")
     b.glow = W.Tex(b, "glow", -60, -60, 450, 550, "BACKGROUND", true)
-    b.glow:SetVertexColor(1, 0.2, 0.12, 0.8); b.glow:Hide()
+    b.glow:SetVertexColor(1, 0.8, 0.3, 0.8); b.glow:Hide()
     W.Tex(b, "panel_big", 0, 0, 330, 430, "BORDER")
     b.item = W.Item(b, 111, 26, 108)
     b.name = W.Text(b, 21, W.CREAM, 14, 142, 302, 54)
@@ -522,7 +522,7 @@ function M.CreateCamp(stage)
     p.rows = {}
     for i = 1, 12 do
         local r = W.Frame(a, 16 + (i - 1) % 2 * 386, 56 + math.floor((i - 1) / 2) * 128, 382, 122, 12)
-        W.Solid(r, 0, 0, 382, 122, 0.04, 0.05, 0.07, 0.75, "BACKGROUND")
+        W.Solid(r, 0, 0, 382, 122, 0.07, 0.1, 0.24, 0.8, "BACKGROUND")
         r.pic = W.Tex(r, "cards", 6, 6, 104, 68)
         r.name = W.Text(r, 18, W.CREAM, 118, 4, 200, 24, "LEFT")
         r.rank = W.Text(r, 16, W.DIM, 262, 5, 114, 22, "RIGHT", "")
@@ -568,7 +568,7 @@ function M.ShowCamp()
             local d, rank = D.CARDS[id], run.ranks[id]
             W.CardArt(r.pic, id)
             r.name:SetText(d.name .. (n[id] > 1 and " x" .. n[id] or ""))
-            r.name:SetTextColor(unpack(rank == 3 and D.QUALITY[4].color or rank == 2 and D.QUALITY[3].color or W.CREAM))
+            r.name:SetTextColor(unpack(rank == 3 and W.RANK3 or rank == 2 and W.RANK2 or W.CREAM))
             r.rank:SetText("Rank " .. rank .. "/3")
             r.now:SetText(E.Text(id, rank, nil, st))
             local c = E.TrainCost(run, id)
@@ -719,7 +719,7 @@ function M.CreateHelp(stage)
     local h = W.Frame(stage, 308, 130, 920, 760, 95)
     h:EnableMouse(true)
     M.help = h
-    W.Solid(h, 8, 8, 904, 744, 0.05, 0.06, 0.08, 1, "BACKGROUND")
+    W.Solid(h, 8, 8, 904, 744, 0.1, 0.14, 0.3, 1, "BACKGROUND")
     W.Tex(h, "panel_big", 0, 0, 920, 760, "BORDER")
     W.Title(h, 42, W.GOLD, 30, 24, 860, 54):SetText("How to play")
     for i, t in ipairs(TIPS) do
@@ -737,7 +737,7 @@ function M.Report()
     if not M.report then
         local p = W.Frame(M.stage, 338, 200, 860, 600, 97)
         p:EnableMouse(true)
-        W.Solid(p, 8, 8, 844, 584, 0.05, 0.06, 0.08, 1, "BACKGROUND")
+        W.Solid(p, 8, 8, 844, 584, 0.1, 0.14, 0.3, 1, "BACKGROUND")
         W.Tex(p, "panel_big", 0, 0, 860, 600, "BORDER")
         W.Text(p, 30, W.GOLD, 30, 22, 800, 40):SetText("Playtest report")
         W.Text(p, 18, W.CREAM, 30, 64, 800, 26, "CENTER", ""):SetText("Press Ctrl+C to copy it, then paste it to Tsuda.")
