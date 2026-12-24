@@ -128,6 +128,28 @@ do
     if b.mine then
         local n = b.played; F.frame:Hide(); F.b = nil; M.Refresh(); settle()
         M.Key(M.window, "1"); mock.advance(0.1, 0.05); M.Key(M.window, "2"); settle(); assert(b.played == n + 2, "two keys in a row are two cards")
+        for speed = 1, 3 do -- 1 and then 2 are the first two cards, however long the player takes and however fast the game runs
+            ns.db.settings.speed = speed
+            for gap = 0.1, 1, 0.15 do
+                local first, second = D.HEROES[hero].deck[1], D.HEROES[hero].deck[4]
+                b.hand, b.h.energy, b.played, b.h.hp, b.uses = {first, second, first, second, first}, 3, 0, b.h.max, {}
+                for _, e in ipairs(b.e) do if e.hp > 0 then e.hp, e.max = 500, 500 end end
+                F.frame:Hide(); F.b = nil; M.Refresh(); settle(); mock.advance(0.5, 0.05)
+                local got, was = {}, E.Play
+                E.Play = function(b, i, ...) got[#got + 1] = b.hand[i]; return was(b, i, ...) end
+                M.Key(M.window, "1"); mock.advance(gap, 0.05); M.Key(M.window, "2"); settle(); E.Play = was
+                assert(got[1] == first and got[2] == second, "2 was not the second card")
+            end
+        end
+        ns.db.settings.speed = 1
+        if #b.e > 1 and b.e[1].hp > 0 and b.e[2].hp > 0 then -- aiming anew does not turn what was chosen before
+            local id = D.HEROES[hero].deck[1]
+            b.hand, b.h.energy, b.played, b.e[1].guard, b.e[2].guard = {id, id, id}, 3, 0, 0, 0
+            F.frame:Hide(); F.b = nil; M.Refresh(); settle(); mock.advance(0.5, 0.05); F.Target(1)
+            local h2 = b.e[2].hp
+            M.Key(M.window, "1"); mock.advance(0.1, 0.05); M.Key(M.window, "2"); M.Key(M.window, "TAB"); settle()
+            assert(b.played == 2 and b.e[2].hp == h2, "the waiting card changed its aim")
+        end
         b.hand, b.h.energy, b.played = {}, 3, 0
         for i = 1, 4 do b.hand[i] = D.HEROES[hero].deck[i == 2 and 4 or 1] end
         F.frame:Hide(); F.b = nil; M.Refresh(); settle(); mock.advance(0.5, 0.05)

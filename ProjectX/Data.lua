@@ -94,7 +94,7 @@ D.CARDS = {
         play = function(E, b, v, t) E.Hit(b, t, v[1], "phys"); E.Sunder(b, t, v[2]) end},
     roar = {name = "Canyon Roar", cost = 1, anim = "cast", once = true, v = {{2}, {3}, {4}},
         text = "Gain {1} Power for this fight.", play = function(E, b, v) E.Power(b, v[1]) end},
-    whirl = {name = "Wide Arc", cost = 1, school = "phys", anim = "attack", v = {{6}, {9}, {12}},
+    whirl = {name = "Wide Arc", cost = 1, school = "phys", anim = "attack", v = {{8}, {11}, {15}},
         text = "Deal {d1} damage to all enemies.", play = function(E, b, v) E.HitAll(b, v[1], "phys") end},
     skull = {name = "Crownbreaker", cost = 2, aim = true, school = "phys", anim = "attack", v = {{21}, {29}, {39}},
         text = "Deal {d1} damage.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys") end},
@@ -192,7 +192,7 @@ D.CARDS = {
     wall = {name = "Hold the Gate", grow = {"Guard", "Per enemy"}, cost = 2, anim = "cast", last = true, v = {{2, 2}, {4, 2}, {5, 4}},
         text = "Each turn, gain {1} Guard, and {2} more for each living enemy.",
         play = function(E, b, v) E.Guard(b, v[1] + v[2] * E.Living(b)) end, turn = function(E, b, v) E.Guard(b, v[1] + v[2] * E.Living(b)) end},
-    lust = {name = "Long Grudge", cost = 1, anim = "cast", last = true, v = {{1}, {2}, {3}},
+    lust = {name = "Long Grudge", cost = 1, anim = "cast", last = true, v = {{2}, {3}, {4}},
         text = "The first hit past your Guard each turn gives you {1} Power next turn.",
         play = function() end, hurt = function(E, b, v, i, n, through) if through > 0 and (b.grudge or n) == n then b.grudge = n; b.sore = (b.sore or 0) + v[1] end end,
         turn = function(E, b) if b.sore then E.Power(b, b.sore); b.sore = nil end end},
@@ -264,7 +264,7 @@ D.CARDS = {
         text = "The first hit you land each turn applies {1} Poison.", play = function() end,
         land = function(E, b, v, i, n) -- the first monster that is still standing; every copy counts on that hit
             if b.e[i].hp > 0 and (b.coated or n) == n then b.coated = n; E.Dot(b, i, "poison", v[1]) end end},
-    rot = {name = "It Spreads", cost = 1, aim = true, school = "nature", anim = "cast", v = {{3}, {5}, {7}},
+    rot = {name = "It Spreads", cost = 1, aim = true, school = "nature", anim = "cast", v = {{4}, {7}, {10}},
         text = "Apply {1} Poison, then spread its Poison to all other enemies.",
         play = function(E, b, v, t)
             E.Dot(b, t, "poison", v[1])
@@ -322,7 +322,7 @@ D.CARDS = {
     ember = {name = "Ember Idol", cost = 1, anim = "cast", last = true, idol = true, school = "fire", v = {{2}, {3}, {4}},
         text = "Each turn, deal {d1} Fire damage to all enemies.",
         play = function(E, b, v) E.HitAll(b, v[1], "fire") end, turn = function(E, b, v) E.HitAll(b, v[1], "fire") end},
-    chain = {name = "Leaping Spark", grow = {"Damage", "Others"}, cost = 2, aim = true, school = "nature", anim = "cast", v = {{12, 6}, {16, 8}, {21, 11}},
+    chain = {name = "Leaping Spark", grow = {"Damage", "Others"}, cost = 2, aim = true, school = "nature", anim = "cast", v = {{14, 8}, {19, 11}, {25, 15}},
         text = "Deal {d1} Nature damage, and {d2} to all other enemies.",
         play = function(E, b, v, t) E.Hit(b, t, v[1], "nature"); each(b, function(i) if i ~= t then E.Hit(b, i, v[2], "nature") end end) end},
     stone = {name = "Stone Idol", cost = 2, anim = "cast", last = true, idol = true, v = {{2, 1}, {4, 1}, {6, 1}},
@@ -387,7 +387,7 @@ D.CARDS = {
         text = "Mark it: every later hit on it does {1} more.", play = function(E, b, v, t) E.Sunder(b, t, v[1]) end},
     owl = {name = "Owl Strike", cost = 1, aim = true, school = "phys", anim = "cast", v = {{5, 1}, {7, 1}, {9, 2}},
         text = "Deal {d1} damage and weaken it. Turns: {2}.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys"); E.Weaken(b, t, v[2]) end},
-    opening = {name = "First Arrow", cost = 1, aim = true, school = "phys", anim = "attack", v = {{6, 6}, {8, 9}, {11, 12}},
+    opening = {name = "First Arrow", cost = 1, aim = true, school = "phys", anim = "attack", v = {{8, 7}, {11, 10}, {15, 13}},
         text = "Deal {d1} damage, {2} more if it is at full health.",
         play = function(E, b, v, t) E.Hit(b, t, v[1] + (b.e[t].hp >= b.e[t].max and v[2] or 0), "phys") end},
     volley = {name = "Arrow Fan", cost = 1, school = "phys", anim = "attack", many = true, v = {{3}, {4}, {6}},
@@ -408,7 +408,7 @@ D.CARDS = {
         text = "Deal {d1} damage to all enemies three times.", play = function(E, b, v) for _ = 1, 3 do E.HitAll(b, v[1], "phys") end end},
     nocked = {name = "Nocked Arrow", cost = 1, aim = true, school = "phys", anim = "attack", hold = true, v = {{9}, {12}, {16}},
         text = "Deal {d1} damage. Stays in hand until used.", play = function(E, b, v, t) E.Hit(b, t, v[1], "phys") end},
-    night = {name = "Night Owl", cost = 2, anim = "cast", last = true, school = "phys", v = {{4}, {7}, {10}},
+    night = {name = "Night Owl", cost = 2, anim = "cast", last = true, school = "phys", v = {{7}, {10}, {14}},
         text = "Each turn, the owl deals {d1} damage to the weakest enemy.",
         play = owl, turn = owl},
     keen = {name = "Patient Eyes", cost = 2, costs = {2, 1, 1}, anim = "cast", last = true, v = {{1}, {1}, {2}},
@@ -500,7 +500,7 @@ D.ITEMS = {
     boots_shadow = {slot = "boots", name = "Duskwrap Boots", s = {armor = {0, 1, 1, 2}, shadow = {2, 2, 4, 5}}, up = {armor = 1, shadow = 1}},
     fang = {slot = "trinket", name = "Wolf Fang", s = {fang = {2, 4, 6, 9}}, up = {fang = 2}, text = "The first hit of your abilities each turn does {fang} more damage."},
     heart = {slot = "trinket", name = "Stone Heart", s = {heart = {7, 10, 14, 19}}, up = {heart = 3}, text = "Your special moves also give you {heart} Guard."},
-    drum = {slot = "trinket", name = "War Drum", s = {drum = {2, 3, 4, 5}, health = {0, 5, 5, 12}}, up = {health = 4}, text = "The Special meter starts each fight {drum} fuller."},
+    drum = {slot = "trinket", name = "War Drum", s = {drum = {1, 2, 3, 3}, health = {0, 5, 5, 12}}, up = {health = 4}, text = "The Special meter starts each fight {drum} fuller."},
     tooth = {slot = "trinket", name = "Blood Tooth", s = {tooth = {2, 3, 4, 6}}, up = {tooth = 1}, text = "Heal {tooth} whenever an enemy dies."},
     thorn = {slot = "trinket", name = "Thorn Ring", s = {thorn = {2, 3, 4, 6}}, up = {thorn = 1}, text = "Enemies that hit you take {thorn} damage."},
     feather = {slot = "trinket", name = "Crow Feather", s = {feather = {1, 1, 2, 3}}, up = {feather = 1}, text = "Your Burn, Bleed and Poison are {feather} stronger."},
@@ -565,7 +565,7 @@ D.PLACES = {"Red Canyon", "Red Canyon", "Red Canyon", "Red Canyon", "The Canyon 
 function D.Land(step) return step <= 5 and 1 or step <= 10 and 2 or 3 end
 function D.Back(step) return step == D.STEPS and "bg_boss" or ({"bg_canyon", "bg_keep", "bg_wilds"})[D.Land(step)] end
 D.GROUPS = {
-    {{"gnoll", "gnoll"}, {"spinner"}, {"goblin", "gnoll"}, {"goblin", "goblin"}},
+    {{"gnoll", "gnoll"}, {"spinner"}, {"goblin", "gnoll"}, {"goblin", "goblin"}, {"wight"}, {"hexer"}},
     {{"wight", "hexer"}, {"goblin", "hexer"}, {"wight", "goblin"}, {"spinner", "hexer"}, {"gnoll", "gnoll", "goblin"},
         {"wight", "wight"}, {"gnoll", "hexer", "gnoll"}, {"spinner", "goblin"}},
     {{"stalker", "stalker"}, {"shaman", "stalker"}, {"shaman", "spinner"}, {"stalker", "hexer"}, {"shaman", "goblin", "goblin"},
@@ -640,8 +640,8 @@ D.BOON_ORDER = {"purse", "drill", "books", "keepsake", "feast", "light", "smith"
 -- What sets one champion apart from the next.
 ---------------------------------------------------------------------------
 D.TRAITS = {
-    plated = {name = "Plated", text = "Gains Guard every turn.", tint = {0.8, 0.88, 1}},
-    furious = {name = "Furious", text = "Hits for 1 more every turn.", tint = {1, 0.74, 0.7}},
+    plated = {name = "Plated", text = "Gains Guard each time it acts.", tint = {0.8, 0.88, 1}},
+    furious = {name = "Furious", text = "Hits for 1 more each time it acts.", tint = {1, 0.74, 0.7}},
     barbed = {name = "Barbed", text = "You lose 1 health each time you hit it.", tint = {0.95, 0.9, 0.66}},
     leeching = {name = "Leeching", text = "Heals for half the damage it deals.", tint = {0.9, 0.72, 1}},
     hulking = {name = "Hulking", text = "Has a fifth more health.", tint = {0.78, 1, 0.76}},
@@ -650,4 +650,4 @@ D.TRAIT_ORDER = {"plated", "furious", "barbed", "leeching", "hulking"}
 
 -- Each War Rank adds its line to all those before it.
 D.WAR = {"Champions always have a trait.", "The last two bosses have a trait.", "Resting heals a third less.", "You heal half as much on the way to a boss.", "From stop 6 on, one monster in every fight has a trait.",
-    "The first boss has a trait too.", "Bosses change their plan earlier, at two thirds of their health.", "Champions and bosses hit a tenth harder."}
+    "The first boss has a trait too.", "Bosses change their plan earlier, at two thirds of their health.", "From stop 6 on, champions and bosses hit a tenth harder."}

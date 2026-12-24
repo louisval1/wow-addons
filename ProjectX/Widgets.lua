@@ -299,6 +299,7 @@ function W.Explain(card)
             GameTooltip:AddLine(x[3], 1, 1, 1, true)
         end
     end
+    if d.share == 1 and d.aim and d.cost >= 2 then any = true; GameTooltip:AddLine("Power"); GameTooltip:AddLine("Added once, not twice, although it costs 2.", 1, 1, 1, true) end
     if any then GameTooltip:Show() else GameTooltip:Hide() end
 end
 
@@ -321,21 +322,43 @@ function W.Card(parent)
     function c:Hot(v) self.glow:SetShown(v); self.rim:SetShown(v) end
     c.coin = W.Tex(c, "cost", -12, -12, 50, 50, "OVERLAY")
     c.cost = W.Text(c, 27, {1, 1, 1}, -12, -13, 50, 50)
+    -- strip: the width that is not covered by the next card, or nil
+    function c:Narrow(strip)
+        if not self.id or self.strip == strip and self.laid == self.body:GetText() then return end
+        self.strip, self.laid = strip, self.body:GetText()
+        local d = ns.Data.CARDS[self.id]
+        local function lay(t, x, y, wide, h) t:ClearAllPoints(); t:SetPoint("TOPLEFT", self, "TOPLEFT", x, -y); t:SetSize(wide, h) end
+        lay(self.name, strip and 9 or 6, 116, strip and strip - 14 or W.CARD_W - 12, 28)
+        lay(self.body, strip and 10 or 13, 145, strip and strip - 14 or W.CARD_W - 26, 106)
+        lay(self.rank, strip and 10 or 12, 252, strip and strip - 14 or W.CARD_W - 24, 20)
+        lay(self.kind, strip and strip - 41 or W.CARD_W - 47, 74, 40, 40)
+        self:Fonts()
+    end
+    function c:Fonts()
+        local d, n = ns.Data.CARDS[self.id], #(self.body:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        if self.strip then
+            W.Font(self.name, #d.name > 13 and 11 or #d.name > 10 and 12 or 15); W.Font(self.body, n > 75 and 11 or n > 40 and 12 or 14, ""); W.Font(self.rank, 11, "")
+            self.rank:SetAlpha(n > 62 and 0 or 1) -- a long text needs the room; the whole card shows under the mouse
+        else
+            W.Font(self.name, #d.name > 17 and 12 or #d.name > 14 and 15 or 19); W.Font(self.body, n > 50 and 14 or 17, "")
+            self.rank:SetAlpha(1)
+            local last = #(self.rank:GetText() or "")
+            W.Font(self.rank, last > 22 and 11 or last > 20 and 12 or 14, "")
+        end
+    end
     -- text: the finished description; note: replaces the rank line
     function c:Set(id, rank, text, note)
         local d = ns.Data.CARDS[id]
         self.id = id
         W.CardArt(self.art, id, 0.07, 0.86)
-        W.Font(self.name, #d.name > 17 and 12 or #d.name > 14 and 15 or 19)
         self.name:SetText(d.name)
-        W.Font(self.body, #text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") > 50 and 14 or 17, "")
         self.body:SetText(text)
         self.cost:SetText(d.x and "X" or ns.Engine.Price(id, rank))
         self.kind:SetShown(d.school ~= nil)
         if d.school then W.SetIcon(self.kind, d.school) end
         local last = (note or "Rank " .. rank) .. W.Kept(d)
-        W.Font(self.rank, #last > 22 and 11 or #last > 20 and 12 or 14, "")
         self.rank:SetText(last)
+        self:Fonts()
         local e = d.school and ns.Data.SCHOOLS[d.school].color or {0.5, 0.58, 0.7}
         self.edge:SetColorTexture(e[1], e[2], e[3], 1)
         self.name:SetTextColor(unpack((rank or 1) == 3 and W.RANK3 or rank == 2 and W.RANK2 or W.CREAM))

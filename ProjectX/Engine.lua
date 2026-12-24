@@ -522,7 +522,12 @@ function E.EndFight(run)
     run.loot = l
     run.state = "loot"
 end
-function E.SkipPays(run, kind) return kind == "items" and 15 + 5 * D.Land(run.step) or 10 end
+function E.SkipPays(run, kind) -- never less than selling the best piece would bring
+    if kind ~= "items" then return 10 end
+    local pay = 15 + 5 * D.Land(run.step)
+    for _, it in ipairs(run.loot.items or {}) do pay = max(pay, E.Worth(it)) end
+    return pay
+end
 function E.Loot(run, kind, i)
     local l = run.loot
     if run.state ~= "loot" or not l[kind] then return end
@@ -565,7 +570,7 @@ function E.StartFight(run, road)
     for i, id in ipairs(road.foes) do
         local d = D.FOES[id]
         local hp = floor(d.hp * k * (0.95 + E.Rand(b, 11) / 100) + 0.5)
-        b.e[i] = {id = id, uid = i, hp = hp, max = hp, k = run.war >= 8 and road.kind ~= "fight" and k * 1.1 or k, guard = 0, power = 0, sunder = 0, bleed = 0, burn = 0, poison = 0, chill = 0, weak = 0, steady = 0, fed = 0,
+        b.e[i] = {id = id, uid = i, hp = hp, max = hp, k = run.war >= 8 and road.kind ~= "fight" and run.step > 5 and k * 1.1 or k, guard = 0, power = 0, sunder = 0, bleed = 0, burn = 0, poison = 0, chill = 0, weak = 0, steady = 0, fed = 0,
             move = d.boss and 1 or E.Rand(b, #d.moves), half = d.loop and d.loop + E.Rand(b, #d.moves - d.loop) or nil}
         if i == 1 and road.trait then
             local e = b.e[1]

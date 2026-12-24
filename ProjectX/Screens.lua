@@ -117,7 +117,7 @@ function M.Create()
     M.soundB = small("", 47, function() return "Sound: " .. onOff(s.sound) end, function(b) s.sound = not s.sound; M.Labels(); b:enter() end)
     M.calmB = small("", 94, function() return "Less motion and no flashes: " .. onOff(s.calm) end, function(b) s.calm = not s.calm; M.Labels(); b:enter() end)
     small("?", 141, "How to play", function() M.help:SetShown(not M.help:IsShown()) end)
-    small("X", 188, "Close. Your run is saved.", function() M.Toggle() end)
+    small("X", 188, "Close. Your run is kept; WoW saves it when you log out.", function() M.Toggle() end)
     M.Labels()
 
     w:SetScript("OnUpdate", function(_, dt)
@@ -141,6 +141,8 @@ function M.Toggle()
     M.reopen = nil -- opened or closed by hand: the end of combat changes nothing any more
     if M.window:IsShown() then M.window:Hide(); GameTooltip:Hide(); return end
     M.rest:Hide(); M.Keys(true)
+    if not ns.db.helped and ns.db.stats.runs == 0 and not ns.db.run then M.help:Show() end
+    ns.db.helped = true
     M.window:Show()
     ns.Sound("open")
     M.Refresh()
@@ -863,7 +865,10 @@ function M.CreateLoot(stage)
         p.cards[k] = c
     end
     p.fig = W.Figure(W.Frame(p, 0, 0, W.WIDTH, W.HEIGHT, 7))
-    p.skip = W.Button(p, "", 847, 836, 260, 58, function() M.Pick(p.kind, 0) end)
+    p.skip = W.Button(p, "", 847, 836, 260, 58, function()
+        if p.kind ~= "items" then M.Pick(p.kind, 0); return end
+        M.Ask("Leave all of it?", "None of these pieces will be yours. You get " .. E.SkipPays(ns.db.run, "items") .. " gold instead.", "Go back", "Take the gold", function() M.Pick("items", 0) end)
+    end)
     p.skip:SetFrameLevel(12)
     W.Solid(p.text, 470, 694, 1014, 116, 0.03, 0.03, 0.05, 0.6)
     p.note = W.Text(p.text, 18, W.CREAM, 486, 700, 982, 104, "CENTER", "")

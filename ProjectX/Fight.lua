@@ -163,7 +163,8 @@ function F.Create(stage)
     local R = W.Frame(low, 1290, 62, 226, 250, 31)
     W.Panel(R)
     S.finish = W.Button(R, "End turn", 15, 17, 196, 64, function() F.EndTurn() end)
-    S.finish.key = W.Text(R, 12, W.DIM, 15, 81, 196, 14)
+    S.finish.label:SetHeight(50)
+    S.finish.key = W.Text(S.finish, 14, W.CREAM, 0, 44, 196, 16)
     S.nudge = W.Tex(S.finish, "glow", -30, -36, 260, 138, "BORDER", true) -- nothing left to play
     S.nudge:SetVertexColor(1, 0.8, 0.3); S.nudge:Hide()
     S.inc = W.Text(R, 19, W.RED, 12, 88, 202, 78)
@@ -552,30 +553,46 @@ function F.Hand()
             if fresh then c.cx, c.cy, c.late = 1080, c.y + 50, i * 0.05; F.Place(c) end -- dealt from the pile, one by one
         end
     end
+    F.step, F.count = step, n
+    F.Narrow()
     F.Number()
     S.finish.label:SetAlpha(view.mine and not busy() and 1 or 0.45) -- a click still hurries things along
     if not F.sure then S.finish:Label("End turn") end
     S.nudge:SetShown(view.mine and not any and not b.over and not busy())
 end
--- The number key of every card in view. While cards still play each keeps the number
--- it had, so that 1 and then 2 are the two cards the player saw there.
+-- The number key of every card in view. A card keeps its number for the whole turn,
+-- so that 1 and then 2 are always the two cards the player saw there; a card drawn on
+-- the way gets the next free one.
 function F.Number()
-    local keys, from = ns.db.settings.keys ~= false, 1
-    for i, c in ipairs(S.cards) do
-        if c:IsShown() then
-            c.num = i
-            if F.dealt then
-                c.num = nil
-                for n = from, #F.dealt do if F.dealt[n].id == c.id and not F.dealt[n].gone then c.num = n; break end end
-                if not c.num then F.dealt[#F.dealt + 1] = {id = c.id}; c.num = #F.dealt end
-                from = c.num + 1
-            end
-            local next_ = F.dealt and F.dealt[c.num].next
-            c.key:SetText(next_ and "|cffffd133Next|r" or keys and c.num < 9 and c.num or "")
+    local keys, used = ns.db.settings.keys ~= false, {}
+    F.dealt = F.dealt or {}
+    local function find(id) for n = 1, #F.dealt do local x = F.dealt[n]; if x.id == id and not x.gone and not used[n] then return n end end end
+    local fresh = {}
+    for _, c in ipairs(S.cards) do
+        c.num = c:IsShown() and find(c.id) or nil
+        if c.num then used[c.num] = true elseif c:IsShown() then fresh[#fresh + 1] = c end
+    end
+    if not busy() then for n, x in ipairs(F.dealt) do if not used[n] then x.gone = true end end end -- thrown away
+    for _, c in ipairs(fresh) do
+        local n = #F.dealt + 1
+        if n > E.MAX_HAND then for k, x in ipairs(F.dealt) do if x.gone and not used[k] then n = k; break end end end
+        F.dealt[n], c.num, used[n] = {id = c.id}, n, true
+    end
+    for _, c in ipairs(S.cards) do
+        if c.num then
+            local x = F.dealt[c.num]
+            c.key:SetText(x.next and not x.played and "|cffffd133Next|r" or keys and c.num <= E.MAX_HAND and c.num or "")
         end
     end
     for k, b in ipairs(S.moves) do b.key:SetText(keys and (k == 1 and "9" or "0") or "") end
     S.finish.key:SetText(keys and "Space" or "")
+end
+-- In a full hand the cards overlap: what lies under the next one moves into the strip
+-- that shows, and the card under the mouse is whole again.
+function F.Narrow()
+    for i, c in ipairs(S.cards) do
+        c:Narrow((F.step or 999) < W.CARD_W - 6 and i < (F.count or 0) and i ~= F.over and F.step or nil)
+    end
 end
 function F.Place(c)
     c:ClearAllPoints()
@@ -583,6 +600,8 @@ function F.Place(c)
 end
 -- The played card rises and fades, and the others close up from where they are.
 function F.Fly(slot, id)
+    local x = F.dealt and F.dealt[S.cards[slot].num or 0]
+    if x then x.gone = true end
     local c, o = S.cards[slot], S.flown
     if not c or not c:IsShown() then return end
     o:Set(id, F.b.ranks[id], E.Text(id, F.b.ranks[id], F.b, nil, D.CARDS[id].aim and F.target or nil))
@@ -781,17 +800,17 @@ end
 local function ready()
     draw(E.Snap(F.b))
     if F.b.over then ns.Screens.FightDone(); return end
-    if F.foesMoved then F.lock = F.clock + 0.45; F.Hand() end -- clicks meant to hurry the monsters must not play the next turn
+    if F.foesMoved then F.lock, F.dealt = F.clock + 0.45, nil; F.Hand() end -- clicks meant to hurry the monsters must not play the next turn
     F.foesMoved = nil
     while F.queue[1] and not busy() do -- what was asked for while the last card still played, in that order
         local x = table.remove(F.queue, 1)
         F.rush = nil
         if x == "end" then F.queue = {}; F.EndTurn()
-        elseif x.act then F.Act(x.act)
-        else for i, c in ipairs(S.cards) do if c:IsShown() and c.num == x.num then F.PlaySlot(i, nil, true); break end end end
+        elseif x.act then F.Act(x.act, x.target)
+        else for i, c in ipairs(S.cards) do if c:IsShown() and c.num == x.num then F.PlaySlot(i, nil, x.target); break end end end
     end
     if busy() then return end
-    F.dealt, F.queue = nil, {}
+    F.queue = {}
     F.Number()
     under()
     F.Hover()
@@ -930,6 +949,7 @@ function F.NextTarget()
     end
 end
 function F.Target(i)
+    if F.foesMoved or F.lock then early(); return end -- a click to hurry the monsters is not an aim
     F.Rush()
     if not view or not view.e[i] or view.e[i].hp <= 0 then return end
     F.target = i; F.Unsure()
@@ -941,6 +961,7 @@ end
 -- A choice made while the hero's own card still plays waits for it.
 local function mayWait() return busy() and F.b and F.b.mine and not F.foesMoved and not F.b.over and F.queue[#F.queue] ~= "end" end
 local function line(x)
+    if x ~= "end" then x.target = F.target end -- it goes where the player aimed when choosing it
     F.queue[#F.queue + 1] = x
     F.Number()
 end
@@ -950,7 +971,15 @@ local function again(key)
     local near = math.abs(x - (F.usedX or -99)) < 12 and math.abs(y - (F.usedY or -99)) < 12
     return key == F.usedKey and F.clock - (F.used or -1) < (key and 0.3 or 0.5) and (key or near)
 end
--- key: the number key that was pressed, or nil for a click; queued: its turn has come
+local function gone(t)
+    if not t or view.e[t] and F.b.e[t].hp > 0 then return end
+    local x, y = heroMid()
+    float(x, y - 60, "That monster is gone", W.RED, 28)
+    F.queue = {}
+    return true
+end
+-- key: the number key that was pressed, or nil for a click; queued: its turn has come,
+-- against the monster aimed at when it was chosen
 function F.PlaySlot(slot, key, queued)
     local b = F.b
     if not queued then
@@ -959,12 +988,17 @@ function F.PlaySlot(slot, key, queued)
         F.usedX, F.usedY = GetCursorPosition()
         if mayWait() then -- it goes after what is playing now; the numbers stay as they were until the hand is at rest
             local num = key and slot or S.cards[slot].num
-            local x = F.dealt and F.dealt[num]
-            if x and not x.gone and not x.next then x.next = true; line({num = num}) end
+            local x = F.dealt and F.dealt[num or 0]
+            if x and not x.gone and not x.played and not x.next then x.next = true; line({num = num}) end
+        end
+        if key then
+            local num = slot
+            slot = nil
+            for i, c in ipairs(S.cards) do if c:IsShown() and c.num == num then slot = i end end
         end
     end
     if early() then return end
-    if not b or not b.mine or not b.hand[slot] then return end
+    if not b or not b.mine or not slot or not b.hand[slot] then return end
     local id = b.hand[slot]
     if not E.CanPlay(b, slot) then
         local x, y = heroMid()
@@ -972,10 +1006,10 @@ function F.PlaySlot(slot, key, queued)
         F.queue = {} -- the rest was planned with this one in mind
         return
     end
-    local num = S.cards[slot].num or slot
-    if not F.dealt then F.dealt, num = {}, slot; for i, x in ipairs(b.hand) do F.dealt[i] = {id = x} end end
-    if not E.Play(b, slot, F.target) then return end
-    if F.dealt[num] then F.dealt[num].gone = true end
+    if D.CARDS[id].aim and gone(queued) then return end
+    local x = F.dealt and F.dealt[S.cards[slot].num or 0]
+    if not E.Play(b, slot, queued or F.target) then return end
+    if x then x.played = true end
     GameTooltip:Hide()
     local used = ns.db.run.used
     used[id] = (used[id] or 0) + 1
@@ -985,7 +1019,7 @@ function F.PlaySlot(slot, key, queued)
     F.Hover()
 end
 
-function F.Act(k)
+function F.Act(k, queued)
     local b = F.b
     if mayWait() and E.CanAct(b) then line({act = k}) end
     if early() then return end
@@ -996,20 +1030,22 @@ function F.Act(k)
         float(x, y - 60, "The meter is not full", W.RED, 28)
         return
     end
-    if D.CARDS[id].stuns and E.Steady(b, F.target) then -- the meter would be half wasted: asks first, like End turn
+    if D.CARDS[id].aim and gone(queued) then return end
+    local t = queued or F.target
+    if D.CARDS[id].stuns and E.Steady(b, t) then -- the meter would be half wasted: asks first, like End turn
         local q = F.askAct
-        local yes = q and q.k == k and q.target == F.target and F.clock - q.at > 0.6
+        local yes = q and q.k == k and q.target == t and F.clock - q.at > 0.6
         F.Unsure()
-        F.askAct = {k = k, target = F.target, at = F.clock}
+        F.askAct = {k = k, target = t, at = F.clock}
         if not yes then
             F.queue = {}
             S.moves[k].name:SetText("|cffff5040Use anyway?|r")
-            local x, y = foeMid(F.target)
+            local x, y = foeMid(t)
             float(x, y - 60, "Can't be stunned yet", W.RED, 28, 2)
             return
         end
     end
-    if not E.Act(b, k, F.target) then return end
+    if not E.Act(b, k, t) then return end
     b.acted = b.turn
     local used = ns.db.run.used
     used[id] = (used[id] or 0) + 1
@@ -1051,6 +1087,7 @@ function F.Hover()
         c:Hot(F.over == i and not busy())
         c:SetFrameLevel(F.over == i and 56 or 32 + i * 2)
     end
+    F.Narrow()
     F.Preview()
 end
 
@@ -1162,7 +1199,7 @@ local TIPS = {
     {484, 130, "Next moves", "Above each monster is what it does next. The number is what every hit will do to you."},
     {484, 464, "Your cards", "Point at a card and the health bars show what it will do. Click to use it. The gem is its Energy cost.", "play"},
     {484, 130, "Aiming", "Click a monster to aim at it. Point at it to see its weak spot.", "aim"},
-    {1120, 464, "End turn", "When you are done, end your turn. Your Guard stops the hits that follow. Keys: 1 to 8 and Space, see ? above.", "end"},
+    {484, 464, "End turn", "When you are done, end your turn. Your Guard stops the hits that follow. Keys: 1 to 8 and Space, see ? above.", "end"},
 }
 function F.CreateTip(f)
     local t = W.Frame(f, 0, 0, 350, 232, 62)

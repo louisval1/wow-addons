@@ -11,7 +11,7 @@ Safer and clearer
 - Pointing at a monster explains its next two moves and everything on it. Pointing at a card explains the words on it.
 - Cards always say if they are one use or lasting, also as a reward and at the merchant. Prices you can't pay say how much is missing.
 - When a real fight ends the game waits for a click, so keys meant for your character never play a card.
-- Cards, special moves and End turn chosen while a card still plays wait in line, and every card shows its number key. The window stays where you put it.
+- Cards, special moves and End turn chosen while a card still plays wait in line, and every card keeps its number key for the whole turn. The window stays where you put it.
 - Keys pressed to hurry a fight never reach your character. `/px keys` turns the game's keys off.
 - Four short tips in the first fight, a new How to play page, and keys: 1 to 8, 9 and 0, Tab and Space.
 - The Calm button turns off flashes, shaking, sliding pictures and moving backgrounds.
