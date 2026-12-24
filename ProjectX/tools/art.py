@@ -568,6 +568,25 @@ def signs():
     save(out, "signs")
 
 
+def shaft():
+    """The arrow Maelis shoots, pointing right in the middle of a square, so that it can be turned."""
+    S = 4
+    im = Image.new("RGBA", (256 * S, 256 * S)); d = ImageDraw.Draw(im)
+    def poly(pts, c): d.polygon([(x * S, y * S) for x, y in pts], fill=c)
+    dark = (34, 22, 14, 255)
+    poly([(20, 124), (210, 124), (210, 119), (250, 128), (210, 137), (210, 132), (20, 132)], dark)
+    for s in (1, -1):
+        def m(pts): return [(x, 128 + s * y) for x, y in pts]
+        poly(m([(4, 21), (44, 21), (72, 0), (24, 0)]), dark)
+        poly(m([(12, 17), (42, 17), (62, 2), (26, 2)]), (238, 230, 212, 255) if s < 0 else (196, 184, 160, 255))
+        poly(m([(20, 11), (47, 11), (50, 9), (21.5, 9)]), (150, 44, 40, 255))
+    poly([(24, 126), (212, 126), (212, 130), (24, 130)], (196, 140, 84, 255))
+    poly([(24, 126), (212, 126), (212, 127.6), (24, 127.6)], (236, 190, 128, 255))
+    poly([(213, 122), (244, 128), (213, 128)], (240, 244, 250, 255))
+    poly([(213, 128), (244, 128), (213, 134)], (150, 164, 184, 255))
+    save(im.resize((256, 256), Image.LANCZOS), "shaft")
+
+
 def scenes():
     for name, src in (("bg_canyon", "bg-canyon"), ("bg_keep", "bg-keep"), ("bg_boss", "bg-boss"), ("bg_wilds", "bg-wilds"), ("bg_camp", "bg-camp"), ("key", "key-bell")):
         cut = source(src.replace("bg-", "front-")) if name.startswith("bg_") else None # the land alone, over a moving sky
@@ -781,5 +800,5 @@ def ambience():
 
 
 if __name__ == "__main__":
-    for step in sys.argv[1:] or ["sprites", "effects", "cards", "gear", "signs", "scenes", "worldmap", "chrome", "ambience"]:
+    for step in sys.argv[1:] or ["sprites", "effects", "cards", "gear", "signs", "shaft", "scenes", "worldmap", "chrome", "ambience"]:
         globals()[step]()

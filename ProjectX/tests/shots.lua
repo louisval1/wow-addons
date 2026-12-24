@@ -82,6 +82,25 @@ end
 mock.advance(0.5); shot("90-end")
 M.Report(); shot("91-report"); M.report:Hide()
 io.write("run ", run.state, ", ", turns, " moves, ", #ns.db.log, " log lines\n")
+if hero == "maelis" then -- an archer keeps the distance, and every hit is an arrow that lands before it hurts
+    local run = E.NewRun(5, hero, 0); run.used = {}; ns.db.run = run; M.inCamp = nil; M.Refresh()
+    run.roads = {{kind = "fight", foes = {"gnoll", "goblin"}}}; M.Go(1); settle()
+    for _, id in ipairs({"shot", "volley", "rico"}) do
+        local b, far, seen, arrows = run.b, 0, {}, 0
+        b.hand[1] = id; b.energy = 3; b.ranks[id] = b.ranks[id] or 1
+        for _, e in ipairs(b.e) do e.hp, e.max = 200, 200 end
+        F.frame:Hide(); F.b = nil; M.Refresh(); settle(); F.PlaySlot(1)
+        for i = 1, 50 do
+            mock.advance(0.04, 0.02)
+            far = math.max(far, math.abs(F.S.hero.dx))
+            for _, o in ipairs(F.S.bursts) do if o.t and o.lean and not seen[o.to] then seen[o.to] = true; arrows = arrows + 1 end end
+            if i % 2 == 0 and i <= 24 then shot("arrow-" .. id .. "-" .. string.format("%02d", i)) end
+        end
+        settle()
+        assert(far < 40, "the archer runs"); assert(arrows == (id == "shot" and 1 or id == "rico" and 2 or 4), id .. " arrows: " .. arrows)
+    end
+    ns.db.run = nil
+end
 -- save and load in the middle of a fight
 for _, id in ipairs({"krugga", "selwyn"}) do ns.db.stats.heroes[id] = ns.db.stats.heroes[id] or {runs = 1, wins = 1, best = D.STEPS} end -- so that an Epic hero is open
 ns.db.run = nil; M.Refresh(); mock.press("Begin with " .. D.HEROES[hero].name); shot("92-start"); mock.click(M.event.options[1]); mock.press("Set out"); M.inCamp = nil; M.Go(1); settle(); F.PlaySlot(1); mock.advance(0.1)

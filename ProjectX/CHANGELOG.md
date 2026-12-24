@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0-dev11
+
+- Maelis shoots. He used to charge at the monster and cut it like a swordsman; now he draws his bow where he stands, and every hit is an arrow that flies over, with its own sound.
+
 ## 0.6.0-dev10
 
 - The panel above a monster says in words what its next move does beside the damage, such as "+ weakens you for 2 turns", and nothing is cut off. A monster that is getting ready says so: "Nothing this turn, then 18 Fire damage".

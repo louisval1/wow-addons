@@ -507,6 +507,16 @@ function W.Figure(parent)
             {15, 0.16 * k, r * 0.35, 46, 13}, {0, 0.1 * k, 0, 0, 16}}, "attack")
         p = self.pose
     end
+    -- Draws a bow without leaving the spot; the arrow goes 0.32 seconds in, or 0.05 when more is the next arrow of the same move.
+    function f:Shoot(speed, more)
+        local k = 1 / (speed or 1)
+        local list = {{12, 0.05 * k, -16, 0, 30}, {13, 0.12 * k, -28, 0, 34}, {14, 0.16 * k, -14, 0, 12}, {15, 0.12 * k, 0, 0, 14}}
+        if not more then
+            list[1][2] = 0.09 * k
+            for i, s in ipairs({{8, 0.05 * k, -4}, {9, 0.06 * k, -8}, {10, 0.06 * k, -12}, {11, 0.06 * k, -14}}) do table.insert(list, i, s) end
+        end
+        self:Play(list, "shoot")
+    end
     function f:Cast(speed, guard)
         local k = 1 / (speed or 1)
         if not ns.WORN[self.id] then self:Play({{9, 0.12 * k, -10, 4}, {10, 0.18 * k, -16, 14}, {13, 0.3 * k, 34, 0, 26}, {15, 0.14 * k, 0}})

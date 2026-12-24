@@ -254,7 +254,7 @@ function F.Create(stage)
     S.fx, S.floats, S.bursts = fx, {}, {}
     for i = 1, 16 do S.floats[i] = {text = W.Text(fx, 40, W.GOLD)}; S.floats[i].text:Hide() end
     for i = 1, 20 do S.bursts[i] = {tex = fx:CreateTexture(nil, "ARTWORK")}; S.bursts[i].tex:Hide() end
-    for i, name in ipairs({"fx_slash", "fx_impact", "fx_fire", "fx_frost", "fx_nature", "fx_shadow", "fx_guard", "fx_power", "fx_whirl", "fx_claw", "fx_stun", "fx_drain", "ring", "lines"}) do
+    for i, name in ipairs({"fx_slash", "fx_impact", "fx_fire", "fx_frost", "fx_nature", "fx_shadow", "fx_guard", "fx_power", "fx_whirl", "fx_claw", "fx_stun", "fx_drain", "ring", "lines", "shaft"}) do
         W.Tex(fx, name, i, 0, 1, 1, "BACKGROUND"):SetAlpha(0.01) -- kept in memory, so the first blow of a fight shows too
     end
     -- the strip that slides past when a big ability is used
@@ -304,7 +304,7 @@ local function burst(name, x, y, size, color, life, grow, spin)
     local pick = S.bursts[1]
     for _, o in ipairs(S.bursts) do if not o.t then pick = o; break end end
     pick.t, pick.x, pick.y, pick.size, pick.life, pick.grow, pick.spin, pick.to = 0, x, y, size, life or 0.4, grow or 0.6, spin or 0, nil
-    pick.film, pick.flip, pick.frames, pick.strength = nil, nil, nil, nil
+    pick.film, pick.flip, pick.frames, pick.strength, pick.lean, pick.arc = nil, nil, nil, nil, nil, nil
     W.Pic(pick.tex, name)
     pick.tex:SetTexCoord(0, 1, 0, 1)
     pick.tex:SetBlendMode("ADD")
@@ -377,7 +377,7 @@ local function tickFx(dt)
             o.t = o.t + dt
             local k = o.t / o.life
             if k >= 1 then o.t = nil; o.tex:Hide()
-            else
+            elseif k >= 0 then -- below 0 it has not left yet
                 local x, y = o.x, o.y
                 if o.to then x = x + (o.to[1] - x) * k; y = y + (o.to[2] - y) * k - math.sin(k * math.pi) * (o.arc or 60) end
                 W.Center(o.tex, S.fx, x, y)
@@ -392,7 +392,8 @@ local function tickFx(dt)
                     o.tex:SetAlpha(o.frames and o.strength * (k < 0.4 and 1 or (1 - k) / 0.6) or k < 0.75 and 1 or (1 - k) * 4)
                 else
                     o.tex:SetRotation(o.spin * o.t)
-                    o.tex:SetAlpha((o.to and 1 or 1 - k * k) * (calm() and 0.4 or 1))
+                    if o.lean then o.tex:SetRotation(o.lean) end
+                    o.tex:SetAlpha(o.lean and 1 or (o.to and 1 or 1 - k * k) * (calm() and 0.4 or 1))
                 end
             end
         end
@@ -653,6 +654,28 @@ end
 ---------------------------------------------------------------------------
 local function reach(i) return S.foe[i].x - HERO_X - 165 - W.TALL[S.foe[i].id] * 0.3 end -- how far the hero charges
 local CLAWS = {gnoll = true, spinner = true, bell = true, kiln = true, hydra = true}
+-- Archers stay where they are, and every hit of their attacks is an arrow of its own.
+local ARCHER = {maelis = true}
+local FLIGHT = 0.18
+-- Sends the arrow for a hit on its way. Returns the time until it lands.
+local function loose(ev)
+    local late = F.blows > 0 and 0.05 or 0 -- the string has to come back first
+    if late > 0 then S.hero:Shoot(speed(), true) end
+    local x, y = HERO_X + 110, GROUND - W.TALL[S.hero.id] * 0.67
+    local tx, ty = foeMid(ev.e)
+    local function fly(name, size, color)
+        local o = burst(name, x, y, size, color, FLIGHT, 0)
+        o.to, o.arc, o.t = {tx - 30, ty}, 14, -late
+        return o
+    end
+    if ev.school ~= "phys" then fly("glow", 150, D.SCHOOLS[ev.school].color) end
+    local o = fly("shaft", 190, {1, 1, 1})
+    o.tex:SetBlendMode("BLEND")
+    o.lean = math.atan2(y - ty, tx - 30 - x)
+    ev.flown = true
+    ns.Sound("bow")
+    return late + FLIGHT
+end
 local HANDLERS = {
     play = function(ev)
         local c = D.CARDS[ev.card]
@@ -668,6 +691,8 @@ local HANDLERS = {
         F.cutDone = nil
         local foe = ev.e or c.anim == "attack" and F.target
         F.blows = 0
+        F.bow = c.anim == "attack" and ARCHER[S.hero.id]
+        if F.bow then S.hero:Shoot(speed()); return 0.32 end
         if c.anim == "attack" then
             S.hero:Attack(speed(), foe and reach(foe) or 260)
             dust(HERO_X - 30, 150, 0.6)
@@ -693,7 +718,8 @@ local HANDLERS = {
         else
             F.blows = (F.blows or 0) + 1
             if F.blows > 1 and S.hero.pose and S.hero.pose.kind == "attack" then S.hero.reach = reach(ev.e); S.hero:Again() end
-            if ev.school == "phys" and ev.wide then film("fx_whirl", x, y, hard and 520 or 430, 0.36)
+            if F.bow then -- an arrow leaves no sword cut
+            elseif ev.school == "phys" and ev.wide then film("fx_whirl", x, y, hard and 520 or 430, 0.36)
             elseif ev.school == "phys" then film("fx_slash", x - 20, y, hard and 470 or 380, 0.3, false, nil, F.blows % 2 == 0 and 0.9 or -0.15) end
             film(FILM[ev.school], x, y, hard and 430 or 330, 0.42)
             stop(hard and 0.11 or 0.05)
@@ -707,6 +733,8 @@ local HANDLERS = {
             if ev.n >= 14 or ev.mark == 1 then burst("lines", x, y, 640, {1, 1, 1}, 0.3, 0.3) end
         end
         ns.Sound(ev.dot and "tick" or "hit")
+        local nxt = queue[1]
+        if F.bow and not ev.dot and nxt and nxt.k == "hit" and not nxt.dot then return loose(nxt) end -- the next arrow is off as this one lands
         return 0.24
     end,
     mark = function(ev)
@@ -729,7 +757,7 @@ local HANDLERS = {
         ns.Sound("slain")
         return left == 0 and 0.75 or 0.55
     end,
-    foes = function() F.foesMoved = true; S.look:Hide(); return 0.15 end,
+    foes = function() F.foesMoved, F.bow = true, nil; S.look:Hide(); return 0.15 end,
     skip = function(ev)
         local x, y = foeMid(ev.e)
         float(x, y - 60, ev.text, W.BLUE, 34)
@@ -966,6 +994,11 @@ function F.Update(dt)
     while #queue > 0 do
         local ev = table.remove(queue, 1)
         if ev.k == "play" and ev.slot and not F.cutDone then F.Fly(ev.slot, ev.card) end
+        if ev.k == "hit" and F.bow and not ev.dot and not ev.flown then -- it only hurts once the arrow is there
+            table.insert(queue, 1, ev)
+            wait = loose(ev)
+            return
+        end
         draw(ev.s)
         local h = HANDLERS[ev.k]
         local t = h and h(ev) or 0

@@ -41,7 +41,7 @@ D.HEROES = {
         pool = {"chain", "stone", "spring", "clap", "shock", "drum", "overload", "lava"},
         more = {"rain", "stormt", "rock", "fury", "static", "frost", "rift", "pack", "wolf", "rush", "thorn", "eye"}, actions = {"tempest", "drums"}, feats = {{"stormt", "idols", 3, "Have 3 idols standing at once."}, {"eye", "healed", 20, "Heal 20 health in one fight."}, {"fury", "boss", 1, "Beat the first boss."}, {"static", "slain", 2, "Slay two monsters in one turn."}}, weapons = {"totem", "sticks"}},
     maelis = {name = "Maelis", title = "Owl Archer", hp = 64, epic = true, unlock = "Win a run with two different heroes.",
-        help = "Marks her prey so every arrow lands harder, bleeds it from afar, and her owl hunts beside her.",
+        help = "Marks his prey so every arrow lands harder, bleeds it from afar, and his owl hunts beside him.",
         deck = {"shot", "shot", "shot", "side", "side", "side", "mark", "owl"},
         pool = {"opening", "volley", "barbed", "firearrow", "tumble", "screech", "pin", "arrows"},
         more = {"nocked", "night", "keen", "double", "kill", "camo", "quiver", "arrow", "rico", "snare", "steady", "cloak"}, actions = {"dive", "hail"}, feats = {{"night", "marked", 6, "Mark one monster for 6 or more."}, {"keen", "hit", 30, "Deal 30 damage in one hit."}, {"kill", "boss", 1, "Beat the first boss."}, {"snare", "swift", 1, "Win a fight within 3 turns."}}, weapons = {"longbow", "recurve"}},

@@ -1,5 +1,5 @@
 # Synthesizes every sound effect into Sounds/*.ogg. Needs numpy and ffmpeg.
-import os, subprocess, tempfile, wave
+import os, subprocess, tempfile, wave, sys
 import numpy as np
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Sounds")
 R = 44100
@@ -49,6 +49,7 @@ SOUNDS = {
     "open": lambda: mix(notes([392, 523, 784], .09) * .5, swish(.5, 400, 3000) * .15),
     "pick": lambda: notes([659, 880, 1319], .07) * .55,
     "swing": lambda: swish(.24, 500, 4000) * .5,
+    "bow": lambda: mix(sweep(260, 150, .22, 16) * .6, noise(.04, 1500, 6000, 70) * .35, pad(swish(.2, 1200, 6000) * .4, .02)),
     "cast": lambda: mix(swish(.4, 800, 5000) * .2, notes([523, 784], .06, .6, 7) * .4),
     "hit": lambda: mix(sweep(190, 60, .22, 14) * .9, noise(.14, 500, 4000, 28) * .55),
     "hurt": lambda: mix(sweep(140, 45, .3, 11), noise(.2, 200, 1500, 18) * .6),
@@ -66,6 +67,7 @@ SOUNDS = {
 }
 os.makedirs(OUT, exist_ok=True)
 for name, fn in SOUNDS.items():
+    if sys.argv[1:] and name not in sys.argv[1:]: continue
     y = fn()
     n = min(len(y), int(R * .02)); y[-n:] *= np.linspace(1, 0, n)
     y = np.tanh(y * 1.1) * .7
