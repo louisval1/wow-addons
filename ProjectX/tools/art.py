@@ -11,7 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC, OUT = os.path.join(HERE, "../art-source/anime"), os.path.join(HERE, "../Media")
 NEW = os.path.join(HERE, "../art-source/grim") # the richer fantasy look, taking over picture by picture
 CELL, FOOT, TALL = 512, 490, 400
-HEROES = ["krugga", "selwyn", "tazji", "orrun", "maelis"]
+HEROES = ["krugga", "selwyn", "tazji", "orrun", "maelis"] + [h for h in ("dorrin", "fenna") if os.path.exists(f"{NEW}/atk-{h}.png")]
 FIGS = HEROES[:3] + ["gnoll", "spinner", "goblin", "wight", "hexer", "golem", "ogre", "gate", "kiln", "stalker", "shaman", "treant", "hydra", "heron", "bell"] + HEROES[3:]
 # the enemies' heads in the first frame, in pixels of the painted cell: centre x, centre y and size of the round portrait
 HEADS = {"gnoll": (128, 208, 140), "goblin": (146, 212, 135), "spinner": (140, 372, 150), "wight": (155, 128, 125), "hexer": (122, 208, 145),
@@ -25,13 +25,13 @@ SLID = {("fig", "goblin"): {6: 9}, ("fig", "hexer"): {6: 19}, ("fig", "ogre"): {
         ("atk", "golem"): {5: 11}, ("atk", "goblin"): {5: 3}, ("atk", "spinner"): {3: 1}, ("atk", "tazji"): {2: 1, 5: 11}}
 # attack sheets are painted smaller, so that the lunges fit: how much
 REACH = {"krugga": .81, "gnoll": .73, "golem": .76, "gate": 1, "ogre": .81, "goblin": .85, "spinner": .85, "wight": .85, "hexer": .85, "bell": 1, "kiln": 1, "heron": 1,
-         "stalker": .79, "shaman": .90, "treant": .85, "hydra": .82, "selwyn": .77, "tazji": .85, "orrun": .79, "maelis": .81}
+         "stalker": .79, "shaman": .90, "treant": .85, "hydra": .82, "selwyn": .77, "tazji": .85, "orrun": .79, "maelis": .81, "dorrin": .8, "fenna": .8}
 CUT = tempfile.mkdtemp(prefix="px-cut-") # the trimmed frames on their way into the shared pictures
 TRIES = int(os.environ.get("TRIES", 12)) # how many orders of packing are tried
 PAINTED_FOOT = 470 # the line the feet stand on in a painted cell
 CHARMS = ("fang", "heart", "drum", "tooth", "thorn", "feather")
 LOOSE = {"selwyn"} # heroes whose own clothes are wider than the armour
-SECOND = {"krugga": "maul", "selwyn": "orb", "tazji": "claws", "orrun": "sticks", "maelis": "recurve"} # the weapon each hero does not start with
+SECOND = {"krugga": "maul", "selwyn": "orb", "tazji": "claws", "orrun": "sticks", "maelis": "recurve", "dorrin": "mattock", "fenna": "sickle"} # the weapon each hero does not start with
 # where the ground lies in each scene, brought to the same height in all fights
 GROUND = {"bg-canyon": 765, "bg-keep": 765, "bg-boss": 765, "bg-wilds": 765}
 EDGE = 604 # where the far edge of the floor lies in the game; the feet stand on y 690, well inside it
@@ -479,8 +479,8 @@ def cards():
             more.paste(fit(pic, 384, 256), (i % 5 * 400, i // 5 * 256))
             i += 1
     save(vivid(more), "cards2")
-    for hero, letter in (("orrun", "s"), ("maelis", "h")): # later heroes: all 24 pictures on a sheet of their own
-        if not os.path.exists(f"{SRC}/cards-{letter}1.png"): continue
+    for hero, letter in (("orrun", "s"), ("maelis", "h"), ("dorrin", "p"), ("fenna", "d")): # later heroes: all 24 pictures on a sheet of their own
+        if not painted(f"cards-{letter}1"): continue
         own = Image.new("RGB", (2048, 2048))
         i = 0
         for n in "1234":
@@ -489,9 +489,9 @@ def cards():
                 own.paste(fit(pic, 384, 256), (i % 5 * 400, i // 5 * 256))
                 i += 1
         save(vivid(own), "cards_" + hero)
-    if os.path.exists(f"{SRC}/actions-2.png"):
+    if painted("actions-2"):
         moves = Image.new("RGB", (2048, 1024))
-        for i, pic in enumerate(panels(source("actions-2"), 3, 2)):
+        for i, pic in enumerate(panels(source("actions-2"), 3, 2) + (panels(source("actions-3"), 3, 2)[:2] if painted("actions-3") else [])):
             moves.paste(fit(pic, 384, 256), (i % 5 * 400, i // 5 * 256))
         save(vivid(moves), "actions2")
     moves = Image.new("RGB", (2048, 1024))
@@ -507,7 +507,7 @@ def gear():
     i = 0
     for sheet in ("gear-1", "gear-2", "gear-3"):
         im = source(sheet)
-        for pic in panels(im, 4, 3) if im else blank(12, 128, 128):
+        for pic in (panels(im, 4, 3) if im else blank(12, 128, 128))[:32 - i]: # the atlas holds 32
             atlas.paste(fit(pic, 128, 128), (i % 8 * 128, i // 8 * 128))
             i += 1
     save(atlas, "gear")
