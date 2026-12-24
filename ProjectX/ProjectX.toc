@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Project X (prototype)
 ## Notes: A roguelike of ability cards, gear and boss fights. Type /px.
-## Version: 0.6.0-dev1
+## Version: 0.6.0-dev2
 ## Author: Tsuda
 ## IconTexture: Interface\AddOns\ProjectX\Media\icon
 ## SavedVariables: ProjectXDB

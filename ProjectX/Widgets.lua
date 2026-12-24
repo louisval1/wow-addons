@@ -258,7 +258,9 @@ function W.Figure(parent)
     local f = {x = 0, y = 0, dx = 0, dy = 0, t = 0, alpha = 1, want = 1, flash = 0, shake = 0, squash = 0, trail = 0, gear = {}}
     f.level = parent:GetFrameLevel()
     f.shadow = W.Tex(parent, "shadow", 0, 0, 200, 40, "BACKGROUND")
-    f.shadow:SetVertexColor(0, 0, 0, 0.6)
+    f.shadow:SetVertexColor(0.04, 0.02, 0.08, 1)
+    f.contact = W.Tex(parent, "shadow", 0, 0, 200, 40, "BACKGROUND") -- the dark spot right under the feet
+    f.contact:SetVertexColor(0.04, 0.02, 0.08, 1)
     f.ghosts = {}
     for i = 1, 3 do -- what a fast move leaves behind
         f.ghosts[i] = W.Tex(parent, nil, 0, 0, 100, 100, "BORDER", true)
@@ -281,7 +283,8 @@ function W.Figure(parent)
         self.gear, self.look = {}, id
         self:Tint(1, 1, 1)
         self:Sheets()
-        self.shadow:SetSize(self.size * 0.55, self.size * 0.09)
+        self.shadow:SetSize(self.size * 0.78, self.size * 0.17)
+        self.contact:SetSize(self.size * 0.5, self.size * 0.085)
         for _, g in ipairs(self.ghosts) do g:Hide() end
         self:Tick(0)
     end
@@ -312,7 +315,7 @@ function W.Figure(parent)
     end
     function f:Show(v)
         self.on = v
-        self.shadow:SetShown(v)
+        self.shadow:SetShown(v); self.contact:SetShown(v)
         self.frame = nil
         if v then self:Tick(0); return end
         for _, p in pairs(self.pieces) do p[1]:Hide(); p[2]:Hide() end
@@ -427,8 +430,10 @@ function W.Figure(parent)
                 pr[1]:SetAlpha(self.alpha); pr[2]:SetAlpha(self.flash * 0.8 * self.alpha)
             end
         end
-        self.shadow:SetAlpha(self.alpha * 0.8 / (1 + math.max(0, self.dy) / 60))
-        W.Center(self.shadow, parent, self.x + self.dx, self.y - 4)
+        local up = math.max(0, self.dy)
+        self.shadow:SetAlpha(self.alpha * 0.6 / (1 + up / 60)); self.contact:SetAlpha(self.alpha * 0.75 / (1 + up / 14))
+        W.Center(self.shadow, parent, self.x + self.dx, self.y - self.size * 0.022)
+        W.Center(self.contact, parent, self.x + self.dx, self.y - self.size * 0.018)
     end
     return f
 end

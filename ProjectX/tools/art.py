@@ -27,7 +27,8 @@ PAINTED_FOOT = 470 # the line the feet stand on in a painted cell
 LOOSE = {"selwyn"} # heroes whose own clothes are wider than the armour
 SECOND = {"krugga": "maul", "selwyn": "orb", "tazji": "claws"} # the weapon each hero does not start with
 # where the ground lies in each scene, brought to the same height in all fights
-GROUND = {"bg-canyon": 765, "bg-keep": 765, "bg-boss": 765}
+GROUND = {"bg-canyon": 765, "bg-keep": 765, "bg-boss": 765, "bg-wilds": 765}
+EDGE = 604 # where the far edge of the floor lies in the game; the feet stand on y 690, well inside it
 
 
 def source(name):
@@ -419,21 +420,22 @@ def gear():
 
 
 def scenes():
-    for name, src in (("bg_canyon", "bg-canyon"), ("bg_keep", "bg-keep"), ("bg_boss", "bg-boss"), ("bg_camp", "bg-camp"), ("key", "key-iron")):
+    for name, src in (("bg_canyon", "bg-canyon"), ("bg_keep", "bg-keep"), ("bg_boss", "bg-boss"), ("bg_wilds", "bg-wilds"), ("bg_camp", "bg-camp"), ("key", "key-iron")):
         im = source(src) or Image.new("RGB", (1536, 1024), (44, 50, 60))
         im = im.convert("RGB")
         g = GROUND.get(src, 750)
-        if name != "key" and name != "bg_camp": # the feet stand on y 687; what is below the ground line is stretched to fit
-            low = im.crop((0, g, im.width, im.height)).resize((im.width, im.height - 687), Image.LANCZOS)
-            top = im.crop((0, max(0, g - 687), im.width, g))
+        if name != "key" and name != "bg_camp": # what is below the ground line is stretched to fit
+            low = im.crop((0, g, im.width, im.height)).resize((im.width, im.height - EDGE), Image.LANCZOS)
+            top = im.crop((0, max(0, g - EDGE), im.width, g))
             im = Image.new("RGB", im.size)
-            im.paste(top, (0, 687 - top.height)); im.paste(low, (0, 687))
+            im.paste(top, (0, EDGE - top.height)); im.paste(low, (0, EDGE))
         save(im.resize((2048, 1024), Image.LANCZOS), name)
 
 
 def worldmap():
-    im = source("map-world") or Image.new("RGB", (1536, 1024), (150, 110, 80))
-    save(im.convert("RGB").resize((2048, 1024), Image.LANCZOS), "map")
+    for part in ("left", "right"): # two sheets that join into one land
+        im = source("map-" + part) or source("map-world") or Image.new("RGB", (1536, 1024), (150, 110, 80))
+        save(im.convert("RGB").resize((2048, 1024), Image.LANCZOS), "map_" + part)
     out = Image.new("RGBA", (1024, 512))
     im = source("map-icons")
     a = unkey(im) if im else None
@@ -497,7 +499,7 @@ def chrome():
     d = ImageDraw.Draw(dash)
     d.rounded_rectangle([14, 14, 241, 113], 48, fill=(34, 22, 30, 235)); d.rounded_rectangle([42, 38, 213, 89], 26, fill=(255, 255, 255, 255))
     save(dash.resize((64, 32), Image.LANCZOS), "dash")
-    save(soft(256, 64, lambda r, x, y: np.clip(1.15 - r, 0, 1) ** 1.2), "shadow")
+    save(soft(256, 64, lambda r, x, y: np.clip(1.2 * (1 - r), 0, 1) ** 1.2), "shadow")
     save(soft(256, 256, lambda r, x, y: np.exp(-((r - .8) / .07) ** 2) + .25 * np.exp(-((r - .7) / .16) ** 2)), "ring")
 
     def star(r, x, y):

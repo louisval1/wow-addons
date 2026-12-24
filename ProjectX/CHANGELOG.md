@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0-dev2
+
+- Fixed: heroes and monsters looked like they floated. They stood on the far edge of the floor with almost no shadow. The floor now reaches further back behind them, and everyone has a proper shadow under the feet.
+
 ## 0.6.0-dev1
 
 More cards and more to do.
