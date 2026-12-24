@@ -1,12 +1,20 @@
 # Changelog
 
+## 0.6.0-dev13
+
+- Two new heroes, both open from the start. Each has 24 abilities, two special moves, two weapons and all four armor sets painted on.
+  - Dorrin, the Dwarf Paladin: heavy armor, a big hammer and a shield. His blows gather Light, and he spends it on a burning verdict or on closing wounds.
+  - Fenna, the Wolf Druid: turned Wild, her hits do more and make monsters bleed; turned Calm, she mends and grows. Her Poison creeps on through both.
+- Maelis is a woman now, in every pose, armor set and ability picture.
+- The page where you choose a hero shows everyone in one row, with the chosen hero's story, record and abilities below.
+
 ## 0.6.0-dev12
 
 - A menu button at the top right, on every page: restart with the same hero and War Rank, choose another hero, read how to play, or close the window. Restarting asks first.
 
 ## 0.6.0-dev11
 
-- Maelis shoots. He used to charge at the monster and cut it like a swordsman; now he draws his bow where he stands, and every hit is an arrow that flies over, with its own sound.
+- Maelis shoots. No more charging at the monster like a swordsman: the bow is drawn on the spot, and every hit is an arrow that flies over, with its own sound.
 
 ## 0.6.0-dev10
 

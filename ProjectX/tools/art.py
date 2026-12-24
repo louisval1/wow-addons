@@ -30,7 +30,9 @@ CUT = tempfile.mkdtemp(prefix="px-cut-") # the trimmed frames on their way into 
 TRIES = int(os.environ.get("TRIES", 12)) # how many orders of packing are tried
 PAINTED_FOOT = 470 # the line the feet stand on in a painted cell
 CHARMS = ("fang", "heart", "drum", "tooth", "thorn", "feather")
-LOOSE = {"selwyn"} # heroes whose own clothes are wider than the armour
+LOOSE = {"selwyn", "fenna"} # heroes whose own clothes are wider than the armour
+BELT = {"fenna": {2: (149, 281), 5: (190, 345), 13: (170, 345)}} # frames whose reaching arm hides where the belt is: its painted place
+HEM = {"fenna": {2: 272}} # frames of which the legs were redrawn a little aside: chest pieces end above this painted line
 SECOND = {"krugga": "maul", "selwyn": "orb", "tazji": "claws", "orrun": "sticks", "maelis": "recurve", "dorrin": "mattock", "fenna": "sickle"} # the weapon each hero does not start with
 # where the ground lies in each scene, brought to the same height in all fights
 GROUND = {"bg-canyon": 765, "bg-keep": 765, "bg-boss": 765, "bg-wilds": 765}
@@ -343,6 +345,10 @@ def wear(name, fa, fb, a, b, charms, looks):
             if tail == "co": base = cells(f"wpn-{name}-{part}")
             for i, (lab, pic) in enumerate(changed(base, cells(f"{sheet}-{part}"), least, not sheet.startswith("wpn"))):
                 if tail == "hb" and hand: lab[hand[part][i]] = 0
+                if tail == "c" and hand: # specks of the redrawn weapon are not armour
+                    for n in np.unique(lab[lab > 0]):
+                        if (lab == n).sum() < 900 and hand[part][i][lab == n].mean() > .6: lab[lab == n] = 0
+                    if part == "a" and i in HEM.get(name, {}): lab[HEM[name][i]:] = 0
                 keep = split(lab, box(base[i])) if split else None
                 also = loose[tail + part][i] if tail + part in loose else None
                 res.append((piece(lab, pic, keep, also), k, mids[i]))
@@ -368,6 +374,8 @@ def wear(name, fa, fb, a, b, charms, looks):
         looks[name + "_" + item] = pack(film(*sheets, a, b), f"fig_{name}_{item}")
         if loose:
             for who, frs, tail in ((name, (fa, fb), "c"), (name + "_" + item, sheets, "co")):
+                if tail + "a" not in loose: # no chest pieces painted for the second weapon: those of the first, but never its own hand and handle
+                    for part in "ab": loose[tail + part] = [u & ~h for u, h in zip(loose["c" + part], hand[part])]
                 if tail + "a" in loose:
                     looks[who + "_bare"] = pack(film(*([bare(c, u) for c, u in zip(fr, loose[tail + part])] for fr, part in zip(frs, "ab")), a, b), f"fig_{who}_bare")
     if loose: out["bare"] = "true"
@@ -380,6 +388,9 @@ def wear(name, fa, fb, a, b, charms, looks):
             xs, ys = xs[near], ys[near]
             low_ = np.percentile(ys, 96); row = xs[ys > low_ - 26]
             belt.append((int(np.median(row)), int(low_)))
+        for i, (x, y) in BELT.get(name, {}).items():
+            k, mids = a if i < 8 else b
+            belt[i] = round(CELL / 2 + (x - mids[i % 8]) * k), round(FOOT + (y - PAINTED_FOOT) * k)
         for n, item in enumerate(CHARMS):
             x0, y0, x1, y1 = box(charms[n])
             pic = Image.fromarray(charms[n][y0:y1, x0:x1]); size = 66
