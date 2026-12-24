@@ -9,6 +9,7 @@ from scipy import ndimage as nd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC, OUT = os.path.join(HERE, "../art-source/anime"), os.path.join(HERE, "../Media")
+NEW = os.path.join(HERE, "../art-source/grim") # the richer fantasy look, taking over picture by picture
 CELL, FOOT, TALL = 512, 490, 400
 HEROES = ["krugga", "selwyn", "tazji", "orrun", "maelis"]
 FIGS = HEROES[:3] + ["gnoll", "spinner", "goblin", "wight", "hexer", "golem", "ogre", "skarn", "wyrm", "stalker", "shaman", "treant", "hydra"] + HEROES[3:]
@@ -34,7 +35,8 @@ EDGE = 604 # where the far edge of the floor lies in the game; the feet stand on
 
 
 def source(name):
-    path = f"{SRC}/{name}.png"
+    new = f"{NEW}/{name}.png" # the repainted picture, where there is one
+    path = new if os.path.exists(new) else f"{SRC}/{name}.png"
     if os.path.exists(path): return Image.open(path)
     print("not painted yet:", name)
 
