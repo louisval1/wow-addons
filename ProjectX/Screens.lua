@@ -92,6 +92,12 @@ function M.Create()
     local drag = W.Frame(stage, 210, 0, 1080, 18, 90)
     drag:EnableMouse(true)
     drag:RegisterForDrag("LeftButton")
+    local held = W.Solid(drag, 0, 0, 1080, 8, 0.9, 0.75, 0.4, 0.5); held:Hide()
+    drag:SetScript("OnEnter", function(self)
+        held:Show()
+        GameTooltip:SetOwner(self, "ANCHOR_CURSOR"); GameTooltip:AddLine("Drag to move the window"); GameTooltip:Show()
+    end)
+    drag:SetScript("OnLeave", function() held:Hide(); GameTooltip:Hide() end)
     drag:SetScript("OnDragStart", function() w:StartMoving() end)
     drag:SetScript("OnDragStop", function() w:StopMovingOrSizing(); remember(w) end)
 
@@ -140,6 +146,7 @@ function M.Toggle()
     M.Create()
     M.reopen = nil -- opened or closed by hand: the end of combat changes nothing any more
     if M.window:IsShown() then M.window:Hide(); GameTooltip:Hide(); return end
+    if M.back then M.back:Hide() end
     M.rest:Hide(); M.Keys(true)
     if not ns.db.helped and ns.db.stats.runs == 0 and not ns.db.run then M.help:Show() end
     ns.db.helped = true
@@ -187,7 +194,8 @@ end
 
 -- Clicks do nothing for a moment after a page changes, so that the second half of
 -- a double-click never lands on something new.
-function M.Hold(t) M.held = t; M.shield:Show() end
+-- quiet: how long without a click or key it takes before the page listens
+function M.Hold(t, quiet) M.held, M.quiet = t, quiet or 0.35; M.shield:Show() end
 -- A question in its own box: the safe answer first, the other one only after a moment.
 function M.Ask(title, text, stay, go, fn)
     local b = M.box
@@ -213,7 +221,7 @@ function M.PickCard(kind, fn, cost)
     p.page = p.page % pages
     p.title:SetText(kind == "train" and "Which ability gains a rank?" or "Which card do you forget?")
     p.sub:SetText(kind == "train" and "Every copy in your deck gets stronger." or "Only one copy leaves your deck. A smaller deck brings the rest around sooner.")
-    p.more:SetShown(pages > 1); p.more:Label("Page " .. p.page + 1 .. " of " .. pages)
+    p.more:SetShown(pages > 1); p.more:Label("More (" .. p.page + 1 .. " of " .. pages .. ") >")
     for i, c in ipairs(p.cards) do
         local id = list[p.page * 10 + i]
         c:SetShown(id ~= nil); c.under:SetText("")
@@ -237,7 +245,7 @@ end
 function M.CreateBoxes(stage)
     local shield = W.Frame(stage, 0, 0, W.WIDTH, W.HEIGHT, 97)
     shield:EnableMouse(true)
-    shield:SetScript("OnMouseDown", function() M.held = math.max(M.held, 0.35) end) -- whoever is still hammering has not read the page yet
+    shield:SetScript("OnMouseDown", function() M.held = math.max(M.held, M.quiet) end) -- whoever is still hammering has not read the page yet
     shield:Hide()
     M.shield = shield
     -- after real combat the game waits for a click: whoever is still pressing keys means the character
@@ -285,6 +293,17 @@ end
 -- Keys, while the window is open and the character is not in combat. Whatever the
 -- game does not use goes on to the client.
 function M.Keys(on) if M.window and not (on and InCombatLockdown()) then M.window:EnableKeyboard(on and not M.rest:IsShown() and ns.db.settings.keys ~= false) end end
+-- After real combat only a small button comes back, so that nothing is in the way
+-- of the player's next pull. With hiding turned off the open window waits for a click.
+function M.Back()
+    if not M.back then
+        M.back = W.Button(UIParent, "", 0, 0, 280, 50, function() M.Toggle(); M.Hold(0.4) end)
+        M.back:ClearAllPoints(); M.back:SetPoint("TOP", UIParent, "TOP", 0, -130)
+        M.back:SetFrameStrata("HIGH")
+        W.Font(M.back.label, 18); M.back:Label("Go on with Project X")
+    end
+    M.back:Show()
+end
 function M.Rest()
     M.rest:Show(); M.Hold(0.6)
     M.window:Show()
@@ -303,7 +322,7 @@ function M.Key(w, key)
         elseif M.note:IsShown() then M.note:Hide()
         else used = false end
     elseif not IsModifierKeyDown() and OURS[key] and (M.shield:IsShown() or GetTime() - (M.fought or -9) < 1.5 or F.frame:IsShown() and (M.box:IsShown() or M.help:IsShown())) then
-        if M.shield:IsShown() then M.held = math.max(M.held, 0.35) end -- pressed for the fight: neither the game nor the character gets it
+        if M.shield:IsShown() then M.held = math.max(M.held, M.quiet) end -- pressed for the fight: neither the game nor the character gets it
     elseif not F.b or not F.frame:IsShown() or M.box:IsShown() or M.help:IsShown() or M.report and M.report:IsShown() or M.shield:IsShown() or IsModifierKeyDown() then used = false
     elseif key:match("^[1-8]$") then F.PlaySlot(tonumber(key), key)
     elseif key == "9" then F.Act(1)
@@ -797,7 +816,7 @@ function M.FightDone()
         ns.Log("run " .. run.state, run.hero, "stop " .. run.step, run.turns .. " turns", "played: " .. table.concat(t, ", "), "gear: " .. table.concat(g, ", "))
     end
     M.Refresh()
-    M.Hold(0.8)
+    M.Hold(0.8, 0.8)
 end
 
 ---------------------------------------------------------------------------
@@ -866,8 +885,9 @@ function M.CreateLoot(stage)
     end
     p.fig = W.Figure(W.Frame(p, 0, 0, W.WIDTH, W.HEIGHT, 7))
     p.skip = W.Button(p, "", 847, 836, 260, 58, function()
-        if p.kind ~= "items" then M.Pick(p.kind, 0); return end
-        M.Ask("Leave all of it?", "None of these pieces will be yours. You get " .. E.SkipPays(ns.db.run, "items") .. " gold instead.", "Go back", "Take the gold", function() M.Pick("items", 0) end)
+        local items = p.kind == "items"
+        M.Ask(items and "Leave all of it?" or "Learn nothing?", (items and "None of these pieces will be yours." or "None of these abilities joins your deck.") .. " You get " .. E.SkipPays(ns.db.run, p.kind) .. " gold instead.",
+            "Go back", "Take the gold", function() M.Pick(p.kind, 0) end)
     end)
     p.skip:SetFrameLevel(12)
     W.Solid(p.text, 470, 694, 1014, 116, 0.03, 0.03, 0.05, 0.6)
@@ -1078,7 +1098,7 @@ function M.ShowCamp()
     local pages = math.ceil(#list / 10)
     local from = (p.page or 0) % pages * 10
     p.hint:SetShown(pages == 1); p.more:SetShown(pages > 1)
-    p.more:Label("Page " .. from / 10 + 1 .. " of " .. pages)
+    p.more:Label("More (" .. from / 10 + 1 .. " of " .. pages .. ") >")
     for i, r in ipairs(p.rows) do
         local id = list[from + i]
         r:SetShown(id ~= nil)
@@ -1176,7 +1196,15 @@ function M.CreateShop(stage)
     p.strip = strip(p)
     p.camp = W.Button(p, "Hero and gear", 944, 926, 250, 72, function() M.inCamp = true; M.Refresh() end)
     p.camp:SetFrameLevel(14)
-    p.go = W.Button(p, "Move on", 1230, 922, 270, 76, function() E.NextStep(ns.db.run); M.Refresh() end)
+    p.go = W.Button(p, "Move on", 1230, 922, 270, 76, function()
+        local run = ns.db.run
+        local can, shop = false, run.shop
+        for k = 1, 3 do can = can or shop.items[k] and run.gold >= shop.items[k].price end
+        for k = 1, 2 do can = can or shop.cards[k] and run.gold >= E.CARD_PRICE end
+        local function go() E.NextStep(run); M.Refresh() end
+        if not can then go(); return end
+        M.Ask("Leave the merchant?", "You have " .. run.gold .. " gold and could still buy something. There is no way back.", "Stay", "Move on", go)
+    end)
     p.go:SetFrameLevel(14)
 end
 function M.ShowShop()
@@ -1442,6 +1470,6 @@ function M.Update(dt)
             scroll(p, p.scroll + (p.want - p.scroll) * math.min(1, dt * 8))
             if math.abs(p.want - p.scroll) < 1 then p.want = nil end
         end
-        if p.walk then walk(p, dt) end
+        if p.walk and not M.box:IsShown() then walk(p, dt) end
     elseif M.heroes:IsShown() then for _, b in pairs(M.heroes.panels) do b.glow:SetAlpha(pulse) end end
 end

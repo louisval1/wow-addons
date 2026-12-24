@@ -18,7 +18,7 @@ Power adds to every hit. Armor comes off each Physical hit, and Fire, Frost, Nat
 their kind, up to half the hit.
 
 Commands: `/px`, `/px scale 0.5`, `/px reset`, `/px minimap`, `/px combat`, `/px keys`, `/px report`.
-The window hides in real combat. WoW saves your run when you log out or `/reload`.
+The window hides in real combat, and a small button brings it back afterwards. WoW saves your run when you log out or `/reload`.
 
 ## Files
 

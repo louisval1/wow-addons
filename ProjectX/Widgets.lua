@@ -338,10 +338,11 @@ function W.Card(parent)
         local d, n = ns.Data.CARDS[self.id], #(self.body:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
         if self.strip then
             W.Font(self.name, #d.name > 13 and 11 or #d.name > 10 and 12 or 15); W.Font(self.body, n > 75 and 11 or n > 40 and 12 or 14, ""); W.Font(self.rank, 11, "")
-            self.rank:SetAlpha(n > 55 and 0 or 1) -- a long text needs the room; the whole card shows under the mouse
+            self.rank:SetText(d.once and "One use" or d.last and "Lasting" or n > 55 and "" or self.line) -- a long text needs the room
+            if n > 55 then W.Font(self.body, 10, "") end
         else
             W.Font(self.name, #d.name > 17 and 12 or #d.name > 14 and 15 or 19); W.Font(self.body, n > 50 and 14 or 17, "")
-            self.rank:SetAlpha(1)
+            self.rank:SetText(self.line)
             local last = #(self.rank:GetText() or "")
             W.Font(self.rank, last > 22 and 11 or last > 20 and 12 or 14, "")
         end
@@ -357,7 +358,7 @@ function W.Card(parent)
         self.kind:SetShown(d.school ~= nil)
         if d.school then W.SetIcon(self.kind, d.school) end
         local last = (note or "Rank " .. rank) .. W.Kept(d)
-        self.rank:SetText(last)
+        self.line = last
         self:Fonts()
         local e = d.school and ns.Data.SCHOOLS[d.school].color or {0.5, 0.58, 0.7}
         self.edge:SetColorTexture(e[1], e[2], e[3], 1)

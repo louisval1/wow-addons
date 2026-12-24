@@ -437,6 +437,13 @@ function F.Intents()
                 p.num:SetText(m.guard and math.floor(m.guard * real.k + 0.5) or m.buff and "+" .. m.buff or m.buffall and "+" .. m.buffall or "")
                 p.num:SetTextColor(1, 1, 1)
                 p.move:SetText(m.name)
+                if m.wait then -- the blow it is getting ready for
+                    local now = real.move
+                    real.move = E.After(real)
+                    local m2, n2, t2 = E.Intent(b, i)
+                    real.move = now
+                    if m2 and m2.n then p.num:SetText("then " .. n2 .. (t2 > 1 and " x" .. t2 or "")) end
+                end
             end
         end
     end
@@ -1021,7 +1028,7 @@ end
 
 function F.Act(k, queued)
     local b = F.b
-    if mayWait() and E.CanAct(b) then line({act = k}) end
+    if mayWait() and not E.CanAct(b) then float(HERO_X, select(2, heroMid()) - 60, "The meter is not full", W.RED, 28) elseif mayWait() then line({act = k}) end
     if early() then return end
     if not b or not b.mine then return end
     local id = D.HEROES[b.hero].actions[k]
@@ -1161,6 +1168,7 @@ function F.Look(i)
         real.move = now
         t[2] = gold("Then: ") .. says(e, m2, n2, t2) .. "."
     end
+    if e.half and not e.woken then t[#t + 1] = "At " .. (F.b.early and "two thirds" or "half") .. " health it changes its plan." end
     if e.trait then t[#t + 1] = gold(D.TRAITS[e.trait].name .. ": ") .. D.TRAITS[e.trait].text end
     local kinds = {}
     if d.weak then kinds[1] = "Weak to |cff60ff50" .. D.SCHOOLS[d.weak].name .. "|r (half again as much)" end

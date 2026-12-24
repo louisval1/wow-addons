@@ -62,7 +62,7 @@ while run.state ~= "won" and run.state ~= "lost" do
     elseif run.state == "shop" then
         run.gold = run.gold + 60; M.Refresh(); assert(M.shield:IsShown()); shot("5" .. run.step .. "-shop")
         M.PickCard("forget", function() end); shot("5" .. run.step .. "-forget"); mock.click(M.picker.cards[1]); shot("5" .. run.step .. "-ask"); mock.click(M.box.go)
-        mock.press("Move on")
+        mock.press("Move on"); if M.box:IsShown() then mock.click(M.box.go) end
     else
         shot("6" .. run.step .. "-road")
         run.gold = run.gold + 15
@@ -89,7 +89,11 @@ local hp = ns.db.run.b.e[1].hp
 M.window:Hide(); F.Close(); M.Toggle(); settle()
 assert(ns.db.run.b.e[1].hp == hp and not F.Busy())
 mock.fire("PLAYER_REGEN_DISABLED"); assert(not M.window:IsShown())
-mock.fire("PLAYER_REGEN_ENABLED"); assert(M.window:IsShown())
+mock.fire("PLAYER_REGEN_ENABLED"); assert(not M.window:IsShown() and M.back:IsShown())
+mock.click(M.back); assert(M.window:IsShown() and not M.back:IsShown() and not M.rest:IsShown()); settle(); mock.advance(0.6, 0.05)
+ns.db.settings.combatHide = false
+mock.fire("PLAYER_REGEN_DISABLED"); assert(M.window:IsShown()); mock.fire("PLAYER_REGEN_ENABLED")
+ns.db.settings.combatHide = true
 do -- keys still pressed for the character do nothing here until the player clicks
     local b, on = ns.db.run.b, M.rest:IsShown()
     local n, turn = b.played, b.turn
