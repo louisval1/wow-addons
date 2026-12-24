@@ -95,6 +95,14 @@ local function play(hero, how, seed, war)
     local p = players[how]
     math.randomseed(seed)
     local run = E.NewRun(seed, hero, war)
+    for s = 2, D.STEPS do -- every stop has a way in, and no path crosses another
+        local into, last = {}, 0
+        for _, node in ipairs(run.map[s - 1]) do
+            assert(#node.to > 0 and node.to[1] >= last)
+            for _, k in ipairs(node.to) do into[k] = true; last = math.max(last, k) end
+        end
+        for i in ipairs(run.map[s]) do assert(into[i], "a stop with no way in") end
+    end
     E.Begin(run)
     local guard = 0
     while run.state ~= "won" and run.state ~= "lost" do
@@ -104,8 +112,12 @@ local function play(hero, how, seed, war)
             local r = math.random(#run.roads)
             if p.smart then
                 r = 1 + (#run.roads > 1 and run.step % 2 or 0)
-                for i, x in ipairs(run.roads) do if x.kind == "rest" and run.hp < run.max * 0.6 then r = i end end
-                if run.roads[r].kind == "elite" and run.hp < run.max * 0.6 then r = 2 end
+                local tired, safe = run.hp < run.max * 0.6, nil
+                for i, x in ipairs(run.roads) do
+                    if x.kind ~= "elite" then safe = safe or i end
+                    if x.kind == "rest" and tired then r = i end
+                end
+                if run.roads[r].kind == "elite" and tired then r = safe end
             end
             E.Take(run, r)
         elseif run.state == "fight" then

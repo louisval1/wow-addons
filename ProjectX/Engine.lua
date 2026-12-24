@@ -125,6 +125,7 @@ function E.NewRun(seed, hero, war)
     E.Give(run, {id = h.weapons[1], q = 1, up = 0})
     E.Give(run, {id = "boots_iron", q = 1, up = 0})
     run.hp = run.max
+    E.MakeMap(run)
     E.MakeRoads(run)
     return run
 end
@@ -153,39 +154,91 @@ local function pickSome(run, list, n)
 end
 
 E.BREATHER = 0.2 -- the share of health regained on the way to a boss
+
+-- The map: ten columns of stops, joined by paths that never cross. Bosses
+-- stand alone in theirs. node = {kind, foes, loot, trait, i = place in its
+-- column, x, y = a small shift for the picture, to = {places in the next}}.
+local COLUMNS = {
+    {"fight", "fight", "fight"}, {"fight", "fight", "fight", "event/elite"}, {"fight", "fight", "event/elite", "merchant"}, {"rest", "elite", "fight"}, {"boss"},
+    {"fight", "fight", "event"}, {"fight", "fight", "merchant/rest", "elite"}, {"fight", "fight", "rest", "elite/event"}, {"rest", "elite", "merchant"}, {"boss"}}
+local function joinUp(run, from, to) -- no two paths cross, and no stop is left out
+    local n, m, last = #from, #to, 0
+    for i, node in ipairs(from) do
+        local a = i == 1 and 1 or min(m, last + E.Rand(run, 2) - 1)
+        local b = max(a, floor(i * m / n + 0.5))
+        if a == b and b < m and E.Rand(run, 10) <= 7 then b = b + 1 end
+        if i == n or n == 1 then b = m end
+        node.to = {}
+        for k = n == 1 and 1 or a, b do node.to[#node.to + 1] = k end
+        last = b
+    end
+end
+local function fair(from, to) -- nobody is forced to meet a champion
+    for _, node in ipairs(from) do
+        local other = false
+        for _, k in ipairs(node.to) do other = other or to[k].kind ~= "elite" end
+        if not other then return false end
+    end
+    return true
+end
+function E.MakeMap(run)
+    local map = {}
+    local function trait() return D.TRAIT_ORDER[E.Rand(run, #D.TRAIT_ORDER)] end
+    for s, kinds in ipairs(COLUMNS) do
+        local col
+        for _ = 1, 40 do
+            col = {}
+            for i, k in ipairs(shuffle(run, copy(kinds))) do
+                local one, two = k:match("(%a+)/(%a+)")
+                col[i] = {kind = one and (E.Rand(run, 2) == 1 and one or two) or k, i = i, x = E.Rand(run, 41) - 21, y = E.Rand(run, 49) - 25}
+            end
+            if s == 1 then break end
+            joinUp(run, map[s - 1], col)
+            if fair(map[s - 1], col) then break end
+        end
+        local gear = E.Rand(run, 2)
+        for i, node in ipairs(col) do
+            if node.kind == "boss" then
+                node.foes, node.x, node.y = {D.BOSSES[s]}, 0, 0
+                if run.war >= 2 then node.trait = trait() end
+            elseif node.kind == "elite" then
+                node.foes = {D.ELITES[E.Rand(run, 2)]}
+                if run.war >= 1 or s > 5 then node.trait = trait() end -- the first champions a new player meets are plain ones
+            elseif node.kind == "fight" then
+                gear = gear + 1
+                node.loot = gear % 2 == 0 and "gear" or "ability"
+                local met = {} -- not a group that a path to here has just been through
+                for _, before in ipairs(s > 1 and map[s - 1] or {}) do
+                    for _, k in ipairs(before.to) do if k == i and before.foes then met[table.concat(before.foes, "+")] = true end end
+                end
+                local list = {}
+                for _, g in ipairs(D.GROUPS[s < 5 and 1 or 2]) do if not met[table.concat(g, "+")] then list[#list + 1] = g end end
+                node.foes = copy(list[E.Rand(run, #list)])
+                if run.war >= 5 then node.trait = trait() end
+            end
+        end
+        map[s] = col
+    end
+    run.map, run.path = map, {}
+end
+-- The stops that can be reached next.
 function E.MakeRoads(run)
     local s = run.step
-    run.state = "road"
-    local function trait() return D.TRAIT_ORDER[E.Rand(run, #D.TRAIT_ORDER)] end
-    if D.BOSSES[s] then
-        if run.war < 4 then run.hp = min(run.max, run.hp + ceil(run.max * E.BREATHER)) end
-        run.roads = {{kind = "boss", foes = {D.BOSSES[s]}, trait = run.war >= 2 and trait() or nil}}
-        return
+    run.state, run.roads = "road", {}
+    if D.BOSSES[s] and run.war < 4 then run.hp = min(run.max, run.hp + ceil(run.max * E.BREATHER)) end
+    local before = s > 1 and run.path[s - 1] and run.map[s - 1][run.path[s - 1]]
+    if before then for _, k in ipairs(before.to) do run.roads[#run.roads + 1] = run.map[s][k] end
+    else for i, node in ipairs(run.map[s]) do run.roads[i] = node end end
+end
+-- Every stop that can still be reached: open[column][place] = true.
+function E.Open(run)
+    local open = {}
+    for s = run.step, D.STEPS do
+        open[s] = {}
+        if s == run.step then for _, node in ipairs(run.roads) do open[s][node.i] = true end
+        else for i in pairs(open[s - 1]) do for _, k in ipairs(run.map[s - 1][i].to) do open[s][k] = true end end end
     end
-    local list = {}
-    for _, g in ipairs(D.GROUPS[s < 5 and 1 or 2]) do -- not the ones just met
-        if table.concat(g, "+") ~= run.lastFoes then list[#list + 1] = g end
-    end
-    local groups = pickSome(run, list, 2)
-    local r = {{kind = "fight", loot = "ability", foes = groups[1]}, {kind = "fight", loot = "gear", foes = groups[2]}}
-    local third
-    if s == 4 or s == 9 then
-        third = "rest"
-        r[1] = {kind = "elite", foes = {D.ELITES[E.Rand(run, 2)]}}
-        if s == 9 then r[2] = {kind = "merchant"} end
-    elseif s == 2 then third = E.Rand(run, 2) == 1 and "elite" or "event"
-    elseif s > 1 then
-        local bag = {"elite", "merchant", "rest", "event"}
-        if s == 3 then bag = {"merchant", "elite", "event"} end
-        third = bag[E.Rand(run, #bag)]
-        if third == run.lastThird then third = bag[E.Rand(run, #bag)] end
-    end
-    run.lastThird = third
-    if third then r[3] = {kind = third, foes = third == "elite" and {D.ELITES[E.Rand(run, 2)]} or nil} end
-    for _, x in ipairs(r) do -- the first champions a new player meets are plain ones
-        if x.kind == "elite" and (run.war >= 1 or s > 5) or x.kind == "fight" and run.war >= 5 then x.trait = trait() end
-    end
-    run.roads = r
+    return open
 end
 
 local function rollItem(run, low, high, slotNot, only)
@@ -225,6 +278,7 @@ function E.Take(run, i)
     local road = run.roads[i]
     if run.state ~= "road" or not road then return end
     run.road = i
+    run.path[run.step] = road.i
     if road.kind == "rest" then
         local n = E.RestHeals(run)
         run.hp = run.hp + n
@@ -245,7 +299,6 @@ function E.Take(run, i)
         run.state, run.event = "event", {id = id}
         return "event"
     end
-    run.lastFoes = table.concat(road.foes, "+")
     return "fight", E.StartFight(run, road)
 end
 

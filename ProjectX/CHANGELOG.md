@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0-dev1
+
+A world map with paths to choose from.
+
+- The whole run now lies on one painted map, from the Red Canyon through Skarn's Gate and the Iron Keep to the Shattered Summit.
+- Each run draws its own web of paths. You see every stop ahead, and each choice opens some roads and closes others.
+- Point at any stop to see what waits there, even far ahead. Click one of the glowing stops and your hero walks to it, wearing their gear.
+- The road you have walked stays marked in gold, and roads you can no longer reach go dark.
+
 ## 0.4.0-dev5
 
 - The ground is repainted in all four places: pale sandstone in the canyon, a meadow at camp, riveted steel in the keep and stone slabs on the summit. The hard black line behind it is gone.

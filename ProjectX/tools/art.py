@@ -414,6 +414,26 @@ def scenes():
         save(im.resize((2048, 1024), Image.LANCZOS), name)
 
 
+def worldmap():
+    im = source("map-world") or Image.new("RGB", (1536, 1024), (150, 110, 80))
+    save(im.convert("RGB").resize((2048, 1024), Image.LANCZOS), "map")
+    out = Image.new("RGBA", (1024, 512))
+    im = source("map-icons")
+    a = unkey(im) if im else None
+    for i in range(8):
+        if im:
+            h, w = a.shape[0] // 2, a.shape[1] // 4
+            c = drop_specks(a[i // 4 * h:(i // 4 + 1) * h, i % 4 * w:(i % 4 + 1) * w].copy())
+            x0, y0, x1, y1 = box(c)
+            pic = Image.fromarray(c[y0:y1, x0:x1])
+            k = 236 / max(pic.size)
+            pic = pic.resize((round(pic.width * k), round(pic.height * k)), Image.LANCZOS)
+        else:
+            pic = Image.new("RGBA", (200, 200), (60 + 25 * i, 90, 220 - 25 * i, 255))
+        out.paste(pic, (i % 4 * 256 + 128 - pic.width // 2, i // 4 * 256 + 128 - pic.height // 2))
+    save(out, "mapicons")
+
+
 def metal(w, h, r, edge, fill0, fill1, tw, th, line=(236, 232, 220), dark=(18, 22, 48)):
     """A dark panel with an ivory rim, drawn at 2x and stored stretched to tw x th."""
     S = 2
@@ -456,6 +476,10 @@ def chrome():
     # glows are white, tinted in game
     save(soft(256, 256, lambda r, x, y: np.clip(1 - r, 0, 1) ** 1.8), "glow")
     save(soft(512, 256, lambda r, x, y: np.clip(1 - r, 0, 1) ** 1.3 * (.75 + .25 * np.sin(x / 31 + np.sin(y / 23) * 2))), "fog")
+    dash = Image.new("RGBA", (256, 128), (34, 22, 30, 0)) # one step of a path on the map
+    d = ImageDraw.Draw(dash)
+    d.rounded_rectangle([14, 14, 241, 113], 48, fill=(34, 22, 30, 235)); d.rounded_rectangle([42, 38, 213, 89], 26, fill=(255, 255, 255, 255))
+    save(dash.resize((64, 32), Image.LANCZOS), "dash")
     save(soft(256, 64, lambda r, x, y: np.clip(1.15 - r, 0, 1) ** 1.2), "shadow")
     save(soft(256, 256, lambda r, x, y: np.exp(-((r - .8) / .07) ** 2) + .25 * np.exp(-((r - .7) / .16) ** 2)), "ring")
 
@@ -497,5 +521,5 @@ def chrome():
 
 
 if __name__ == "__main__":
-    for step in sys.argv[1:] or ["sprites", "effects", "cards", "gear", "scenes", "chrome"]:
+    for step in sys.argv[1:] or ["sprites", "effects", "cards", "gear", "scenes", "worldmap", "chrome"]:
         globals()[step]()

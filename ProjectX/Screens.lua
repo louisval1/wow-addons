@@ -214,47 +214,78 @@ end
 -- The road: pick the next stop
 ---------------------------------------------------------------------------
 local KIND = {fight = {"Battle", W.CREAM}, elite = {"Champion", {1, 0.55, 0.2}}, boss = {"Boss", W.RED}, rest = {"Rest", W.GREEN}, merchant = {"Merchant", W.GOLD}, event = {"Unknown", W.BLUE}}
+local MARK = {ability = 0, gear = 1, elite = 2, rest = 3, merchant = 4, event = 5, banner = 6, boss = 7} -- the cells of mapicons
+local LEGEND = {{"ability", "Battle: ability"}, {"gear", "Battle: gear"}, {"elite", "Champion"}, {"rest", "Rest"}, {"merchant", "Merchant"}, {"event", "Unknown"}}
+local COLX = {190, 318, 446, 574, 702, 846, 974, 1102, 1230, 1404}
+local START = {76, 520}
+local function setMark(t, name)
+    local i = MARK[name]
+    t:SetTexCoord(i % 4 / 4, (i % 4 + 1) / 4, math.floor(i / 4) / 2, (math.floor(i / 4) + 1) / 2)
+end
+-- Where a stop lies on the picture.
+local function spot(run, s, i)
+    if s < 1 then return START[1], START[2] end
+    local n, node = #run.map[s], run.map[s][i]
+    return COLX[s] + node.x, 505 + (i - (n + 1) / 2) * (n > 3 and 162 or 190) + node.y
+end
+-- A point on the curve between two stops, and its direction.
+local function along(x1, y1, x2, y2, t)
+    local h = (x2 - x1) * 0.5
+    local u = 1 - t
+    local x = u ^ 3 * x1 + 3 * u * u * t * (x1 + h) + 3 * u * t * t * (x2 - h) + t ^ 3 * x2
+    local y = u ^ 3 * y1 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t ^ 3 * y2
+    local dx = 3 * u * u * h + 6 * u * t * (x2 - x1 - 2 * h) + 3 * t * t * h
+    return x, y, math.atan2(-(6 * u * t * (y2 - y1)), dx)
+end
+
 function M.CreateRoad(stage)
     local p = page("road", W.Frame(stage, 0, 0, W.WIDTH, W.HEIGHT, 5))
-    p.bg = back(p, "bg_canyon", 0.75)
-    lower(p, 420)
-    p.title = W.Title(p, 46, W.GOLD, 40, 20, 900, 58, "LEFT")
-    p.sub = W.Text(p, 21, W.CREAM, 42, 78, 900, 30, "LEFT")
-    p.dots = {}
-    W.Solid(p, 118, 160, 1300, 4, 0.93, 0.91, 0.86, 1, "ARTWORK")
-    for i = 1, D.STEPS do
-        local boss = D.BOSSES[i]
-        local s = boss and 76 or 44
-        local d = W.Frame(p, 118 + (i - 1) * 144.4 - s / 2, 162 - s / 2, s, s, 8)
-        d.glow = W.Tex(d, "glow", -36, -36, s + 72, s + 72, "BACKGROUND", true)
-        d.glow:SetVertexColor(1, 0.8, 0.3)
-        d.pic = W.Tex(d, boss and "face_" .. boss or "cost", 0, 0, s, s)
-        d.n = W.Text(d, 19, {1, 1, 1}, 0, 0, s, s)
-        if not boss then d.n:SetText(i) end
-        p.dots[i] = d
+    back(p, "map")
+    lower(p, 190)
+    p.title = W.Title(p, 42, W.GOLD, 32, 12, 520, 52, "LEFT")
+    p.sub = W.Text(p, 19, W.CREAM, 34, 64, 520, 28, "LEFT")
+    for i, l in ipairs(LEGEND) do
+        local x = 556 + (i - 1) % 3 * 252
+        local y = 12 + math.floor((i - 1) / 3) * 44
+        setMark(W.Tex(p, "mapicons", x, y, 40, 40), l[1])
+        W.Text(p, 17, W.CREAM, x + 46, y, 200, 40, "LEFT"):SetText(l[2])
     end
-    p.roads = {}
-    for i = 1, 3 do
-        local b = W.Frame(p, 0, 262, 420, 560, 8, "Button")
-        b.glow = W.Tex(b, "glow", -70, -80, 560, 720, "BACKGROUND", true)
-        b.glow:SetVertexColor(1, 0.8, 0.3, 0.8); b.glow:Hide()
-        W.Tex(b, "panel_big", 0, 0, 420, 560, "BORDER")
-        b.kind = W.Title(b, 38, W.GOLD, 20, 22, 380, 48)
-        b.pics = {}
-        for k = 1, 3 do b.pics[k] = W.Tex(b, nil, 0, 0, 112, 112) end
-        b.who = W.Text(b, 20, W.CREAM, 20, 206, 380, 54)
-        b.lines = W.Text(b, 19, W.CREAM, 30, 268, 360, 116, "CENTER", "")
-        b.gets = W.Text(b, 20, W.GOLD, 20, 396, 380, 58)
-        b.go = W.Button(b, "", 95, 472, 230, 62, function() M.Go(i) end)
-        b:SetScript("OnEnter", function(self) self.glow:Show() end)
-        b:SetScript("OnLeave", function(self) self.glow:Hide() end)
-        b:SetScript("OnClick", function() M.Go(i) end)
-        p.roads[i] = b
+    p.paths = W.Frame(p, 0, 0, W.WIDTH, W.HEIGHT, 7)
+    p.dashes = {}
+    p.nodes = {}
+    for s = 1, D.STEPS do
+        p.nodes[s] = {}
+        local size = D.BOSSES[s] and 104 or 66
+        for i = 1, D.BOSSES[s] and 1 or 4 do
+            local b = W.Frame(p, 0, 0, size, size, 9, "Button")
+            b.size = size
+            b.glow = W.Tex(b, "glow", -size * 0.55, -size * 0.55, size * 2.1, size * 2.1, "BACKGROUND", true)
+            b.glow:SetVertexColor(1, 0.85, 0.35)
+            b.under = W.Tex(b, "shadow", -size * 0.1, size * 0.68, size * 1.2, size * 0.42, "BACKGROUND")
+            b.under:SetVertexColor(0, 0, 0, 0.7)
+            b.pic = W.Tex(b, D.BOSSES[s] and "face_" .. D.BOSSES[s] or "mapicons", 0, 0, size, size)
+            b:SetScript("OnEnter", function() M.StopInfo(s, i) end)
+            b:SetScript("OnLeave", function() M.StopInfo(nil) end)
+            b:SetScript("OnClick", function() M.Travel(s, i) end)
+            p.nodes[s][i] = b
+        end
     end
+    p.fig = W.Figure(W.Frame(p, 0, 0, W.WIDTH, W.HEIGHT, 11))
+    -- what the stop under the mouse holds
+    local k = W.Frame(p, 0, 0, 380, 330, 20)
+    W.Tex(k, "panel_big", 0, 0, 380, 330, "BORDER")
+    k.head = W.Title(k, 32, W.GOLD, 16, 12, 348, 42)
+    k.pics = {}
+    for n = 1, 3 do k.pics[n] = W.Tex(k, nil, 0, 0, 84, 84) end
+    k.who = W.Text(k, 19, W.CREAM, 16, 146, 348, 28)
+    k.lines = W.Text(k, 17, W.CREAM, 20, 176, 340, 104, "CENTER", "")
+    k.gets = W.Text(k, 18, W.GOLD, 16, 284, 348, 34)
+    k:Hide()
+    p.info = k
     p.strip = strip(p)
     p.camp = W.Button(p, "Hero and gear", 960, 926, 270, 72, function() M.inCamp = true; M.Refresh() end)
     p.camp:SetFrameLevel(14)
-    p.can = W.Text(p, 17, W.GREEN, 930, 896, 330, 26)
+    p.can = W.Text(W.Frame(p, 930, 896, 330, 26, 14), 17, W.GREEN, 0, 0, 330, 26)
     p.quit = W.Button(p, "Give up", 1340, 936, 160, 50, function(b)
         if not p.sure then p.sure = true; b:Label("Are you sure?"); return end
         ns.db.run = nil; M.Refresh()
@@ -268,74 +299,138 @@ local function canSpend(run)
 end
 function M.ShowRoad()
     local p, run = M.road, ns.db.run
-    p.bg:SetTexture(ns.PATH .. (run.step == 10 and "bg_boss" or run.step > 5 and "bg_keep" or "bg_canyon"))
+    if not run.map then E.MakeMap(run); E.MakeRoads(run) end -- a run from before there was a map
     p.title:SetText(D.PLACES[run.step])
-    p.sub:SetText(D.BOSSES[run.step] and "There is no way around this one. " .. (run.war < 4 and "You caught your breath on the way and healed a little." or "") or "Stop " .. run.step .. " of " .. D.STEPS .. ". Choose your road.")
-    for i, d in ipairs(p.dots) do
-        d.glow:SetShown(i == run.step)
-        local c = i < run.step and 0.35 or 1
-        d.pic:SetVertexColor(c, c, c)
-        d.n:SetAlpha(c)
-    end
-    local n = #run.roads
-    for i, b in ipairs(p.roads) do
-        local r = run.roads[i]
-        b:SetShown(r ~= nil)
-        if r then
-            b:ClearAllPoints()
-            b:SetPoint("TOPLEFT", p, "TOPLEFT", 768 - (n * 450 - 30) / 2 + (i - 1) * 450, -262)
-            b.kind:SetText(KIND[r.kind][1]); b.kind:SetTextColor(unpack(KIND[r.kind][2]))
-            local faces = {}
-            for _, id in ipairs(r.foes or {}) do faces[#faces + 1] = "face_" .. id end
-            if r.kind == "rest" then faces[1] = "health" elseif r.kind == "merchant" then faces[1] = "gold" elseif r.kind == "event" then faces[1] = "train" end
-            for k, t in ipairs(b.pics) do
-                local fc = faces[k]
-                t:SetShown(fc ~= nil)
-                if fc then
-                    if r.foes then t:SetTexture(ns.PATH .. fc); t:SetTexCoord(0, 1, 0, 1) else t:SetTexture(ns.PATH .. "icons"); W.SetIcon(t, fc) end
-                    t:ClearAllPoints()
-                    t:SetPoint("TOPLEFT", b, "TOPLEFT", 210 - #faces * 60 + (k - 1) * 120 + 4, -84)
-                end
+    p.sub:SetText(D.BOSSES[run.step] and "There is no way around this one." .. (run.war < 4 and " You healed a little on the way." or "") or "Stop " .. run.step .. " of " .. D.STEPS .. ". Choose where to go next.")
+    local open = E.Open(run)
+    local used = 0
+    local function path(s, i, k) -- from stop i of column s to stop k of the next
+        local x1, y1 = spot(run, s, i)
+        local x2, y2 = spot(run, s + 1, k)
+        local walked = run.path[s + 1] == k and (s == 0 or run.path[s] == i)
+        local next_ = s == run.step - 1 and (s == 0 or not run.path[s] or run.path[s] == i)
+        local far = s >= run.step and open[s][i]
+        local n = math.floor(math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2) / 21)
+        for j = 1, n - 1 do
+            local t = j / n
+            local x, y, a = along(x1, y1, x2, y2, t)
+            if math.sqrt((x - x1) ^ 2 + (y - y1) ^ 2) > 34 and math.sqrt((x - x2) ^ 2 + (y - y2) ^ 2) > (D.BOSSES[s + 1] and 56 or 36) then
+                used = used + 1
+                local d = p.dashes[used]
+                if not d then d = W.Tex(p.paths, "dash", 0, 0, 20, 10); p.dashes[used] = d end
+                W.Center(d, p.paths, x, y)
+                d:SetRotation(a)
+                d.next, d.t = next_, t
+                if walked then d:SetVertexColor(1, 0.78, 0.2) elseif next_ then d:SetVertexColor(1, 1, 1) elseif far then d:SetVertexColor(1, 0.95, 0.82) else d:SetVertexColor(0.5, 0.52, 0.62) end
+                d:SetAlpha((walked or next_) and 1 or far and 0.85 or 0.4)
+                d:Show()
             end
-            if r.foes then
-                local names, deals, weak = {}, {}, {}
-                local count = {}
-                for _, id in ipairs(r.foes) do
-                    if not count[id] then names[#names + 1] = id end
-                    count[id] = (count[id] or 0) + 1
-                    for _, m in ipairs(D.FOES[id].moves) do if m.school then deals[m.school] = true end end
-                    if D.FOES[id].weak then weak[D.FOES[id].weak] = true end
-                end
-                for k, id in ipairs(names) do names[k] = (k == 1 and r.trait and D.TRAITS[r.trait].name .. " " or "") .. F.Short(id) .. (count[id] > 1 and " x" .. count[id] or "") end
-                local function list(set)
-                    local t = {}
-                    for _, s in ipairs({"phys", "fire", "frost", "nature", "shadow"}) do if set[s] then t[#t + 1] = tint(D.SCHOOLS[s].color, D.SCHOOLS[s].name) end end
-                    return table.concat(t, ", ")
-                end
-                b.who:SetText(table.concat(names, " and "))
-                b.lines:SetText("Attacks with " .. list(deals) .. (r.trait and "\n" or "\n\n") .. "Weak to " .. list(weak) .. (r.trait and "\n\n" .. tint(W.GOLD, D.TRAITS[r.trait].name) .. ": " .. D.TRAITS[r.trait].text or ""))
-                b.gets:SetText(r.kind == "boss" and (run.step == 10 and "Win the run" or "Rare gear, an ability, lots of gold")
-                    or r.kind == "elite" and "Better gear, an ability and extra gold" or r.loot == "gear" and "Reward: gear and gold" or "Reward: a new ability and gold")
-            elseif r.kind == "rest" then
-                b.who:SetText("Make camp")
-                b.lines:SetText(run.hp >= run.max and "You are already at full health." or "Heal " .. E.RestHeals(run) .. " health.")
-                b.gets:SetText("No fight, no reward")
-            elseif r.kind == "event" then
-                b.who:SetText("Smoke on the horizon")
-                b.lines:SetText("Something is out there. You will have a choice to make when you reach it.")
-                b.gets:SetText("No fight, but there may be a price")
-            else
-                b.who:SetText("A trader with no questions")
-                b.lines:SetText("Buy gear, abilities or healing, or forget an ability you no longer want.")
-                b.gets:SetText("You have " .. run.gold .. " gold")
-            end
-            b.go:Label((r.kind == "rest" and "Rest") or (r.kind == "merchant" and "Visit") or (r.kind == "event" and "Explore") or "Fight")
         end
     end
+    for k in ipairs(run.map[1]) do path(0, 1, k) end
+    for s = 1, D.STEPS do
+        for i, b in ipairs(p.nodes[s]) do
+            local node = run.map[s][i]
+            b:SetShown(node ~= nil)
+            if node then
+                b.cx, b.cy = spot(run, s, i)
+                b.next = s == run.step and open[s][i] or false
+                b.glow:SetShown(b.next)
+                if not D.BOSSES[s] then setMark(b.pic, node.kind == "fight" and node.loot or node.kind) end
+                local been = run.path[s] == i
+                local alive = s >= run.step and open[s][i]
+                local c = (alive or been) and 1 or 0.5
+                b.pic:SetVertexColor(c, c, c)
+                b.pic:SetAlpha((alive or been) and 1 or 0.6)
+                W.Center(b, p, b.cx, b.cy)
+                if s < D.STEPS then for _, k in ipairs(node.to) do path(s, i, k) end end
+            end
+        end
+    end
+    for i = used + 1, #p.dashes do p.dashes[i]:Hide(); p.dashes[i].next = nil end
+    local x, y = spot(run, run.step - 1, run.path[run.step - 1] or 1)
+    p.walk = nil
+    p.fig:Set(run.hero, x, y + 16, 1, 0.27); p.fig:Wear(run.gear); p.fig:Show(true)
+    M.StopInfo(nil)
     p.strip:Fill(run)
     p.can:SetText(canSpend(run) and "You can afford an upgrade" or "")
     p.sure = nil; p.quit:Label("Give up")
     p:Show()
+end
+-- The panel beside the stop under the mouse; any stop on the map can be looked at.
+function M.StopInfo(s, i)
+    local p, run = M.road, ns.db.run
+    local k = p.info
+    local r = s and run and run.map and run.map[s][i]
+    k:SetShown(r and not p.walk or false)
+    if not r then return end
+    local b = p.nodes[s][i]
+    k:ClearAllPoints()
+    k:SetPoint("TOPLEFT", p, "TOPLEFT", b.cx < 800 and b.cx + b.size * 0.75 or b.cx - b.size * 0.75 - 380, -ns.Clamp(b.cy - 165, 112, 570))
+    k.head:SetText(KIND[r.kind][1]); k.head:SetTextColor(unpack(KIND[r.kind][2]))
+    local n = r.foes and #r.foes or 1
+    for j, t in ipairs(k.pics) do
+        t:SetShown(j <= n)
+        if j <= n then
+            if r.foes then t:SetTexture(ns.PATH .. "face_" .. r.foes[j]); t:SetTexCoord(0, 1, 0, 1)
+            else t:SetTexture(ns.PATH .. "mapicons"); setMark(t, r.kind) end
+            t:ClearAllPoints()
+            t:SetPoint("TOPLEFT", k, "TOPLEFT", 190 - n * 46 + (j - 1) * 92 + 4, -58)
+        end
+    end
+    if r.foes then
+        local names, deals, weak, count = {}, {}, {}, {}
+        for _, id in ipairs(r.foes) do
+            if not count[id] then names[#names + 1] = id end
+            count[id] = (count[id] or 0) + 1
+            for _, m in ipairs(D.FOES[id].moves) do if m.school then deals[m.school] = true end end
+            if D.FOES[id].weak then weak[D.FOES[id].weak] = true end
+        end
+        for j, id in ipairs(names) do names[j] = (j == 1 and r.trait and D.TRAITS[r.trait].name .. " " or "") .. F.Short(id) .. (count[id] > 1 and " x" .. count[id] or "") end
+        local function list(set)
+            local t = {}
+            for _, x in ipairs({"phys", "fire", "frost", "nature", "shadow"}) do if set[x] then t[#t + 1] = tint(D.SCHOOLS[x].color, D.SCHOOLS[x].name) end end
+            return table.concat(t, ", ")
+        end
+        k.who:SetText(table.concat(names, " and "))
+        k.lines:SetText("Attacks with " .. list(deals) .. "\nWeak to " .. list(weak) .. (r.trait and "\n\n" .. tint(W.GOLD, D.TRAITS[r.trait].name) .. ": " .. D.TRAITS[r.trait].text or ""))
+        k.gets:SetText(r.kind == "boss" and (s == D.STEPS and "Win the run" or "Rare gear, an ability, lots of gold")
+            or r.kind == "elite" and "Better gear, an ability and extra gold" or r.loot == "gear" and "Reward: gear and gold" or "Reward: a new ability and gold")
+    elseif r.kind == "rest" then
+        k.who:SetText("Make camp")
+        k.lines:SetText(run.hp >= run.max and "You are at full health now." or "Resting now would heal " .. E.RestHeals(run) .. " health.")
+        k.gets:SetText("No fight, no reward")
+    elseif r.kind == "event" then
+        k.who:SetText("Smoke on the horizon")
+        k.lines:SetText("Something is out there. You will have a choice to make when you reach it.")
+        k.gets:SetText("No fight, but there may be a price")
+    else
+        k.who:SetText("A trader with no questions")
+        k.lines:SetText("Buy gear, abilities or healing, or forget an ability you no longer want.")
+        k.gets:SetText("You have " .. run.gold .. " gold")
+    end
+end
+-- The hero walks to a stop, then it begins.
+function M.Travel(s, i)
+    local p, run = M.road, ns.db.run
+    if p.walk or run.state ~= "road" or s ~= run.step then return end
+    for k, r in ipairs(run.roads) do
+        if r.i == i then
+            local x1, y1 = spot(run, s - 1, run.path[s - 1] or 1)
+            local x2, y2 = spot(run, s, i)
+            p.walk = {t = 0, road = k, x1, y1, x2, y2}
+            M.StopInfo(nil)
+            ns.Sound("swing")
+        end
+    end
+end
+local function walk(p, dt)
+    local w = p.walk
+    w.t = w.t + dt / 0.75 * ns.db.settings.speed
+    local t = math.min(1, w.t)
+    p.fig.x, p.fig.y = along(w[1], w[2], w[3], w[4], t * t * (3 - 2 * t))
+    p.fig.y = p.fig.y + 16 - math.abs(math.sin(t * math.pi * 4)) * 9 -- small hops
+    if w.t >= 1 then p.walk = nil; M.Go(w.road) end
 end
 function M.Go(i)
     local run = ns.db.run
@@ -880,6 +975,13 @@ function M.Update(dt)
     elseif M.loot:IsShown() then M.loot.fig:Tick(dt)
     elseif M.event:IsShown() then M.event.fig:Tick(dt)
     elseif M.finale:IsShown() then M.finale.fig:Tick(dt)
-    elseif M.road:IsShown() then for _, d in ipairs(M.road.dots) do d.glow:SetAlpha(pulse) end
+    elseif M.road:IsShown() then
+        local p = M.road
+        for _, b in ipairs(p.nodes[ns.db.run.step]) do
+            if b.next then b.glow:SetAlpha(pulse); W.Center(b, p, b.cx, b.cy - 4 - 4 * math.sin(M.clock * 3.4 + b.cy)) end
+        end
+        for _, d in ipairs(p.dashes) do if d.next then d:SetAlpha(0.55 + 0.45 * math.sin(d.t * 9 - M.clock * 5)) end end -- light runs along the open paths
+        p.fig:Tick(dt)
+        if p.walk then walk(p, dt) end
     elseif M.heroes:IsShown() then for _, b in pairs(M.heroes.panels) do b.glow:SetAlpha(pulse) end end
 end
