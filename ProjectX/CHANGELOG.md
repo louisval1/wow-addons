@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0-dev4
+
+Two new heroes, and the first Epic hero.
+
+- Orrun, a storm caller, open to everyone. He plants totems that work every turn for the whole fight and calls lightning down on many enemies at once. 24 abilities, two special moves, two weapons.
+- Maelis, an archer with a white owl, is the first Epic hero. Win a run with two different heroes to unlock her. She marks her prey so every arrow lands harder. 24 abilities, two special moves, two weapons.
+- Wins you already have count towards the unlock.
+- The hero screen now has room for five heroes. A locked hero shows as a dark shape with what to do.
+- All armour shows on both new heroes.
+
 ## 0.6.0-dev3
 
 A longer journey, and backgrounds that move.

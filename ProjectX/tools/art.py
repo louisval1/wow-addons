@@ -10,12 +10,13 @@ from scipy import ndimage as nd
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC, OUT = os.path.join(HERE, "../art-source/anime"), os.path.join(HERE, "../Media")
 CELL, FOOT, TALL = 512, 490, 400
-HEROES = ["krugga", "selwyn", "tazji"]
-FIGS = HEROES + ["gnoll", "spinner", "goblin", "wight", "hexer", "golem", "ogre", "skarn", "wyrm", "stalker", "shaman", "treant", "hydra"]
+HEROES = ["krugga", "selwyn", "tazji", "orrun", "maelis"]
+FIGS = HEROES[:3] + ["gnoll", "spinner", "goblin", "wight", "hexer", "golem", "ogre", "skarn", "wyrm", "stalker", "shaman", "treant", "hydra"] + HEROES[3:]
 # the enemies' heads in the first frame, in pixels of the painted cell: centre x, centre y and size of the round portrait
 HEADS = {"gnoll": (128, 208, 140), "goblin": (146, 212, 135), "spinner": (140, 372, 150), "wight": (155, 128, 125), "hexer": (122, 208, 145),
          "golem": (122, 140, 125), "ogre": (174, 172, 130), "skarn": (204, 118, 185), "wyrm": (84, 226, 145),
-         "stalker": (131, 141, 130), "shaman": (134, 200, 120), "treant": (152, 210, 140), "hydra": (108, 158, 165)}
+         "stalker": (131, 141, 130), "shaman": (134, 200, 120), "treant": (152, 210, 140), "hydra": (108, 158, 165),
+         "orrun": (184, 115, 150), "maelis": (186, 118, 120)}
 
 # wide frames were painted a little to the right to fit their cell: frame -> source pixels to move back
 SLID = {("fig", "goblin"): {6: 9}, ("fig", "hexer"): {6: 19}, ("fig", "ogre"): {5: 10}, ("fig", "wyrm"): {5: 1, 6: 4},
@@ -23,10 +24,10 @@ SLID = {("fig", "goblin"): {6: 9}, ("fig", "hexer"): {6: 19}, ("fig", "ogre"): {
         ("atk", "golem"): {5: 11}, ("atk", "wyrm"): {5: 9}, ("atk", "goblin"): {5: 3}, ("atk", "spinner"): {3: 1}, ("atk", "tazji"): {2: 1, 5: 11}}
 # attack sheets are painted smaller, so that the lunges fit: how much
 REACH = {"krugga": .81, "gnoll": .73, "golem": .76, "skarn": .78, "ogre": .81, "goblin": .85, "spinner": .85, "wight": .85, "hexer": .85, "wyrm": .85,
-         "stalker": .79, "shaman": .90, "treant": .85, "hydra": .82, "selwyn": .77, "tazji": .85}
+         "stalker": .79, "shaman": .90, "treant": .85, "hydra": .82, "selwyn": .77, "tazji": .85, "orrun": .79, "maelis": .81}
 PAINTED_FOOT = 470 # the line the feet stand on in a painted cell
 LOOSE = {"selwyn"} # heroes whose own clothes are wider than the armour
-SECOND = {"krugga": "maul", "selwyn": "orb", "tazji": "claws"} # the weapon each hero does not start with
+SECOND = {"krugga": "maul", "selwyn": "orb", "tazji": "claws", "orrun": "sticks", "maelis": "recurve"} # the weapon each hero does not start with
 # where the ground lies in each scene, brought to the same height in all fights
 GROUND = {"bg-canyon": 765, "bg-keep": 765, "bg-boss": 765, "bg-wilds": 765}
 EDGE = 604 # where the far edge of the floor lies in the game; the feet stand on y 690, well inside it

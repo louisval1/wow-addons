@@ -212,23 +212,24 @@ function M.CreateHeroes(stage)
     local wide = n <= 3 and 460 or math.floor((W.WIDTH - 96 - (n - 1) * 14) / n)
     for i, id in ipairs(list) do
         local h = D.HEROES[id]
-        local b = W.Frame(p, 48 + (i - 1) * (wide + (n <= 3 and 30 or 14)), 560, wide, 318, 8, "Button")
+        local small = wide < 400
+        local high = small and 344 or 318
+        local b = W.Frame(p, 48 + (i - 1) * (wide + (n <= 3 and 30 or 14)), 878 - high, wide, high, 8, "Button")
         b.glow = W.Tex(b, "glow", -70, -60, wide + 140, 440, "BACKGROUND", true)
         b.glow:SetVertexColor(1, 0.8, 0.3)
-        W.Tex(b, "panel", 0, 0, wide, 318, "BORDER")
-        local small = wide < 400
-        local face = small and 78 or 104
+        W.Tex(b, "panel", 0, 0, wide, high, "BORDER")
+        local face = small and 70 or 104
         b.face = W.Tex(b, "face_" .. id, 16, 16, face, face)
-        b.name = W.Title(b, small and 30 or 38, h.epic and W.EPIC or W.GOLD, face + 28, small and 14 or 22, wide - face - 40, small and 40 or 48, "LEFT")
+        b.name = W.Title(b, small and 32 or 38, h.epic and W.EPIC or W.GOLD, face + 28, small and 28 or 22, wide - face - 40, small and 44 or 48, "LEFT")
         b.name:SetText(h.name)
-        b.title = W.Text(b, small and 17 or 21, W.CREAM, face + 30, small and 54 or 72, wide - face - 40, 28, "LEFT")
-        b.record = small and W.Text(b, 17, W.DIM, 18, 100, wide - 36, 26, "LEFT") or W.Text(b, 17, W.DIM, 280, 30, 158, 34, "RIGHT")
-        b.help = W.Text(b, small and 17 or 19, W.CREAM, small and 18 or 22, 132, wide - (small and 36 or 44), small and 108 or 84, "LEFT", "")
+        b.title = small and W.Text(b, 17, W.CREAM, 18, 94, wide - 30, 26, "LEFT") or W.Text(b, 21, W.CREAM, face + 30, 72, wide - face - 40, 28, "LEFT")
+        b.record = small and W.Text(b, 17, W.DIM, 18, 120, wide - 36, 26, "LEFT") or W.Text(b, 17, W.DIM, 280, 30, 158, 34, "RIGHT")
+        b.help = W.Text(b, small and 17 or 19, W.CREAM, small and 18 or 22, small and 150 or 132, wide - (small and 32 or 44), small and 132 or 84, "LEFT", "")
         b.help:SetJustifyV("TOP")
         b.arts = {}
         local aw = small and math.floor((wide - 36 - 9) / 4) or 100
         for k, c in ipairs({h.deck[7], h.deck[8], h.pool[2], h.pool[8]}) do
-            b.arts[k] = W.Tex(b, "cards", (small and 18 or 22) + (k - 1) * (aw + (small and 3 or 5)), small and 252 or 230, aw, aw * 0.66)
+            b.arts[k] = W.Tex(b, "cards", (small and 18 or 22) + (k - 1) * (aw + (small and 3 or 5)), small and 290 or 230, aw, aw * 0.66)
             W.CardArt(b.arts[k], c)
         end
         b:SetScript("OnClick", function() ns.Sound("click"); M.hero = id; M.ShowHeroes() end)
@@ -260,8 +261,8 @@ function M.ShowHeroes()
         local h, free = D.HEROES[id], D.Unlocked(id, db.stats)
         b.glow:SetShown(id == M.hero)
         local r = db.stats.heroes[id]
-        b.record:SetText(not free and "Locked" or not r and "Not played yet" or r.wins > 0 and "Wins: " .. r.wins or "Best: stop " .. r.best)
-        b.title:SetText(h.epic and not free and "Epic hero" or (h.epic and "Epic " or "") .. h.title .. ", " .. h.hp .. " health")
+        b.record:SetText(not free and "Locked" or (h.epic and "Epic. " or "") .. (not r and "Not played yet" or r.wins > 0 and "Wins: " .. r.wins or "Best: stop " .. r.best))
+        b.title:SetText(h.epic and not free and "Epic hero" or h.title .. ", " .. h.hp .. " health")
         b.help:SetText(free and h.help or "To unlock: " .. h.unlock)
         b.help:SetTextColor(unpack(free and W.CREAM or W.GOLD))
         local dark = free and 1 or 0.08 -- a locked hero is only a dark shape
@@ -560,6 +561,12 @@ function M.FightDone()
         local db, s = ns.db, ns.db.stats
         s.runs = s.runs + 1
         if run.state == "won" then
+            local before = {}
+            for _, id in ipairs(D.HERO_ORDER) do before[id] = D.Unlocked(id, s) end
+            s.heroes[run.hero] = s.heroes[run.hero] or {runs = 0, wins = 0, best = 0}
+            s.heroes[run.hero].wins = s.heroes[run.hero].wins + 1
+            for _, id in ipairs(M.Heroes()) do if not before[id] and D.Unlocked(id, s) then run.newHero = id end end
+            s.heroes[run.hero].wins = s.heroes[run.hero].wins - 1 -- counted with the rest below
             s.wins = s.wins + 1
             if run.war == db.war and db.war < 5 then db.war = db.war + 1; run.unlocked = db.war; M.war = db.war end
         end
@@ -1044,7 +1051,7 @@ function M.ShowEnd()
     for _, slot in ipairs(D.SLOTS) do if run.gear[slot] then k = k + 1; p.items[k]:Set(run.gear[slot]); p.items[k]:Show() end end
     for i = 1, k do p.items[i]:ClearAllPoints(); p.items[i]:SetPoint("TOPLEFT", p.items[i]:GetParent(), "TOPLEFT", 418 - k * 50 + (i - 1) * 100, -330) end
     for i = k + 1, 5 do p.items[i]:Hide() end
-    p.unlock:SetText(run.unlocked and "War Rank " .. run.unlocked .. " unlocked" or not won and M.Advice(run) or "")
+    p.unlock:SetText(run.newHero and "Epic hero unlocked: " .. D.HEROES[run.newHero].name .. (run.unlocked and "\nWar Rank " .. run.unlocked .. " unlocked" or "") or run.unlocked and "War Rank " .. run.unlocked .. " unlocked" or not won and M.Advice(run) or "")
     p.fig:Set(run.hero, 330, 860, 1); p.fig:Wear(run.gear); p.fig:Show(true)
     if won then p.fig:Cheer() end
     p.fig.want, p.fig.alpha = won and 1 or 0.45, won and 1 or 0.45

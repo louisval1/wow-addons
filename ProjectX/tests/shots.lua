@@ -77,6 +77,7 @@ mock.advance(0.5); shot("90-end")
 M.Report(); shot("91-report"); M.report:Hide()
 io.write("run ", run.state, ", ", turns, " moves, ", #ns.db.log, " log lines\n")
 -- save and load in the middle of a fight
+for _, id in ipairs({"krugga", "selwyn"}) do ns.db.stats.heroes[id] = ns.db.stats.heroes[id] or {runs = 1, wins = 1, best = D.STEPS} end -- so that an Epic hero is open
 ns.db.run = nil; M.Refresh(); mock.press("Begin with " .. D.HEROES[hero].name); shot("92-start"); mock.click(M.event.options[1]); mock.press("Set out"); M.inCamp = nil; M.Go(1); settle(); F.PlaySlot(1); mock.advance(0.1)
 mock.fire("PLAYER_LOGOUT")
 local hp = ns.db.run.b.e[1].hp
