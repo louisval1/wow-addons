@@ -64,12 +64,22 @@ SlashCmdList.PROJECTX = function(msg)
         s.keys = s.keys == false
         M.Keys(true)
         ns.Print("Keys in a fight: " .. (s.keys and "on" or "off") .. ".")
+    elseif cmd == "newrun" then -- the way out when a saved run can't go on; touches no page, which may be what fails
+        ns.db.run, M.inCamp = nil, nil
+        ReloadUI()
+    elseif cmd == "wipe" then
+        if arg ~= "yes" then
+            ns.Print("This deletes everything: wins, unlocked heroes and abilities, War Rank, settings and the report. Type /px wipe yes to do it. To end only the current run, type /px newrun.")
+        else
+            ProjectXDB = nil
+            ReloadUI()
+        end
     elseif cmd == "report" then
         M.Create()
         if not M.window:IsShown() then M.Toggle() end
         M.Report()
     else
-        ns.Print("/px opens the game. Also: /px scale 0.5, /px reset, /px minimap, /px combat, /px keys, /px report.")
+        ns.Print("/px opens the game. Also: /px scale 0.5, /px reset, /px minimap, /px combat, /px keys, /px report, /px newrun (ends the saved run), /px wipe (deletes everything).")
     end
 end
 
@@ -84,6 +94,7 @@ ev:SetScript("OnEvent", function(_, event)
         -- 0.1 and 0.2 saves don't fit the rules any more; later ones carry on
         if db.run and not (db.version or ""):find("^0%.[3456]") then db.run = nil end
         if db.run and db.version ~= ns.VERSION then M.Repair(db.run) end
+        if db.run and db.run.b then ns.Engine.Fill(db.run.b) end -- also a fight that an earlier build let through as it was
         db.version = ns.VERSION
         minimapButton()
         ns.Print("prototype " .. ns.VERSION .. " loaded. Type /px to play.")

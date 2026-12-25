@@ -177,6 +177,7 @@ function M.Repair(run)
     end
     if run.sold and run.sold.id then run.sold = {run.sold} end
     if run.state == "fight" and not (ok and run.b and run.b.later and run.b.feat) then run.state, run.b = "road", nil end -- back to the road before it
+    if run.b then E.Fill(run.b) end
     if not ok then E.MakeMap(run) end
     if run.state == "road" then E.MakeRoads(run) end
 end

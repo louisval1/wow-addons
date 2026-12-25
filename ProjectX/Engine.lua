@@ -559,18 +559,28 @@ function E.Say(b, ev)
 end
 
 function E.Plate(e) return floor(4 * e.k + 0.5) end
+-- What every fight counts, starting at nothing. A fight saved by an older build gets what it doesn't know yet from here too,
+-- so a new counter belongs in these lists and nowhere else.
+local COUNTS = {"guard", "energy", "weak", "poison", "tough", "dodge", "spikes", "light", "wild", "moon", "charge"}
+local FOE_COUNTS = {"guard", "power", "sunder", "bleed", "burn", "poison", "chill", "weak", "steady", "fed"}
+local LISTS = {"feat", "later", "last", "held", "uses", "seen", "ev"}
+function E.Fill(b)
+    for _, k in ipairs(COUNTS) do b.h[k] = b.h[k] or 0 end
+    for _, e in ipairs(b.e) do for _, k in ipairs(FOE_COUNTS) do e[k] = e[k] or 0 end end
+    for _, k in ipairs(LISTS) do b[k] = b[k] or {} end
+end
 function E.StartFight(run, road)
     local st = E.Stats(run)
-    local b = {rng = run.rng, st = st, ranks = copy(run.ranks), turn = 0, ev = {}, hand = {}, discard = {}, draw = {}, e = {}, played = 0, step = run.step, kind = road.kind,
-        h = {hp = run.hp, max = run.max, guard = 0, energy = 0, power = st.power, weak = 0, poison = 0, tough = 0, dodge = 0, spikes = 0, light = 0, wild = 0, moon = 0, charge = min(E.CHARGE, min(E.CARRY, run.charge or 0) + st.drum)}, oil = run.oil, feat = {}, later = {},
-        hero = run.hero, early = run.war >= 7, from = run.hp, last = {}, held = {}, uses = {}, seen = {}}
+    local b = {rng = run.rng, st = st, ranks = copy(run.ranks), turn = 0, hand = {}, discard = {}, draw = {}, e = {}, played = 0, step = run.step, kind = road.kind,
+        h = {hp = run.hp, max = run.max, power = st.power, charge = min(E.CHARGE, min(E.CARRY, run.charge or 0) + st.drum)}, oil = run.oil,
+        hero = run.hero, early = run.war >= 7, from = run.hp}
     for _, id in ipairs(D.HEROES[run.hero].actions) do b.ranks[id] = D.Land(run.step) end
     local war = 1.23 + 0.037 * run.war
     local k = (road.kind == "boss" and 1 or 1 + 0.057 * (run.step - 1)) * war
     for i, id in ipairs(road.foes) do
         local d = D.FOES[id]
         local hp = floor(d.hp * k * (0.95 + E.Rand(b, 11) / 100) + 0.5)
-        b.e[i] = {id = id, uid = i, hp = hp, max = hp, k = run.war >= 8 and road.kind ~= "fight" and run.step > 5 and k * 1.1 or k, guard = 0, power = 0, sunder = 0, bleed = 0, burn = 0, poison = 0, chill = 0, weak = 0, steady = 0, fed = 0,
+        b.e[i] = {id = id, uid = i, hp = hp, max = hp, k = run.war >= 8 and road.kind ~= "fight" and run.step > 5 and k * 1.1 or k,
             move = d.boss and 1 or E.Rand(b, #d.moves), half = d.loop and d.loop + E.Rand(b, #d.moves - d.loop) or nil}
         if i == 1 and road.trait then
             local e = b.e[1]
@@ -579,6 +589,7 @@ function E.StartFight(run, road)
             if e.trait == "plated" then e.guard = E.Plate(e) end
         end
     end
+    E.Fill(b)
     b.draw = shuffle(b, copy(run.deck))
     run.b, run.state = b, "fight"
     E.StartTurn(b)

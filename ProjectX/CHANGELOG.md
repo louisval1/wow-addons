@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev16
+
+- A fight saved in the middle by an older build goes on in this one. Fights saved by dev12 or older stopped with an error in dev13 to dev15.
+- /px newrun ends the saved run and keeps wins and unlocks. /px wipe deletes everything Project X has saved, after asking.
+
 ## 0.6.0-dev15
 
 - Krugga is repainted and clearly a woman now: lighter armor with bare arms, long braids, a one-handed axe swing. New poses, maul, four armor sets, ability pictures and title picture.
