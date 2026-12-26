@@ -13,6 +13,7 @@ FONT="".join(f"@font-face{{font-family:'{f}';src:url('fonts/{p}');font-weight:{w
 ("Londrina","LondrinaSolid-Regular.ttf",400),("Londrina","LondrinaSolid-Black.ttf",900),("Forum","Forum-Regular.ttf",400),("Hanken","HankenGrotesk%255Bwght%255D.ttf","100 900"),
 ("Barlow","Barlow-Regular.ttf",400),("Barlow","Barlow-Medium.ttf",500),("Barlow","Barlow-SemiBold.ttf",600),
 ("BarlowC","BarlowCondensed-Medium.ttf",500),("BarlowC","BarlowCondensed-SemiBold.ttf",600),("BarlowC","BarlowCondensed-Bold.ttf",700)])
+FONT+="@font-face{font-family:Quattro;src:url(fonts/Quattrocento-Bold.ttf);font-weight:100 900}@font-face{font-family:Eczar;src:url(fonts/Eczar.ttf);font-weight:400 800}@font-face{font-family:Fredoka;src:url(fonts/Fredoka.ttf);font-weight:300 700}"
 BASE=FONT+"""*{box-sizing:border-box;margin:0}body{width:1280px;background:radial-gradient(circle at 50% 30%,#59644f,#363e33);font-size:14px;line-height:1.25}
 .ic{display:inline-block;background-image:url(art/shared/icons.png);flex:none}.row{display:flex;align-items:center}.g{flex:1}
 .x{position:absolute;width:28px;height:28px;display:grid;place-items:center;font:400 20px Hanken}
@@ -138,6 +139,12 @@ body=f"""<div class="abs d"><div class="abs" style="left:26px;top:20px"><h2 styl
 <div class=abs style="left:28px;top:434px;width:462px"><h2 style="margin-bottom:6px">What each stat is worth</h2>{"".join(f'<div class=row style="height:24px"><span style="width:154px;font-weight:500;font-size:16px">{a}</span><span class=g><b style="color:{CLS if v!="+0.00" else "#b9c2c6"}">{v} DPS</b> <span class=sub>per {u}</span></span><span class=sub>{r} attack power</span></div>' for a,v,u,r in ST)}</div>
 </div></div>"""
 page("a2-window",css,body,680)
+# the four letterings, each with headings in a matching typeface: wordmark, family, weight, size factor
+import re
+for n,(fam,wt,k) in enumerate([("Quattro",700,.86),("BarlowC",700,1.02),("Eczar",700,.92),("Fredoka",600,.84)],1):
+    t=lambda x:re.sub(r"font:900 ([\d.]+)px(/[\d.]+)? Londrina",lambda m:f"font:{wt} {float(m[1])*k:.1f}px{m[2] or ''} {fam}",x)
+    b=t(body).replace("font-size:80px",f"font-size:{80*k:.0f}px").replace("art/a/wordmark.png",f"art/wm/{n}.png").replace("height:52px;font-size:21px","height:52px;font-size:18px")
+    page(f"a2-{n}",t(css).replace("'Alegreya Sans';color:#efe6d2;font-size:15px","Hanken;color:#efe6d2;font-size:14px"),b.replace("font-size:16px","font-size:15px"),680)
 
 ic,SP,SL,IT=_keep
 
