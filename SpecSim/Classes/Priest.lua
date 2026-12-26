@@ -233,3 +233,59 @@ FX.power_in_light = function(F, e)
     end
   end)
 end
+
+-- ---- Holy: what the heal table needs beside the heals themselves ----
+local FLASH_HEAL = { [2061] = true, [9472] = true, [9473] = true, [9474] = true, [10915] = true, [10916] = true, [10917] = true }
+
+FX.priest_heal_talents = function(F, e)
+  if not F.healer then return end
+  -- Litany of Light: a heal of another kind than the last one gives back part of its cost
+  local lit = e.litany_of_light
+  if lit then
+    local family = {}
+    for i, ranks in ipairs(lit.families or {}) do
+      for _, id in ipairs(ranks) do family[id] = i end
+    end
+    local last
+    F:hook("reset", function() last = nil end)
+    F:hook("cast_complete", function(F2, sp)
+      local id = sp.data and sp.data.action_id
+      local fam = id and (id.tag or 0) == 0 and family[id.spell_id or 0]
+      if not fam or sp.unit ~= F2.P then return end
+      local before = last
+      last = fam
+      if before == fam then return end
+      local c = sp.data.cost
+      if c and c.base_cost and c.base_cost > 0 then F2:add_mana(lit.share * c.base_cost, "litany_of_light") end
+    end)
+  end
+  -- Holy Binding: Flash Heal heals a second target for half
+  local binding = F.spell_by_key["s1328570"]
+  local done = false
+  F:hook("reset", function(F2)
+    if done or not F2.heal_book then return end
+    done = true
+    if not binding then return end
+    for id in pairs(FLASH_HEAL) do
+      local rec = F2.heal_book.by_id[id]
+      if rec then rec.after_heal = function(F3, _, res) F3:heal_flat(binding, res.gross * 0.5) end end
+    end
+  end)
+end
+
+-- A healer's Shadowfiend is there for mana: each hit it lands returns a share of the priest's
+-- mana. The fiend itself is not simulated here; it swings every 1.5 seconds while it lasts.
+FX.shadowfiend = FX.shadowfiend or function(F, e)
+  local sp, aura = F.spell_by_key["s" .. e.spell_id], F.P.auras[e.aura]
+  if not sp then return end
+  local SWING, LANDS = 1500000, 0.94
+  local function swing(F2, left)
+    if random() < LANDS then F2:add_mana(F2.P.max_mana * (e.mana_restore_fraction or 0), "shadowfiend") end
+    if left > 1 then F2:schedule(F2.now + SWING, E.PRI_AUTO, swing, left - 1) end
+  end
+  sp.apply = function(F2)
+    if aura then F2:activate(aura) end
+    local n = math.floor((e.duration or 15000000) / SWING)
+    if n > 0 then F2:schedule(F2.now + SWING, E.PRI_AUTO, swing, n) end
+  end
+end

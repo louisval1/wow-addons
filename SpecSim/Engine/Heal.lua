@@ -170,8 +170,10 @@ local function apply_hot(F, rec, scale)
   local base = h.tick + (coef > 0 and coef * power or 0)
   local snapshot = scale_tick(rec, dot, base) * scale
   local drop = h.tick_base_drop and scale_tick(rec, dot, h.tick_base_drop) * scale or 0
+  local copied = 0
+  if h.copied_tick_coefficient then copied = scale_tick(rec, dot, (h.copied_tick_coefficient - coef) * power) * scale end
   F:apply_dot(dot)
-  dot.heal_snapshot, dot.heal_drop = snapshot, drop
+  dot.heal_snapshot, dot.heal_drop, dot.heal_copied = snapshot, drop, copied
   if h.tick_on_application then hot_tick(F, dot) end
 end
 
@@ -282,3 +284,81 @@ FX.heals = function(F, e)
     end
   end
 end
+
+-- A cooldown someone else in the raid gives the player (a Mana Tide Totem in the group).
+FX.external_cooldown = function(F, e)
+  local sp
+  for _, s in ipairs(F.spells) do
+    local id = s.data and s.data.action_id
+    if id and id.spell_id == e.spell_id and (id.tag or 0) == (e.spell_tag or 0) then sp = s break end
+  end
+  local aura = F.P.auras[e.aura]
+  if not sp or not aura then return end
+  local ready = -E.INF
+  F:hook("reset", function() ready = -E.INF end)
+  local act = e.activation or {}
+  sp.extra_condition = function(F2) return F2.now >= ready and not aura.active end
+  sp.should_activate = function(F2)
+    if act.kind == "not_before" then return F2.now >= (act.time or 0) end
+    if act.kind == "mana_at_most" then return F2.P.mana <= (act.threshold or 0) end
+    return true
+  end
+  sp.apply = function(F2)
+    F2:activate(aura)
+    ready = F2.now + (e.cooldown or 0)
+  end
+end
+
+-- A fixed heal that can crit (Bloom).
+function Fight:heal_fixed(sp, amount)
+  local m = sp.metrics
+  if random() < self:heal_crit_chance(sp) then
+    amount = amount * self:crit_multiplier(sp)
+    m.crits = m.crits + 1
+  else
+    m.hits = m.hits + 1
+  end
+  return landed(self, sp, amount)
+end
+
+-- An aura that makes the next cast instant (Nature's Swiftness).
+FX.instant_cast_aura = function(F, e)
+  local sp, aura = F.spell_by_key["s" .. e.spell_id], F.P.auras[e.aura]
+  if not sp or not aura then return end
+  local mods, affected = {}, {}
+  for _, c in ipairs(e.changes or {}) do
+    local s = F.spells[c.spell + 1]
+    if s and E.mod_apply[c.kind] then
+      mods[#mods + 1] = F:register_mod(c.kind, c.value, { s })
+      affected[s] = true
+    end
+  end
+  sp.apply = function(F2) F2:activate(aura) end
+  F:aura_hook(aura, "on_gain", function(F2) for i = 1, #mods do F2:activate_mod(mods[i]) end end)
+  F:aura_hook(aura, "on_expire", function(F2) for i = 1, #mods do F2:deactivate_mod(mods[i]) end end)
+  F:hook("cast_complete", function(F2, s)
+    if aura.active and affected[s] then F2:deactivate(aura) end
+  end)
+end
+
+FX.water_shield = FX.water_shield or function(F, e)
+  local sp, aura = F.spell_by_key["s" .. e.spell_id], F.P.auras[e.aura]
+  if not sp or not aura then return end
+  local triggers = E.index_set(F, e.trigger_spells or {})
+  local ready = -E.INF
+  F:hook("reset", function() ready = -E.INF end)
+  sp.apply = function(F2)
+    F2:deactivate(aura)
+    F2:activate(aura)
+    F2:set_stacks(aura, e.globes)
+  end
+  local function on_crit(F2, s, res)
+    if res.outcome ~= OUT_CRIT or not triggers[s] or not aura.active or aura.stacks == 0 or F2.now < ready then return end
+    F2:remove_stack(aura)
+    F2:add_mana(F2.P.max_mana * e.mana_percent / 100, "water_shield")
+    ready = F2.now + (e.icd or 0)
+  end
+  F:hook("spell_hit", on_crit)
+  if F.hooks.heal_dealt then F:hook("heal_dealt", on_crit) end
+end
+FX.mana_tide_totem = FX.mana_tide_totem or E.noop

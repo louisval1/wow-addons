@@ -31,6 +31,10 @@ NS.Builds = {
   { id = "prot-warrior", class = "WARRIOR", name = "Protection", kind = "physical", role = "tank", checked = 1 },
   { id = "prot-paladin", class = "PALADIN", name = "Protection", kind = "hybrid", role = "tank", checked = 2 },
   { id = "bear-druid", class = "DRUID", name = "Feral (Bear)", kind = "physical", role = "tank", checked = 1 },
+  { id = "holy-paladin", class = "PALADIN", name = "Holy", kind = "caster", role = "healer", checked = 1 },
+  { id = "holy-priest", class = "PRIEST", name = "Holy", kind = "caster", role = "healer", checked = 1 },
+  { id = "resto-druid", class = "DRUID", name = "Restoration", kind = "caster", role = "healer", checked = 2.5 },
+  { id = "resto-shaman", class = "SHAMAN", name = "Restoration", kind = "caster", role = "healer", checked = 1 },
 }
 
 NS.ClassNames = {

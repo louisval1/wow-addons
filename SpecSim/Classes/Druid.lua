@@ -632,3 +632,88 @@ FX.item_swap = function(F, e)
     F2:set_main_hand(w)
   end
 end
+
+-- ---- Restoration ----
+-- Swiftmend heals for all that the strongest running Rejuvenation or Regrowth would still do.
+local function swiftmend_setup(F)
+  local book = F.heal_book
+  if not book or book.swiftmend_done then return end
+  book.swiftmend_done = true
+  local sp
+  for _, s in ipairs(F.spells) do if s.class_spell == "swiftmend" then sp = s break end end
+  if not sp then return end
+  local hots
+  local function best(F2)
+    if not hots then
+      -- Rejuvenation and Regrowth: the heals over time on one target (Bloom names the same ones)
+      hots = {}
+      local named = F2.bloom_hots
+      for _, rec in ipairs(book.list) do
+        if rec.sp.dot and ((named and named[rec.h.spell_id]) or (not named and (rec.h.targets or 1) == 1)) then
+          hots[#hots + 1] = rec
+        end
+      end
+    end
+    local pick, amount
+    for i = 1, #hots do
+      local d = hots[i].sp.dot
+      if d.aura.active then
+        local a = ((d.heal_snapshot or 0) + (d.heal_copied or 0)) * d.base_tick_count
+        if not amount or a > amount then pick, amount = d, a end
+      end
+    end
+    return pick, amount
+  end
+  local prev = sp.extra_condition
+  sp.extra_condition = function(F2, s)
+    if prev and not prev(F2, s) then return false end
+    return best(F2) ~= nil
+  end
+  local own = { healing_dealt_multiplier = 1, healing_taken_multiplier = book.unit.healing_taken_multiplier,
+    table_healing_dealt_multiplier = book.unit.table_healing_dealt_multiplier }
+  sp.apply = function(F2, s)
+    local dot, amount = best(F2)
+    if not dot then return end
+    if not book.swiftmend_keeps_hot then F2:deactivate(dot.aura) end
+    F2:heal(s, amount, own)
+  end
+end
+
+-- Bloom: a heal over time that runs out heals once more, for the druid's Spirit.
+FX.bloom = function(F, e)
+  if not F.healer then return end
+  local sp
+  for _, s in ipairs(F.spells) do
+    local id = s.data and s.data.action_id
+    if id and id.spell_id == e.spell_id and (id.tag or 0) == 0 then sp = s break end
+  end
+  if not sp then return end
+  local follows = {}
+  for _, id in ipairs(e.hots or {}) do follows[id] = true end
+  F.bloom_hots = follows
+  local function bloom(F2) F2:heal_fixed(sp, F2.P.stats.Spirit or 0) end
+  for _, s in ipairs(F.spells) do
+    local id = s.data and s.data.action_id
+    if s.dot and id and follows[id.spell_id] then
+      local dot = s.dot
+      local prev = dot.on_expire
+      dot.on_expire = function(F2, d)
+        if prev then prev(F2, d) end
+        -- only one that ran its whole length, not one cut short
+        if d.remaining_ticks == 0 or (d.remaining_ticks == 1 and d.tick_next_at == F2.now) then
+          F2:schedule(F2.now, E.PRI_LOW, bloom)
+        end
+      end
+    end
+  end
+end
+
+-- the shared heal table is bound by the engine; Swiftmend reads it once the fight is built
+local heals_bind = FX.heals
+FX.heals = function(F, e)
+  heals_bind(F, e)
+  if F.heal_book then
+    F.heal_book.swiftmend_keeps_hot = e.swiftmend_preserves_hot
+    swiftmend_setup(F)
+  end
+end

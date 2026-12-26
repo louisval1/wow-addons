@@ -1046,3 +1046,18 @@ function Fight:auto_time_to_next(kind)
   local left = at - self.now
   return left > 0 and left or 0
 end
+
+-- How long ago the last swing of a kind was.
+function Fight:auto_time_since_last(kind)
+  local A = self.autos
+  if not A then return 0 end
+  local now = self.now
+  local function since(a) return a and (now - (a.previous_swing or -INF)) or INF end
+  if kind == "MainHandAuto" then return since(A.mh) end
+  if kind == "OffHandAuto" then return since(A.oh) end
+  if kind == "RangedAuto" then return since(A.ranged) end
+  local v = since(A.mh)
+  if A.oh and A.oh.enabled then v = math.min(v, since(A.oh)) end
+  if kind ~= "MeleeAuto" and A.ranged and A.ranged.enabled then v = math.min(v, since(A.ranged)) end
+  return v
+end

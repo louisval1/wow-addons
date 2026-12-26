@@ -13,6 +13,7 @@ Engine\Melee.lua
 Engine\Pets.lua
 Engine\Items.lua
 Engine\Tank.lua
+Engine\Heal.lua
 Classes\Mage.lua
 Classes\Priest.lua
 Classes\Warlock.lua
@@ -46,6 +47,10 @@ Data\ret-paladin.lua
 Data\prot-warrior.lua
 Data\prot-paladin.lua
 Data\bear-druid.lua
+Data\holy-paladin.lua
+Data\holy-priest.lua
+Data\resto-druid.lua
+Data\resto-shaman.lua
 Builds.lua
 Convert.lua
 Stats.lua
