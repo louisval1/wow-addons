@@ -68,8 +68,16 @@ matches the live game.
   Items: about 45 pairs of build and item agree within 0.6%.
   Raid tick boxes: every damage build within about 1% with one group off; up to 1.7% with
     all three off (Survival Hunter 3%).
-  Talents: for most damage builds every single talent was moved in the reference and in
-    the addon and the two agree. Known gaps are listed under "Limits".
+  Gear tables: for every build, taking the standard gear's effects out and putting them
+    back gives the same result (within 0.6% for the two shield tanks).
+  Talents: for every build, each talent was set to none and to full in the reference and
+    in the addon, one at a time. Nearly all agree within 1.5%; the widest single-talent
+    gaps are 2 to 3% (Arcane without Pyroblast, Enhancement without Stormstrike,
+    Restoration Druid without Wild Growth). Then 12 random builds per spec with six talents
+    changed at once: 327 of 336 agree within 3%. The other nine: four Restoration Druid
+    mixes (3 to 5% low), and five unusual mixes, the worst an Arcane build that runs out of
+    mana (18% low), Demonology with Demonic Sacrifice but without Demonic Pact (11% low)
+    and a Retribution mix (6% high).
 
 What it simulates
 -----------------
@@ -135,6 +143,8 @@ Limits
 - Tanks: see above for what is read. Protection Paladin deals 2% too much damage, and
   Restoration Druid heals 2.5% too little, against the reference.
 - Talents the addon reads but cannot follow yet are named in the window when you have them.
+  Each talent is laid over the standard build on its own, so two talents that change the
+  same thing can add up wrongly in rare mixes (see the checks above).
 - Fire Mage is 0.3% low, Survival Hunter is up to 3% high with raid buffs off.
 
 Please check in the game (nothing here has run in the real client)

@@ -503,8 +503,8 @@ function Fight:advance_autos()
   local list = A.active
   self.auto_min = INF
   for i = 1, #list do
-    local a = list[i]
-    if a.enabled then try_swing(self, a) end
+    local a = list[i]   -- a swing can end another attack, so the list may have shrunk
+    if a and a.enabled then try_swing(self, a) end
   end
   recompute_min(A)
 end
