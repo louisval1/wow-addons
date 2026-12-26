@@ -1,8 +1,8 @@
-Forever-Sim 0.1.0-dev25 (test build)
+Forever-Sim 0.1.0-dev26 (test build)
 ================================
 
 Simulates your character inside the game, in the background, a few milliseconds per frame.
-It shows your damage, threat or healing per second, where it comes from, what each stat is
+It shows your damage per second, where it comes from, what each stat is
 worth, and what an item would gain or cost you.
 
 Nothing in this build has been run in the real game yet. See "Please check" at the end.
@@ -40,8 +40,8 @@ Use
                       the window says they could not be read
 
 The standard setup of every build (raid buffs, boss debuffs, consumables, fight length) is
-the one WoWSims Forever uses for that spec. Marksmanship and Beast Mastery also use WoWSims'
-rotation; the other specs use the reference engine's rotation until WoWSims' can be run.
+the one WoWSims Forever uses for that spec. Eleven specs also use WoWSims' own rotation
+(the list is further down); the others keep the earlier rotation for now.
 The big number is in the ring; hover the ring for the longer account of the result, and the
 "Your character" box for everything that was read from your character.
 
@@ -67,8 +67,7 @@ Choose                beside each of those three: slides a panel out of the righ
                       Elements, Gift of Arthas and others, by build). They are off until
                       you tick them, for matching another simulator's setup.
 Fight length          click "3 minutes" to switch to a fight of about two minutes and
-                      back. Three minutes is what WoWSims uses, and the default. Healing
-                      builds always fight three minutes.
+                      back. Three minutes is what WoWSims uses, and the default.
                       The choices are kept between sessions.
 
 The gear panel (Gear button, or /fsim gear)
@@ -105,11 +104,14 @@ Damage: Mage (Arcane, Fire, Frost), Priest (Shadow, Smite), Warlock (Affliction,
 Demonology, Destruction), Druid (Balance, Feral cat), Shaman (Elemental, Enhancement), Rogue
 (Assassination, Combat, Subtlety), Warrior (Arms, Fury), Hunter (Beast Mastery,
 Marksmanship, Survival in melee), Paladin (Retribution).
-Tanks: Protection Warrior, Protection Paladin, Feral (Bear) Druid. The main number is threat
-per second; damage dealt and damage taken per second are shown beside it.
-Healers: Holy Paladin, Holy Priest, Restoration Druid, Restoration Shaman. The main number
-is healing per second.
-Not built: Discipline Priest.
+Damage specs only. Tank and healer builds were taken out in dev26.
+
+WoWSims' own rotation, talents and gear are the standard for: Hunter (Beast Mastery,
+Marksmanship), Shaman (Elemental, Enhancement), Rogue (Assassination, Combat, Subtlety),
+Druid (Balance, Feral cat) and Warrior (Arms, Fury). The other specs (Mage, Warlock, Shadow
+and Smite Priest, Retribution Paladin, Survival Hunter) still use this addon's earlier
+standard rotation with WoWSims' buffs, debuffs, consumables and fight length: their WoWSims
+rotations need rules this addon's engine does not have yet.
 
 How closely it was checked
 --------------------------
@@ -118,18 +120,12 @@ engine it was rebuilt from, over thousands of fights. Hover a build in the windo
 own number. That says the addon follows the reference; it does not say the reference
 matches the live game.
   Damage builds: within 0.5%.
-  Tanks: threat within 1%, damage taken within 1%. Protection Paladin's damage dealt is
-    2% high.
-  Healers: Holy Paladin, Holy Priest and Restoration Shaman within 1%. Restoration Druid
-    is 2.5% low.
-  Stat values: 119 pairs of damage build and stat agree with the reference. For tanks,
-    armor, Strength, Agility and block value were checked on Protection Warrior and agree.
-    Healer stat values were not checked one by one.
+  Stat values: 119 pairs of damage build and stat agree with the reference.
   Items: about 45 pairs of build and item agree within 0.6%.
   Raid tick boxes: every damage build within about 1% with one group off; up to 1.7% with
     all three off (Survival Hunter 3%).
   Gear tables: for every build, taking the standard gear's effects out and putting them
-    back gives the same result (within 0.6% for the two shield tanks).
+    back gives the same result.
   Talents: for every build, each talent was set to none and to full in the reference and
     in the addon, one at a time. Nearly all agree within 1.5%; the widest single-talent
     gaps are 2 to 3% (Arcane without Pyroblast, Enhancement without Stormstrike,
@@ -141,7 +137,7 @@ matches the live game.
 
 What it simulates
 -----------------
-Fights of about two minutes (three for healers) against one level 63 raid boss. Each build
+Fights of three minutes (two if you choose) against one level 63 raid boss. Each build
 has a standard character: talents, rotation, gear, raid buffs, consumables and the debuffs
 a raid keeps on the boss. The tick boxes replace parts of it with your own.
 
@@ -150,11 +146,7 @@ Your stats
   casters: spell power, crit, hit, Intellect, Spirit, mana and mana regeneration
   weapon and shot builds: attack power (ranged for Hunters), crit and hit, and the damage
     and speed of the weapons you hold, read from their tooltips
-  Retribution, Enhancement and Protection Paladin: both lists
-  healers: healing power, spell crit, Intellect, Spirit, mana and mana regeneration
-  tanks: attack power, crit, hit and weapon. Armor, defense, dodge, parry and block are the
-    standard character's, not yours. The window still says what one more point of each is
-    worth in damage taken.
+  Retribution and Enhancement: both lists
 The line under the tick boxes shows what was read, so you can compare it with your
 character sheet and your weapons. If you hold one weapon where the build is simulated with
 two, or the other way round, the build's standard weapons are used and the line says so.
@@ -184,24 +176,17 @@ Shift + right-click   fights again with the item in place of what you wear, stat
                       and weapon together. This is the number to trust. The result is
                       printed in chat and then shown on that item's tooltip.
 Character sheet       after a run with your character, each worn item shows what it is worth
-Tanks get two numbers: threat, and damage taken per second.
 
 Rank my builds
 --------------
 Runs every damage build of your class on your stats and gear, each with its own standard
-talents and rotation, and lists them. Tank and healer builds are not ranked: their numbers
-are not comparable with damage.
+talents and rotation, and lists them.
 
 Limits
 ------
 - A set bonus is part of your result but is not added to the tooltip of single pieces.
 - Gear effects that only matter when you are hit, or only heal, are left out. A few items
   that call a pet or guardian are not simulated.
-- Healers heal one target that always needs healing. Heals that would land on a full health
-  bar are cut by a fixed share per spell, the same one the reference engine uses. Mana
-  matters over the three minutes. Discipline Priest is not built.
-- Tanks: see above for what is read. Protection Paladin deals 2% too much damage, and
-  Restoration Druid heals 2.5% too little, against the reference.
 - Talents the addon reads but cannot follow yet are named in the window when you have them.
   Each talent is laid over the standard build on its own, so two talents that change the
   same thing can add up wrongly in rare mixes (see the checks above).

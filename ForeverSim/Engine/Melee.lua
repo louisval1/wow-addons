@@ -461,6 +461,32 @@ function Fight:start_melee()
   recompute_min(A)
 end
 
+-- The rotation walks to a spot at that many yards from the boss. Running speed is 7 yards a
+-- second, times what the form or an aura adds. The swings start once the weapon reaches.
+function Fight:move_to(range, faster, on_arrive)
+  local P = self.P
+  if P.moving or range == P.distance then return false end
+  local mv = self.movement
+  local mult = mv and mv.initial or 1
+  if mv then
+    for _, label in ipairs(mv.auras) do
+      local a = P.auras[label]
+      if a and a.active then mult = mv.fast end
+    end
+  end
+  mult = mult * (faster or 1)
+  local t = floor(math.abs(range - P.distance) / (7 * mult) * 1000) * (US / 1000)
+  P.moving = true
+  self:schedule(self.now + t, E.PRI_GCD, function(F)
+    P.distance = range
+    P.moving = false
+    if on_arrive then on_arrive(F) end
+    F:start_melee()
+    F:react_to_event()
+  end)
+  return true
+end
+
 -- Runs the rotation after something happened, and wakes it up soon if it was sleeping longer.
 function Fight:react_to_event()
   self:do_next_action()
@@ -641,6 +667,11 @@ function Fight:spend_rage(amount)
 end
 
 -- White swings build rage: a fixed amount per landed swing of each hand, doubled on a crit.
+-- How fast the character runs: its usual speed, and the speed while one of the named auras is up.
+FX.player_movement = function(F, e)
+  F.movement = { initial = e.initial_speed_multiplier or 1, fast = e.speed_multiplier or 1, auras = e.speed_auras or {} }
+end
+
 FX.rage_bar = function(F, e)
   local P = F.P
   if F.tank and e.threat_multiplied then F.tank.threat_per_rage = e.threat_per_rage end
@@ -915,12 +946,41 @@ FX.spell_data_damage_proc = function(F, e)
     local c
     if chances then c = chances[sp] elseif hears[sp] then c = e.proc_chance end
     if not c then return end
+    -- a rate per minute of casting: the chance follows the length of the cast that landed
+    if e.cast_time_ppm then c = math.min(1, e.cast_time_ppm * math.max(sp.cur_cast_time or 0, 1500000) / 60000000) end
     if e.landed_only and not landed(res) then return end
     if e.require_damage and res.damage == 0 then return end
     if icd and F2.now < ready then return end
     if c ~= 1 and random() >= c then return end
     if icd then ready = F2.now + icd end
     F2:cast(bolt, res.target or F2.T)
+  end)
+end
+
+-- Rumination: a white swing that misses can strike again at once with the same hand, behind
+-- the aura's recovery time. The strike is the hand's weapon damage as a special attack.
+FX.miss_strikes_again = function(F, e)
+  local aura = F.P.auras[e.trigger_aura]
+  if not aura then return end
+  local by_swing = {}
+  for _, pair in ipairs(e.strikes or {}) do
+    local swing, strike = F.spells[pair.swing + 1], F.spells[pair.strike + 1]
+    if swing and strike then
+      by_swing[swing] = strike
+      local off = pair.strike == e.off_hand_strike
+      strike.apply = function(F2, sp, target)
+        local ap = F2:melee_attack_power(sp.unit)
+        local base = off and F2:oh_weapon_damage(ap) or F2:mh_weapon_damage(ap)
+        F2:deal_damage(sp, F2:calc_physical(sp, target, base, "special"), false)
+      end
+    end
+  end
+  F:hook("spell_hit", function(F2, sp, res)
+    local strike = by_swing[sp]
+    if not strike or res.outcome ~= OUT_MISS or not aura.active then return end
+    if not F2:icd_ready(aura) or random() > e.proc_chance then return end
+    F2:icd_use(aura)
+    F2:cast(strike, res.target or F2.T)
   end)
 end
 

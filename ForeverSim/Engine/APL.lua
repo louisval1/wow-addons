@@ -339,6 +339,79 @@ function values.dotIsActive(F, v)
   return { t = "bool", f = function() return d.aura.active end }
 end
 
+-- one boss: "on every target" is "on the target"
+values.dotIsActiveOnAllTargets = values.dotIsActive
+
+-- The length of the spell's cooldown as it stands now, running or not.
+function values.spellFullCooldown(F, v)
+  local sp = find_spell(F, v)
+  if not sp then return K(0, "dur") end
+  return { t = "dur", f = function() return floor((sp.cd_duration or 0) * (sp.cd_multiplier or 1)) end }
+end
+
+-- The spell's global cooldown as haste leaves it.
+function values.spellGcdHastedDuration(F, v)
+  local sp = find_spell(F, v)
+  if not sp then return nil end
+  return { t = "dur", f = function(F2)
+    if sp.ignore_haste then return sp.gcd end
+    local least = sp.gcd_min ~= 0 and sp.gcd_min or US
+    local hasted = floor(floor(sp.gcd * (sp.unit or F2.P).cast_speed) / 1000 + 0.5) * 1000
+    return max(least, hasted)
+  end }
+end
+
+-- Whether casting the cooldown now keeps every use the fight has room for, lined up with the
+-- base spell's buff when one is named.
+function values.multipleCdUsages(F, v)
+  local target = v.targetSpellId and find_spell(F, { spellId = v.targetSpellId })
+  local buff = v.targetSpellId and find_aura(F, { auraId = v.targetSpellId })
+  if not target or not buff then return nil end
+  local base = v.baseSpellId and find_spell(F, { spellId = v.baseSpellId })
+  local base_buff = v.baseSpellId and find_aura(F, { auraId = v.baseSpellId })
+  if not (base and base_buff) then base, base_buff = nil, nil end
+  local o = v.offset and compile(F, v.offset)
+  local offset = o and as(o, "dur") or function() return 0 end
+  local align = v.alignCdEnd
+  return { t = "bool", f = function(F2)
+    local total, remaining = F2.duration, F2.duration - F2.now
+    local cd = max(0, floor((target.cd_duration or 0) * (target.cd_multiplier or 1)))
+    local duration = buff.duration or 0
+    local full_at_end = remaining <= duration
+    local second_within = remaining >= cd + duration
+    if not base then
+      if align then return full_at_end or second_within end
+      return true
+    end
+    local cast_offset = offset(F2)
+    local max_uses = 1 + floor(total / cd)
+    local base_ready = F2:time_to_ready(base) <= 0
+    local active_and_should_cast = base_buff.active and F2.now >= cast_offset
+    local will_lose_uses = base_ready and (max_uses - 1) * cd + duration + cast_offset > total
+    local cast_and_can_again = (not base_ready) and second_within
+    local base_duration = base_buff.duration or 0
+    if align then
+      if max_uses == 1 then
+        local active_at_end = cast_offset + base_duration >= total
+        local exceeds = base_duration >= remaining - duration
+        return full_at_end or (active_and_should_cast and not (active_at_end and exceeds))
+      end
+      return full_at_end or active_and_should_cast or will_lose_uses or cast_and_can_again
+    end
+    return active_and_should_cast or cast_and_can_again or will_lose_uses or ((not base_ready) and F2:spell_ready(target))
+  end }
+end
+
+-- Nothing in these fights hurts a damage dealer: health is always full.
+function values.currentHealth() return { t = "float", f = function(F2) return F2.P.health or F2.P.max_health or 1e9 end } end
+function values.currentHealthPercent() return K(1, "float") end
+
+-- Which weapon set is worn. The standard characters carry no second set.
+function values.activeItemSwapSet(F, v)
+  local want = v.swapSet or "Main"
+  return { t = "bool", f = function(F2) return (F2.swap_set or "Main") == want end }
+end
+
 function values.dotRemainingTime(F, v)
   local d = dot_of(F, v)
   if not d then return K(0, "dur") end
@@ -509,8 +582,9 @@ function APL.compile(F, rotation)
     local a = it.action
     local item
     local cond
-    local ok = true
-    if a.condition then
+    -- a line switched off in the rotation is not there
+    local ok = not it.hide
+    if ok and a.condition then
       local n = compile(F, a.condition)
       -- a condition with no value at all counts as no condition
       if n then cond = as(n, "bool") end
@@ -528,9 +602,10 @@ function APL.compile(F, rotation)
         if aura then item = { kind = "cancel", aura = aura } end
       elseif a.multidot then
         local sp = find_spell(F, a.multidot)
-        if sp and sp.dot then
+        local dot = dot_of(F, a.multidot)   -- the dot may be a companion spell of the cast (Flame Shock)
+        if sp and dot then
           local o = a.multidot.maxOverlap and compile(F, a.multidot.maxOverlap)
-          item = { kind = "multidot", sp = sp, overlap = o and as(o, "dur") or function() return 0 end }
+          item = { kind = "multidot", sp = sp, dot = dot, overlap = o and as(o, "dur") or function() return 0 end }
         end
       elseif a.sequence then
         local steps = steps_of(F, a.sequence.actions)
@@ -663,7 +738,7 @@ function Rotation:step(F)
         end
       elseif kind == "multidot" then
         local sp = it.sp
-        local aura = sp.dot.aura
+        local aura = it.dot.aura
         if (not aura.active or aura.expires - F.now <= it.overlap(F)) and cast_ready(F, sp) then
           F:cast_or_queue(sp, F.T)
           return true

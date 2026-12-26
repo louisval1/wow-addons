@@ -354,7 +354,8 @@ FX.water_shield = FX.water_shield or function(F, e)
   end
   local function on_crit(F2, s, res)
     if res.outcome ~= OUT_CRIT or not triggers[s] or not aura.active or aura.stacks == 0 or F2.now < ready then return end
-    F2:remove_stack(aura)
+    -- the shield stays up with no globes left, as in the reference: it is not cast again
+    aura.stacks = aura.stacks - 1
     F2:add_mana(F2.P.max_mana * e.mana_percent / 100, "water_shield")
     ready = F2.now + (e.icd or 0)
   end

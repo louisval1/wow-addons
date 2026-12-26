@@ -29,13 +29,6 @@ NS.Builds = {
   { id = "mm-hunter", tree = 2, class = "HUNTER", name = "Marksmanship", kind = "physical", ranged = true, checked = 0.2 },
   { id = "sv-hunter", tree = 3, class = "HUNTER", name = "Survival", kind = "physical", checked = 0.2 },
   { id = "ret-paladin", tree = 3, class = "PALADIN", name = "Retribution", kind = "hybrid", checked = 0.2 },
-  { id = "prot-warrior", tree = 3, class = "WARRIOR", name = "Protection", kind = "physical", role = "tank", checked = 1 },
-  { id = "prot-paladin", tree = 2, class = "PALADIN", name = "Protection", kind = "hybrid", role = "tank", checked = 2 },
-  { id = "bear-druid", tree = 2, class = "DRUID", name = "Feral (Bear)", kind = "physical", role = "tank", no_weapon = true, no_shield = true, checked = 1 },
-  { id = "holy-paladin", tree = 1, class = "PALADIN", name = "Holy", kind = "caster", role = "healer", checked = 1 },
-  { id = "holy-priest", tree = 2, class = "PRIEST", name = "Holy", kind = "caster", role = "healer", checked = 1 },
-  { id = "resto-druid", tree = 3, class = "DRUID", name = "Restoration", kind = "caster", role = "healer", checked = 2.5 },
-  { id = "resto-shaman", tree = 3, class = "SHAMAN", name = "Restoration", kind = "caster", role = "healer", checked = 1 },
 }
 
 NS.ClassNames = {

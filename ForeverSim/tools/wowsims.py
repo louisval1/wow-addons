@@ -16,6 +16,10 @@ ENG = os.environ.get("ENGINE", "/root/ref/mythicsim-forever-engine")
 WS = os.environ.get("WOWSIMS", "/root/ref/wowsims-forever")
 WORK = os.environ.get("WORK", "/tmp/wc/m")
 KEEP_RACE = True
+# LIGHT: hand WoWSims' rotation to the reference whole (groups, variables, target counts), changing
+# only the words it does not know. Off: the older cut-down form the two Hunter presets were made with.
+DPET = os.environ.get("DPET", "no")
+LIGHT = os.environ.get("ROTATION", "light") != "cut"
 os.makedirs(WORK, exist_ok=True)
 P = lambda r: r['raid']['parties'][0]['players'][0]
 def run(name,r,n=2000,quiet=False):
@@ -65,6 +69,45 @@ def flatten(rot):
     rot['priorityList']=out
     return rot
 
+def light_prep(rot):
+    """WoWSims' rotation for the reference, kept whole: variables are written out where they are
+    used and constant conditions are folded away (the reference refuses a condition that is a
+    constant), in the list and inside the groups; a prepull time that is a formula becomes a
+    plain time."""
+    rot = copy.deepcopy(rot)
+    vars = {v['name']: v['value'] for v in rot.pop('valueVariables', [])}
+
+    def sub(x, depth=0):
+        if isinstance(x, dict):
+            if 'variableRef' in x and len(x) == 1 and x['variableRef'].get('name') in vars and depth < 20:
+                return sub(copy.deepcopy(vars[x['variableRef']['name']]), depth + 1)
+            return {k: sub(v, depth) for k, v in x.items() if k != 'notes'}
+        if isinstance(x, list):
+            return [sub(v, depth) for v in x]
+        return x
+
+    def clean(items):
+        out = []
+        for it in items:
+            a = it.get('action') or {}
+            c = _c(a.get('condition'))
+            if c == 'false':
+                continue
+            if c == 'true':
+                a.pop('condition')
+            out.append(it)
+        return out
+
+    rot = fold(sub(rot))
+    rot['priorityList'] = clean(rot.get('priorityList', []))
+    for g in rot.get('groups', []):
+        g['actions'] = clean(g.get('actions', []))
+    for x in rot.get('prepullActions', []):
+        if 'const' not in (x.get('doAtValue') or {}):
+            x['doAtValue'] = {'const': {'val': '-2.5s'}}
+    return rot
+
+
 def prep_rot(rot):
     rot=flatten(rot); rot.pop('groups',None)
     pp=[]
@@ -83,7 +126,8 @@ def prep_rot(rot):
 def translate(ws, std, name, n=2000):
     """WoWSims request -> reference request; returns (request, dropped fields, result)."""
     r=copy.deepcopy(std); p=copy.deepcopy(ws['raid']['parties'][0]['players'][0])
-    if 'rotation' in p and p['rotation'].get('type')=='TypeAPL': p['rotation']=prep_rot(p['rotation'])
+    if 'rotation' in p and p['rotation'].get('type')=='TypeAPL':
+        p['rotation']=light_prep(p['rotation']) if LIGHT else prep_rot(p['rotation'])
     # The addon cannot read racial abilities yet, so the standard character keeps the race it had
     # (WoWSims' default is an Orc, whose Blood Fury would be counted for everyone).
     old_race=std['raid']['parties'][0]['players'][0].get('race')
@@ -209,6 +253,8 @@ def translate(ws, std, name, n=2000):
     if '"spellId": 14325' in json.dumps(p.get('rotation',{})): ws['raid'].setdefault('debuffs',{})['huntersMark']=True
     co=p.get('hunter',{}).get('options',{}).get('classOptions')
     if co and co.get('quiverBonus')=='AncientSinewWrappedLamina': co['quiverBonus']='Speed15'
+    wo=(p.get('dpsWarrior') or p.get('warrior') or {}).get('options',{}).get('classOptions')
+    if wo and wo.pop('stanceSnapshot',None): notes.append('warrior stance snapshot turned off (the reference has none)')
     c=p.get('consumables',{}); bonus=[0.0]*41
     for key in ('foodId','mhImbueId','ohImbueId'):
         cid=c.get(key)
@@ -328,6 +374,11 @@ def adapt_rotation(rot, ws):
     target = (ws.get("encounter", {}).get("targets") or [{}])[0]
     notes = set()
     yes = lambda b: {"const": {"val": "true" if b else "false"}}
+    options = ((p.get("warlock") or {}).get("options") or {}).get("classOptions") or {}
+    curse = options.get("curse") not in (None, "", "NoCurse")
+    groups = {g.get("name"): g for g in rot.get("groups", [])}
+    used_groups = {(it.get("action") or {}).get("groupReference", {}).get("groupName")
+                   for it in rot.get("priorityList", []) if not it.get("hide")}
 
     def walk(x):
         if isinstance(x, list):
@@ -345,6 +396,20 @@ def adapt_rotation(rot, ws):
             if k in ("spellIsCasting", "spellIsHitCapped", "targetIsBleedImmune"):
                 notes.add("answered no: " + k)
                 return yes(False)
+            if k in ("warlockAssignedCurseIsActive", "warlockAssignedCurseIsActiveOnAllTargets") and not curse:
+                return yes(False)      # no curse assigned in Forever's presets: the banes are cast directly
+            if k == "warlockAssignedCurseIsActiveOnAllTargets":
+                return {"warlockAssignedCurseIsActive": {}}
+            if k == "warlockIsAssignedCurse" and v.get("curseType") == "NoCurse":
+                return yes(not curse)
+            if k == "warlockBaneIsActiveOnAllTargets":
+                return {"or": {"vals": [{"dotIsActive": {"spellId": {"spellId": 11713, "rank": 6}}},
+                                        {"dotIsActive": {"spellId": {"spellId": 603}}}]}}
+            if k == "auraIsActiveOnAnyTarget":
+                return {"auraIsActive": dict(v, sourceUnit={"type": "CurrentTarget"})}
+            if k == "actionGroupUsed":
+                # a switch group counts as used when a shown line of the list names it
+                return yes(v.get("name") in used_groups)
             if k == "targetIsMobType":
                 return yes(v.get("mobType") == target.get("mobType"))
             if k == "timeUntilTargetDies":
@@ -355,6 +420,10 @@ def adapt_rotation(rot, ws):
                 return yes((v.get("conjuredId") or {}).get("itemId") == c.get("conjuredId"))
 
             if k == "cmp":
+                if any(isinstance(v.get(side), dict) and "spellExpectedDpet" in v[side] for side in ("lhs", "rhs")):
+                    # which of two spells does more per second of casting: the reference cannot ask
+                    notes.add("answered %s: a comparison of expected damage per cast time" % DPET)
+                    return yes(DPET == "yes")
                 v = walk(v)
                 a, b = _num(v.get("lhs")), _num(v.get("rhs"))
                 if a is not None and b is not None and v.get("op") in _CMP:
@@ -368,24 +437,110 @@ def adapt_rotation(rot, ws):
         return out
 
     rot = walk(copy.deepcopy(rot))
+    # the reference has one potion place; WoWSims has a resource and an offensive one
+    live = "OtherActionResourcePotion" if c.get("resourcePotId") else "OtherActionOffensivePotion"
+
+    def potions(x):
+        if isinstance(x, list):
+            return [potions(v) for v in x]
+        if isinstance(x, dict):
+            if x.get("otherId") in ("OtherActionResourcePotion", "OtherActionOffensivePotion"):
+                return dict(x, otherId="OtherActionPotion")
+            return {k: potions(v) for k, v in x.items()}
+        return x
+
     def keep(it):
         a = it.get("action", {})
-        if it.get("hide"):
+        if LIGHT and not a:
+            # a switch: a group whose only line does nothing, there to be asked about with
+            # actionGroupUsed. The reference wants an action in it, so it gets one that never fires.
+            it["action"] = {"condition": {"cmp": {"op": "OpLt", "lhs": {"currentTime": {}}, "rhs": {"const": {"val": "-1000s"}}}},
+                            "wait": {"duration": {"const": {"val": "1s"}}}}
+            return True
+        if LIGHT:
+            other = ((a.get("castSpell") or {}).get("spellId") or {}).get("otherId")
+            if other in ("OtherActionResourcePotion", "OtherActionOffensivePotion") and other != live:
+                notes.add("dropped: the second potion line (the reference has one potion place)")
+                return False
+            if "castWarlockAssignedCurse" in a and not curse:
+                return False
+            if "changeTarget" in a:
+                return False           # one boss: there is no other target to turn to
+            seq = a.get("strictSequence")
+            kinds = [next(iter(x)) for x in (seq or {}).get("actions", []) if x]
+            if seq and "channelSpell" in kinds and kinds[0] == "castSpell":
+                # "cast this, then channel that" as one step: the reference takes the cast, and the
+                # channel is the group's next line
+                a.pop("strictSequence")
+                a["castSpell"] = seq["actions"][0]["castSpell"]
+                notes.add("a cast-then-channel sequence became its first cast")
+            if seq and len(seq.get("actions", [])) == 1 and "waitUntil" in seq["actions"][0]:
+                # a wait wrapped in a sequence of one: the reference takes the bare wait
+                a.pop("strictSequence")
+                a["waitUntil"] = seq["actions"][0]["waitUntil"]
+        if it.get("hide") and not LIGHT:
             return False
         if "petAttack" in a:
             notes.add("dropped: pet attack order")
             return False
         sid = (a.get("castSpell") or {}).get("spellId") or {}
-        if "otherId" in sid or "itemId" in sid:
+        if not LIGHT and ("otherId" in sid or "itemId" in sid):
             # potions, runes and explosives: the reference uses the request's consumables by itself
             notes.add("dropped: item or potion line, left to the engine's own use of consumables")
             return False
         return True
 
+    for g in rot.get("groups", []):
+        g["actions"] = [it for it in g.get("actions", []) if keep(it)]
+    if LIGHT:
+        # a prepull step that names a group: the group's plain casts, each at that time
+        pre = []
+        for it in rot.get("prepullActions", []):
+            ref = (it.get("action") or {}).get("groupReference")
+            if not ref:
+                pre.append(it)
+                continue
+            for member in (groups.get(ref.get("groupName")) or {}).get("actions", []):
+                cast = (member.get("action") or {}).get("castSpell")
+                if cast:
+                    pre.append({"action": {"castSpell": cast}, "doAtValue": copy.deepcopy(it.get("doAtValue"))})
+            notes.add("a prepull group became its plain casts")
+        if "prepullActions" in rot:
+            rot["prepullActions"] = pre
     for part in ("prepullActions", "priorityList"):
         kept = [it for it in rot.get(part, []) if keep(it)]
+        if LIGHT:
+            kept = potions(kept)
         if part in rot:
             rot[part] = kept
+    if LIGHT:
+        rot = potions(rot)
+
+        def channels(x):
+            # one boss: a channel "on the target" is a channel on the current target
+            if isinstance(x, list):
+                return [channels(v) for v in x]
+            if isinstance(x, dict):
+                ch = x.get("channelSpell")
+                if isinstance(ch, dict) and (ch.get("target") or {}).get("type") in ("Target", "CurrentTarget"):
+                    ch.pop("target")
+                cast = x.get("castSpell")
+                if isinstance(cast, dict) and (cast.get("target") or {}).get("type") in ("Target", "CurrentTarget", "NextTarget", "PreviousTarget"):
+                    cast.pop("target")
+                if isinstance(cast, dict) and "otherId" in (cast.get("spellId") or {}) and (cast.get("target") or {}).get("type") == "Self":
+                    cast.pop("target")
+                # WoWSims now tags the main hand's part of a spell 14 and the off hand's 15; the
+                # reference still has them as 1 and 2
+                # the party's Windfury Totem: aura 10612 in WoWSims, still 25587 in the reference
+                if x.get("spellId") == 10612 and x.get("tag") == -1:
+                    x["spellId"] = 25587
+                if isinstance(x.get("spellId"), int) and x.get("tag") in (14, 15):
+                    x["tag"] = x["tag"] - 13
+                if x.get("type") in ("Target", "NextTarget", "PreviousTarget") and not x.get("index") and set(x) <= {"type", "index"}:
+                    return {"type": "CurrentTarget"}
+                return {k: channels(v) for k, v in x.items()}
+            return x
+        rot = channels(rot)
     return rot, sorted(notes)
 
 
@@ -434,6 +589,54 @@ def setup_only(build, std, name, n=2000):
                 now[k] = was[k]
                 d.append("kept its own: %s" % k)
     return r, [x for x in d if not x.startswith("STOP")], run(name, r, n, quiet=True)
+
+
+def like_weapon(item_id):
+    """A weapon the reference knows with the same speed and the nearest damage, or None."""
+    theirs = next((i for i in json.load(open(WS + "/assets/database/db.json"))["items"] if i["id"] == item_id), None)
+    if not theirs or not theirs.get("weaponSpeed"):
+        return None
+    opt = theirs["scalingOptions"]["0"]
+    lo, hi = opt.get("weaponDamageMin", 0), opt.get("weaponDamageMax", 0)
+    best = None
+    for line in open(os.path.join(ENG, "data", "items.jsonl")):
+        if '"ItemTypeWeapon"' not in line:
+            continue
+        it = json.loads(line)
+        o = (it.get("scaling_options") or {}).get("0") or {}
+        if it.get("weapon_speed") != theirs["weaponSpeed"] or not o.get("weapon_damage_max"):
+            continue
+        if ("TwoHand" in it.get("hand_type", "")) != (theirs.get("handType") == 4):
+            continue
+        off = abs(o.get("weapon_damage_min", 0) - lo) + abs(o["weapon_damage_max"] - hi)
+        if best is None or off < best[0]:
+            best = (off, it["id"])
+    return best and best[1]
+
+
+_translate4 = translate
+
+
+def translate(ws, std, name, n=2000):
+    """An item of WoWSims' preset the reference does not have yet: the standard character's own
+    item stays in that slot, and the notes say so."""
+    ws = copy.deepcopy(ws)
+    extra = []
+    for _ in range(5):
+        r, d, pl = _translate4(ws, std, name, n)
+        m = re.search(r"no item with id (\d+)", "; ".join(d))
+        if pl or not m:
+            return r, extra + d, pl
+        missing = int(m.group(1))
+        theirs = P(ws)["equipment"]["items"]
+        slot = next((i for i, it in enumerate(theirs) if it and it.get("id") == missing), None)
+        if slot is None:
+            return r, extra + d, pl
+        twin = like_weapon(missing)
+        theirs[slot] = dict({k: v for k, v in theirs[slot].items() if k != "id"}, id=twin) if twin else {}
+        extra.append("item %d is not in the reference: %s" % (
+            missing, "item %d, a weapon of the same damage and speed, stands in" % twin if twin else "slot left empty"))
+    return r, extra + d, pl
 
 
 def siml(path):

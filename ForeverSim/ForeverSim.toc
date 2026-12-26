@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: Forever-Sim
-## Notes: Simulates your character in the background: damage, threat or healing per second, where it comes from, what each stat is worth and what an item would gain or cost. Type /fsim.
+## Notes: Simulates your character in the background: damage per second, where it comes from, what each stat is worth and what an item would gain or cost. Type /fsim.
 ## Author: Tsuda
-## Version: 0.1.0-dev25
+## Version: 0.1.0-dev26
 ## IconTexture: Interface\AddOns\ForeverSim\Media\Icon
 ## SavedVariablesPerCharacter: SpecSimDB
 
@@ -44,13 +44,6 @@ Data\bm-hunter.lua
 Data\mm-hunter.lua
 Data\sv-hunter.lua
 Data\ret-paladin.lua
-Data\prot-warrior.lua
-Data\prot-paladin.lua
-Data\bear-druid.lua
-Data\holy-paladin.lua
-Data\holy-priest.lua
-Data\resto-druid.lua
-Data\resto-shaman.lua
 Builds.lua
 Convert.lua
 Stats.lua

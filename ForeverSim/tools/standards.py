@@ -19,7 +19,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import wowsims as W
 
-WHOLE = ("mm-hunter", "bm-hunter")
+# Builds the reference runs with WoWSims' own rotation, within a few percent of WoWSims
+WHOLE = tuple(os.environ.get("WHOLE", "").split()) or (
+    "mm-hunter", "bm-hunter", "enhancement-shaman", "elemental-shaman", "feral-druid", "balance-druid",
+    "combat-rogue", "assassination-rogue", "subtlety-rogue", "fury-warrior", "arms-warrior")
 FIGHTS = int(os.environ.get("FIGHTS", "1500"))
 
 
@@ -38,6 +41,8 @@ def main():
                 got = W.ws_run("ws_" + b, ws, FIGHTS)
                 theirs = got and got.get("dps", {}).get("avg")
                 if b in WHOLE:
+                    # the Hunters' rotations walk and re-check while walking: they keep the cut-down form
+                    W.LIGHT = b not in ("mm-hunter", "bm-hunter")
                     r, notes, pl = W.translate(ws, std, "std_" + b, FIGHTS)
                     if not pl:
                         raise RuntimeError("the reference refused WoWSims' preset: " + "; ".join(notes)[-300:])

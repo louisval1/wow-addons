@@ -1550,6 +1550,7 @@ function E.reset_actor(self, U, d)
   U.table_spell_miss_floor = at.spell_miss_floor or 0
   U.mob_type_spell_damage = 0
   U.distance = U.distance0 or 0
+  U.moving = false
   U.fsr = -INF
   U.gcd, U.rotation_timer = -INF, -INF
   U.hardcast_expires, U.hardcast_spell, U.hardcast_ev = -INF, nil, nil

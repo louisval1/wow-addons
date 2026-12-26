@@ -90,6 +90,40 @@ def slim_spell(s):
     return out
 
 
+def expand_groups(rot):
+    """A line that names a group does the first thing in the group that can be done: the same as the
+    group's lines written out in its place, each under the line's own condition as well."""
+    groups = {g.get("name"): g.get("actions", []) for g in rot.get("groups", [])}
+    if not groups:
+        return rot
+
+    def lines(items, depth=0):
+        out = []
+        for it in items:
+            a = it.get("action", {})
+            ref = a.get("groupReference")
+            if not ref or depth > 4:
+                out.append(it)
+                continue
+            for member in lines(groups.get(ref.get("groupName"), []), depth + 1):
+                m = json.loads(json.dumps(member))
+                ma = m.setdefault("action", {})
+                conds = [c for c in (a.get("condition"), ma.get("condition")) if c]
+                if len(conds) == 2:
+                    ma["condition"] = {"and": {"vals": conds}}
+                elif conds:
+                    ma["condition"] = conds[0]
+                if it.get("hide"):
+                    m["hide"] = True
+                out.append(m)
+        return out
+
+    rot = dict(rot)
+    rot["priorityList"] = lines(rot.get("priorityList", []))
+    rot.pop("groups", None)
+    return rot
+
+
 def main():
     name, src, dst = sys.argv[1:4]
     raw = json.load(open(src))
@@ -98,8 +132,24 @@ def main():
     if rot:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import wowsims
-        known = {s["action_id"].get("spell_id") for s in raw["player"]["spells"] if s.get("action_id")}
-        raw["player"]["rotation"] = wowsims.known_ranks(rot, known)
+        # an older rank the rotation names presses the rank the character has; a rank it lacks with
+        # no such tie is not cast at all, as in the reference
+        alias = {}
+        for sp in raw["player"]["spells"]:
+            for a in sp.get("rank_aliases") or []:
+                if a.get("spell_id") and (sp.get("action_id") or {}).get("spell_id"):
+                    alias[a["spell_id"]] = sp["action_id"]["spell_id"]
+
+        def renamed(x):
+            if isinstance(x, dict):
+                if isinstance(x.get("spellId"), int) and x["spellId"] in alias:
+                    x = dict(x, spellId=alias[x["spellId"]])
+                    x.pop("rank", None)
+                return {k: renamed(v) for k, v in x.items()}
+            if isinstance(x, list):
+                return [renamed(v) for v in x]
+            return x
+        raw["player"]["rotation"] = expand_groups(renamed(rot))
     d = conv(raw)
     p = d["player"]
     if os.environ.get("SPECSIM_ROLE"):   # "healer": the fight's number is healing, not damage

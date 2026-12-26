@@ -670,8 +670,42 @@ FX.rage_on_avoid = function(F, e)
   end
 end
 
+-- Charge (before the pull, in Battle Stance) and Intercept (in Berserker Stance): the warrior
+-- runs in at three times the speed and stops just short of the boss. Charge gives rage;
+-- Intercept hits when it lands.
+FX.warrior_charge = function(F, e)
+  local sp, aura = F.spell_by_key["s" .. e.spell_id], F.P.auras[e.aura]
+  if not sp then return end
+  sp.extra_condition = function(F2)
+    local st = F2.warrior.stance
+    return F2.now < 0 and (st == "battle" or (e.vanguard and st == "defensive")) and not F2.P.moving
+  end
+  sp.apply = function(F2)
+    if aura then F2:activate(aura) end
+    F2:add_rage(e.rage or 0)
+    F2:move_to(e.min_range - e.overshoot, e.speed_multiplier, function(F3)
+      if aura and aura.active then F3:deactivate(aura) end
+    end)
+  end
+end
+
+FX.warrior_intercept = function(F, e)
+  local sp, aura = F.spell_by_key["s" .. e.spell_id], F.P.auras[e.aura]
+  if not sp then return end
+  sp.extra_condition = function(F2)
+    return F2.warrior.stance == "berserker" and not F2.P.moving and F2.P.distance >= e.min_range
+  end
+  sp.apply = function(F2, s, target)
+    if aura then F2:activate(aura) end
+    F2:move_to(e.min_range - e.overshoot, e.speed_multiplier, function(F3)
+      if aura and aura.active then F3:deactivate(aura) end
+      F3:deal_damage(s, F3:calc_damage(s, target or F3.T, e.damage or 0, "always"), false)
+    end)
+  end
+end
+
 for _, k in ipairs({ "thunder_clap", "revenge", "retaliation", "shield_wall", "taunt", "challenging_shout",
-  "demoralizing_shout", "intimidating_shout", "warrior_charge", "warrior_intercept",
+  "demoralizing_shout", "intimidating_shout",
   "warrior_disarm", "victory_rush", "pseudo_stat_auras" }) do
   FX[k] = FX[k] or E.noop
 end

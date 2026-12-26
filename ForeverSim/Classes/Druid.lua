@@ -444,7 +444,6 @@ FX.aura_should_refresh = FX.aura_should_refresh or function(F, e)
     if mode == "never" then a.never_refresh = true elseif mode ~= "own" then a.refresh_live = true end
   end
 end
-FX.player_movement = FX.player_movement or E.noop
 
 -- ---- Bear: a tank's form and strikes ----
 FX.bear_form = function(F, e)

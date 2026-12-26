@@ -190,7 +190,13 @@ end
 FX.grace_of_air_totem = party_totem("Air")
 FX.mana_spring_totem = party_totem("Water")
 FX.strength_of_earth_totem = party_totem("Earth")
-FX.windfury_totem_self = FX.windfury_totem_self or E.noop
+-- The shaman's own Windfury Totem. In Forever it is the same aura as the party's totem, so with
+-- that one down (the standard raid has it) dropping your own only takes the Air totem's place.
+FX.windfury_totem_self = function(F, e)
+  local sp = F.spell_by_key["s" .. e.spell_id]
+  if not sp then return end
+  sp.apply = function(F2) set_totem(F2, "Air", e.duration) end
+end
 FX.flametongue_totem = FX.flametongue_totem or E.noop
 
 -- Talents ----------------------------------------------------------------------
@@ -402,5 +408,38 @@ FX.improved_stormstrike = function(F, e)
     if sp.class_spell == "stormstrike_cast" and (e.proc_chance == 1 or random() <= e.proc_chance) then
       F2:schedule(F2.now + BATCH, E.PRI_DOT, grant)
     end
+  end)
+end
+
+-- Windfury Weapon: a chance on a landed weapon hit, with its own cooldown, for two extra
+-- strikes with the hand that procced it, each with the rank's attack power added.
+FX.windfury_weapon = function(F, e)
+  local trigger = F.P.auras[e.trigger_aura]
+  local mh, oh = F.spells[e.main_hand_attack + 1], F.spells[e.off_hand_attack + 1]
+  if not trigger or not mh then return end
+  local bonus = e.attack_power or 0
+  local function strike(main)
+    return function(F2, sp, target)
+      local ap = F2:melee_attack_power(sp.unit) + bonus
+      local base = main and F2:mh_weapon_damage(ap) or F2:oh_weapon_damage(ap)
+      F2:deal_damage(sp, F2:calc_physical(sp, target, base, "special"), false)
+    end
+  end
+  mh.apply = strike(true)
+  if oh then oh.apply = strike(false) end
+  local chance, main = {}, E.index_set(F, e.main_hand_spells)
+  for _, c in ipairs(e.chances or {}) do chance[F.spells[c.spell + 1]] = c.chance end
+  local set = E.index_set(F, e.trigger_spells)
+  F:hook("spell_hit", function(F2, sp, res)
+    if not set[sp] or not trigger.active then return end
+    if not landed(res) then return end
+    if not F2:icd_ready(trigger) then return end
+    local c = chance[sp]
+    if not c or (c ~= 1 and random() > c) then return end
+    F2:icd_use(trigger)
+    local attack = main[sp] and mh or oh or mh
+    local target = res.target or F2.T
+    F2:cast(attack, target)
+    F2:cast(attack, target)
   end)
 end
