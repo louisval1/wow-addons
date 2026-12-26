@@ -62,4 +62,5 @@ Runner.lua
 UI.lua
 Tooltip.lua
 Compare.lua
+Armory.lua
 Sheet.lua

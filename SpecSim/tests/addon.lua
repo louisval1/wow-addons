@@ -175,6 +175,8 @@ function LoadAddOn(name)
       if f then f(name, {}) end
     end
   end
+  local items = cls and loadfile(root .. "/Items/" .. cls .. ".lua")
+  if items then items(name, {}) end
   print("LOADED " .. name)
   return true
 end
@@ -230,6 +232,28 @@ if os.getenv("TRY") then
   for id, e in pairs(SpecSimDB.results[SpecSimDB.build].compared or {}) do
     print(string.format("  COMPARED %d %+.1f +/- %.1f in slot %d against %d", id, e.value, e.err * 2, e.slot, e.against))
   end
+end
+-- ARMORY=16: the gear window's list for that slot, then its best three simulated
+if os.getenv("ARMORY") then
+  local slot = tonumber(os.getenv("ARMORY"))
+  local build = NS.FindBuild(SpecSimDB.build)
+  local list, sorted = NS.Armory.Candidates(slot, build, os.getenv("FIND"))
+  print(string.format("ARMORY slot %d: %d items, %s", slot, #list, sorted and "sorted by estimate" or "sorted by item level"))
+  local three = {}
+  for i = 1, math.min(3, #list) do
+    three[i] = list[i].item
+    print(string.format("  CANDIDATE %-40s ilvl %d est %s%s", list[i].item[2], list[i].item[4],
+      list[i].estimate and string.format("%+.1f", list[i].estimate) or "-", list[i].effect and " *" or ""))
+  end
+  print("ARMORY simulate", NS.Armory.Simulate(three, slot))
+  while NS.Runner.Job() do driver.scripts.OnUpdate(driver, 0.016) end
+  local store = NS.Armory.results[build.id] and NS.Armory.results[build.id][slot] or {}
+  for _, item in ipairs(three) do
+    local r = store[item[1]]
+    print(string.format("  SIMULATED %-40s %s", item[2], r and string.format("%+.1f +/- %.1f", r.value, r.err * 2) or "none"))
+  end
+  NS.Armory.Toggle()
+  NS.Armory.Refresh()
 end
 if os.getenv("RANK") then
   SlashCmdList.SPECSIM("rank")

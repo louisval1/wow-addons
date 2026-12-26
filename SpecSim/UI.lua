@@ -277,6 +277,8 @@ local function Layout()
   ui.run:SetPoint("TOPLEFT", LEFT, y)
   ui.rank:ClearAllPoints()
   ui.rank:SetPoint("LEFT", ui.run, "RIGHT", 8, 0)
+  ui.gear:ClearAllPoints()
+  ui.gear:SetPoint("LEFT", ui.rank, "RIGHT", 8, 0)
   y = y - 32
   put(ui.progress, 10, LEFT)
   put(ui.status, 18, LEFT)
@@ -346,6 +348,7 @@ function Refresh(status)
     if status then ui.status:SetText(status) end
     if view == "rank" and (db.ranking or ranking) then ShowRanking() else ShowResult(build and db.results[build.id]) end
   end
+  if NS.Armory then NS.Armory.Refresh() end
 end
 NS.Refresh = Refresh
 
@@ -549,15 +552,21 @@ local function Build()
     ui.raid[g.id] = Check(g.label, g.label, g.tip, function(on) db.raid[g.id] = on end)
   end
   ui.run = CreateFrame("Button", nil, ui, "UIPanelButtonTemplate")
-  ui.run:SetSize(110, 24)
+  ui.run:SetSize(76, 24)
   ui.run:SetText("Run")
   ui.run:SetScript("OnClick", Run)
   ui.rank = CreateFrame("Button", nil, ui, "UIPanelButtonTemplate")
-  ui.rank:SetSize(130, 24)
+  ui.rank:SetSize(124, 24)
   ui.rank:SetText("Rank my builds")
   ui.rank:SetScript("OnClick", Rank)
   Tip(ui.rank, "Rank my builds",
     "Simulates every damage build of your class on your stats and gear, each with its own standard talents and rotation, and lists them by DPS.")
+  ui.gear = CreateFrame("Button", nil, ui, "UIPanelButtonTemplate")
+  ui.gear:SetSize(84, 24)
+  ui.gear:SetText("Gear")
+  ui.gear:SetScript("OnClick", function() NS.Armory.Toggle() end)
+  Tip(ui.gear, "Gear",
+    "Opens a window with what you wear. Pick a slot, then an item from the list of everything your class can wear there, and it is simulated in place of your own.")
   ui.progress = CreateFrame("StatusBar", nil, ui)
   ui.progress:SetSize(LEFT_W, 6)
   ui.progress:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
@@ -574,7 +583,7 @@ local function Build()
   ui.hint = Text(ui, "GameFontDisableSmall")
   ui.hint:SetWidth(LEFT_W)
   ui.hint:SetJustifyV("TOP")
-  ui.hint:SetText("Shift + right-click an item to simulate it in place of what you wear. /specsim help lists the commands.")
+  ui.hint:SetText("Gear opens a list of items to try in each slot. Shift + right-click any item to simulate it in place of what you wear.")
 
   -- right column: the result ----------------------------------------------------------------
   local y = -42
@@ -683,6 +692,8 @@ SlashCmdList.SPECSIM = function(msg)
   elseif cmd == "sheet" then
     Flip("sheet_values", "the item values on your character sheet are")
     if NS.SheetRefresh then NS.SheetRefresh() end
+  elseif cmd == "gear" then
+    NS.Armory.Toggle()
   elseif cmd == "debug" then
     Print("build " .. tostring(db.build) .. ", class " .. tostring(NS.player_class))
     for _, line in ipairs(NS.Talents.Debug(db.build)) do Print(line) end

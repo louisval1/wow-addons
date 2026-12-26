@@ -39,6 +39,8 @@ local function points(link, build, sheet)
   return out
 end
 
+Compare.Points = points
+
 -- The change one item makes in one slot: { key, label, worn, delta, sheet } or nil and a reason.
 local function variant(link, id, slot, equip, build, sheet, worn)
   local current = GetInventoryItemLink("player", slot)
