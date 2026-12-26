@@ -34,6 +34,17 @@ if sheet == "1" then
     if id == 6 then return 5 elseif id == 7 then return 5.7 elseif id == 8 then return 2 end
     return 0
   end
+  -- MYSHEET="1274 19.0 8.7 76 141 2.70": ranged attack power, crit, hit and the bow of a real character
+  if os.getenv("MYSHEET") then
+    local v = {}
+    for n in os.getenv("MYSHEET"):gmatch("[%d%.]+") do v[#v + 1] = tonumber(n) end
+    function UnitRangedAttackPower() return v[1], 0, 0 end
+    function GetRangedCritChance() return v[2] end
+    function GetRangedHitModifier() return 0 end
+    local hit = v[3]
+    function GetCombatRatingBonus(id) return id == 7 and hit or 0 end
+    MYBOW = string.format("%d - %d Damage|Speed %.2f", v[4], v[5], v[6])
+  end
   -- AMMO=18042: the item in the ammo slot (left out: the game gives none)
   if os.getenv("AMMO") then
     function GetInventoryItemID(_, slot) if slot == 0 then return tonumber(os.getenv("AMMO")) end end
@@ -44,6 +55,7 @@ if sheet == "1" then
     [17] = os.getenv("OFFHAND") and { "Test Dirk", "50 - 90 Damage", "Speed 1.70", "INVTYPE_WEAPON", 15 } or nil,
     [18] = { "Test Bow", "140 - 200 Damage", "Speed 2.90", "INVTYPE_RANGED", 2 },
   }
+  if MYBOW then held[18][2], held[18][3] = MYBOW:match("^(.-)|(.*)$") end
   if os.getenv("OFFHAND") then held[16][4] = "INVTYPE_WEAPON" end
   -- WORN="16=11684:1900 17=18484:1900 13=11815": real item ids (and enchants) in slots
   local worn_ids = {}
@@ -143,6 +155,17 @@ function HandleModifiedItemClick() end
 function hooksecurefunc(name, fn) local old = _G[name]; _G[name] = function(...) old(...) fn(...) end end
 
 local NS = {}
+-- FINAL=1: the character after each step (standard, sheet, talents, raid, gear)
+if os.getenv("FINAL") then
+  NS.OnStage = function(name, data)
+    local st, m = data.player.stats, data.melee or {}
+    local r = m.ranged or {}
+    print(string.format("FINAL %-8s rap %.0f ap %.0f crit %.2f rcrit %.2f hit %.2f rhit %.2f agi %.0f bow %.1f-%.1f at %.2f x%.3f",
+      name, st.RangedAttackPower or 0, st.AttackPower or 0, st.PhysicalCritPercent or 0, st.RangedCritPercent or 0,
+      st.PhysicalHitPercent or 0, st.RangedHitPercent or 0, st.Agility or 0,
+      r.base_damage_min or 0, r.base_damage_max or 0, r.swing_speed or 0, m.ranged_speed_multiplier or 0))
+  end
+end
 -- the load-on-demand gear addons: here, the Gear/ files of that class
 function LoadAddOn(name)
   local cls = name:match("^SpecSimGear_(%u+)$")
@@ -197,7 +220,9 @@ assert(r, "no result saved: " .. tostring(job.error))
 print(string.format("BUILD %s dps %.1f err %.2f fights %d frames %d worst_frame_ms %.2f total_s %.1f", SpecSimDB.build, r.dps,
   r.err, r.fights, slices, worst, os.clock() - t0))
 for i = 1, math.min(5, #r.spells) do
-  print(string.format("  SPELL %s %.1f%%", r.spells[i].id, r.spells[i].share * 100))
+  local w = r.spells[i]
+  print(string.format("  SPELL %s %.1f%% casts %.1f lands %.1f crits %.1f damage/fight %.0f", w.id, w.share * 100,
+    w.casts or 0, w.hits or 0, w.crits or 0, w.damage or 0))
 end
 for _, w in ipairs(r.weights) do
   print(string.format("  STAT %-16s %+.3f +/- %.3f per %s%s", w.label, w.value, w.err * 2, w.unit,

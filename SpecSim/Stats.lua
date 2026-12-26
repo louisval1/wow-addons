@@ -547,10 +547,15 @@ function Stats.Apply(data, sheet, delta, build)
       if build.ranged then
         set("RangedAttackPower", sheet.RangedAttackPower)
         set("PhysicalCritPercent", sheet.RangedCrit or sheet.PhysicalCritPercent)
+        -- The sheet's ranged crit is the whole of it. The standard character keeps the gap between
+        -- its melee and ranged crit in a number of its own (2% from its gear), which must not be
+        -- taken off yours as well.
+        if sheet.RangedCrit then set("RangedCritPercent", 0) end
       else
         set("PhysicalCritPercent", sheet.PhysicalCritPercent)
       end
       set("PhysicalHitPercent", build.ranged and sheet.RangedHit or sheet.PhysicalHitPercent)
+      if build.ranged and sheet.RangedHit then set("RangedHitPercent", 0) end
       local plan = Stats.WeaponPlan(data, sheet.weapons, build)
       if plan then
         local m = data.melee

@@ -71,22 +71,29 @@ local function work(j)
       for k, x in pairs(delta or {}) do d[k] = (d[k] or 0) + x end
       delta = d
     end
-    if sheet or delta then NS.Stats.Apply(data, sheet, delta, build) end
     local plain = not delta and not change and not v
+    -- the offline tests look at the character after each step
+    local function stage(name) if plain and NS.OnStage then NS.OnStage(name, data) end end
+    stage("standard")
+    if sheet or delta then NS.Stats.Apply(data, sheet, delta, build) end
+    stage("sheet")
     if j.talents and NS.Talents then
       local report = NS.Talents.Apply(data, build, j.talents, sheet ~= nil)
       if plain then j.talent_report = report end
     end
+    stage("talents")
     if j.raid and NS.Raid then
       local report = NS.Raid.Apply(data, build, j.raid, sheet and (j.mine or { ids = {}, names = {} }) or nil)
       if plain then j.raid_report = report end
     end
+    stage("raid")
     -- after the stats: proc chances follow the speed of the weapons now in hand
     local worn = (v and v.worn) or j.worn
     if worn and NS.Worn then
       local report = NS.Worn.Apply(data, worn, build, change)
       if plain then j.gear = report end
     end
+    stage("gear")
     local F = E.new(data)
     F.pause = pause
     return F
