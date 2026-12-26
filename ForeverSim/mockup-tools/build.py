@@ -219,3 +219,21 @@ board("c","#5b1f27","#d2a24a","radial-gradient(circle at 25% 40%,#5b1f27,#211d20
 # the seven backgrounds, with the Clean lettering
 h=open("a2-4.html").read()
 for n in range(1,8): open(f"bg-{n}.html","w").write(h.replace("art/a/yard.png",f"art/bg/{n}.png"))
+
+# the moonlit grove with four colour sets: panel top, panel bottom, field, border, accent, on accent, soft text, button hue/sat/val
+from PIL import Image
+SETS={"1-moon-violet":("#2d2653","#1f1a3d","#130f29","#4a4080","#f2d27a","#221b42","#bdb6da",(258,.62,.95)),
+"2-glowing-teal":("#113c43","#0b282e","#061a1e","#23606a","#6fe3d8","#07262a","#a5c8c8",(181,.80,.72)),
+"3-deep-moss":("#28351f","#1a2415","#0f160c","#4a5f38","#cfdc6e","#1c2614","#b9c4a6",(92,.62,.62)),
+"4-twilight-plum":("#46233f","#2e172c","#1c0d1b","#77416a","#ffb1cf","#3a1a33","#d6b8cb",(328,.68,.82))}
+h=open("bg-2.html").read()
+src=Image.open("art/a/button.png").convert("RGBA")
+for n,(p0,p1,f,bd,ac,on,sub,(hu,sa,va)) in SETS.items():
+    H,S,V=src.convert("RGB").convert("HSV").split()
+    H=H.point(lambda v:int(((v if v<128 else v-256)*.5+(hu-5)*256/360)%256)); S=S.point(lambda v:int(v*sa)); V=V.point(lambda v:min(255,int(v*va)))
+    b=Image.merge("HSV",(H,S,V)).convert("RGB"); b.putalpha(src.getchannel("A")); b.save(f"button-{n}.png")
+    x=h
+    for a,c in [("linear-gradient(#20303f,#1a2734)",f"linear-gradient({p0},{p1})"),("art/a/button.png",f"button-{n}.png"),("#e3be62",ac),("#b9c2c6",sub),("#3a4b5c",bd),("#101821",f),("#141e2a",f),("#0d151e",f),("#18222e",on),
+      ("#7fbf8a","#9583f5"),("#f0ddaa","#4fd6d0"),("#d2a262","#f2d27a"),("#5aa9a0","#e08be0")]:
+        assert a in x,(n,a); x=x.replace(a,c)
+    open(f"hue-{n}.html","w").write(x)
