@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""WoWSims Forever's own setups, turned into requests the reference engine reads.
+
+WoWSims (github.com/wowsims/forever, MIT) is the yardstick players compare with, so the standard
+character of every build is WoWSims' default for that spec: its gear, talents, rotation, raid buffs,
+boss debuffs, consumables and fight. The reference engine (MythicSim) speaks an older form of the
+same request, so translate() renames what moved, drops what it has no word for (and says so), and
+hands over as bonus stats the stat-only consumables whose numbers it lacks or has out of date.
+
+As a library: compose(), translate(), ws_run(), both().  Paths: WOWSIMS and ENGINE below, or the
+environment variables of the same names.  Work files go to WORK.
+"""
+import copy, json, os, re, subprocess
+
+ENG = os.environ.get("ENGINE", "/root/ref/mythicsim-forever-engine")
+WS = os.environ.get("WOWSIMS", "/root/ref/wowsims-forever")
+WORK = os.environ.get("WORK", "/tmp/wc/m")
+KEEP_RACE = True
+os.makedirs(WORK, exist_ok=True)
+P = lambda r: r['raid']['parties'][0]['players'][0]
+def run(name,r,n=2000,quiet=False):
+    r=copy.deepcopy(r); r['simOptions']['iterations']=n
+    f=WORK+'/'+name
+    json.dump(r,open(f+'.json','w'))
+    p=subprocess.run([ENG+'/target/release/forever-engine','sim','--request',f+'.json','--outfile',f+'.out'],capture_output=True,text=True,cwd=ENG)
+    if p.returncode!=0: print(name,'REFUSED',(p.stderr or p.stdout)[-400:]); return None
+    pl=json.load(open(f+'.out'))['result']['raidMetrics']['parties'][0]['players'][0]
+    if not quiet: print(name,round(pl['dps']['avg'],1))
+    return pl
+
+def _c(x): 
+    return x['const']['val'] if isinstance(x,dict) and list(x.keys())==['const'] and x['const']['val'] in ('true','false') else None
+def fold(x):
+    if isinstance(x,list): return [fold(v) for v in x]
+    if not isinstance(x,dict): return x
+    x={k:fold(v) for k,v in x.items()}
+    if 'not' in x and len(x)==1:
+        c=_c(x['not']['val'])
+        if c: return {'const':{'val':'false' if c=='true' else 'true'}}
+    for op,absorb,ident in (('and','false','true'),('or','true','false')):
+        if op in x and len(x)==1:
+            vals=x[op]['vals']
+            if any(_c(v)==absorb for v in vals): return {'const':{'val':absorb}}
+            vals=[v for v in vals if _c(v)!=ident]
+            if not vals: return {'const':{'val':ident}}
+            if len(vals)==1: return vals[0]
+            return {op:{'vals':vals}}
+    return x
+def flatten(rot):
+    """A WoWSims rotation without variables, groups, notes and constant conditions."""
+    rot=copy.deepcopy(rot)
+    vars={v['name']:v['value'] for v in rot.pop('valueVariables',[])}
+    def sub(x):
+        if isinstance(x,dict):
+            if 'variableRef' in x and len(x)==1: return sub(copy.deepcopy(vars[x['variableRef']['name']]))
+            return {k:sub(v) for k,v in x.items() if k!='notes'}
+        if isinstance(x,list): return [sub(v) for v in x]
+        return x
+    rot=fold(sub(rot)); out=[]
+    for it in rot.get('priorityList',[]):
+        a=it['action']; c=_c(a.get('condition'))
+        if c=='false': continue
+        if c=='true': a.pop('condition')
+        out.append(it)
+    rot['priorityList']=out
+    return rot
+
+def prep_rot(rot):
+    rot=flatten(rot); rot.pop('groups',None)
+    pp=[]
+    for x in rot.get('prepullActions',[]):
+        if 'groupReference' in x['action'] or 'move' in x['action']: continue
+        if 'const' not in x['doAtValue']: x['doAtValue']={'const':{'val':'-3s'}}
+        pp.append(x)
+    rot['prepullActions']=pp
+    def strip(x):
+        if isinstance(x,dict): return {k:strip(v) for k,v in x.items() if not (k=='interruptIf' and v=={})}
+        if isinstance(x,list): return [strip(v) for v in x]
+        return x
+    rot=strip(rot)
+    rot['priorityList']=[x for x in rot['priorityList'] if 'numberTargets' not in json.dumps(x)]
+    return rot
+def translate(ws, std, name, n=2000):
+    """WoWSims request -> reference request; returns (request, dropped fields, result)."""
+    r=copy.deepcopy(std); p=copy.deepcopy(ws['raid']['parties'][0]['players'][0])
+    if 'rotation' in p and p['rotation'].get('type')=='TypeAPL': p['rotation']=prep_rot(p['rotation'])
+    # The addon cannot read racial abilities yet, so the standard character keeps the race it had
+    # (WoWSims' default is an Orc, whose Blood Fury would be counted for everyone).
+    old_race=std['raid']['parties'][0]['players'][0].get('race')
+    if KEEP_RACE and old_race: p['race']=old_race
+    r['raid']=copy.deepcopy(ws['raid']); r['raid']['parties'][0]['players'][0]=p
+    for k in ('duration','durationVariation'): r['encounter'][k]=ws['encounter'][k]
+    # the default raid target stands on Hyjal Summit, where the Natural flasks give their second stat
+    zone={z['id']:z['name'] for z in WSDB['zones']}.get(ws['encounter'].get('zoneId'),'')
+    if 'Hyjal' in zone or 'Barrow Deeps' in zone: r['encounter']['inHyjal']=True
+    dropped=[]
+    for _ in range(80):
+        r2=copy.deepcopy(r); r2['simOptions']['iterations']=n; f=WORK+'/'+name
+        json.dump(r2,open(f+'.json','w'))
+        q=subprocess.run([ENG+'/target/release/forever-engine','sim','--request',f+'.json','--outfile',f+'.out'],capture_output=True,text=True,cwd=ENG)
+        if q.returncode==0: return r,dropped,json.load(open(f+'.out'))['result']['raidMetrics']['parties'][0]['players'][0]
+        msg=(q.stderr or q.stdout)
+        m=re.search(r'proto\.RaidSimRequest\.([\w\.\[\]]+): unknown field \\?"(\w+)',msg)
+        if not m:
+            # a value of a list the reference does not have (a newer pet trait, say): the field goes
+            e=re.search(r'proto\.RaidSimRequest\.([\w\.\[\]]+)\.(\w+): unknown enum value',msg)
+            if e: m=e
+        if not m: return r,dropped+['STOP: '+msg[-300:]],None
+        path=re.findall(r'(\w+)(?:\[(\d+)\])?',m.group(1)); x=r
+        cam=lambda k: re.sub(r'_(\w)',lambda q:q.group(1).upper(),k)
+        for key,idx in path:
+            x=x[key] if key in x else x[cam(key)]
+            if idx!='': x=x[int(idx)]
+        f=m.group(2) if m.group(2) in x else cam(m.group(2))
+        dropped.append(m.group(1).split('players[0].')[-1]+'.'+f+'='+json.dumps(x[f])[:60]); del x[f]
+    return r,dropped,None
+
+CONS={}
+for _l in open(ENG+'/data/consumables.jsonl'):
+    if _l.strip():
+        _d=json.loads(_l); CONS[_d['id']]=_d
+def map_cons(c):
+    """WoWSims consumables -> the reference's fields; returns (consumables, what has no place)."""
+    out={}; lost=[]
+    for k,v in c.items():
+        if k in ('extraIds','elixirIds','resourcePotId','offensivePotId'): continue
+        out[k]=v
+    ids=list(c.get('elixirIds',[]))+list(c.get('extraIds',[]))+[c[k] for k in ('resourcePotId','offensivePotId') if c.get(k)]
+    for i in ids:
+        d=CONS.get(i); t=d and d.get('type')
+        if i==12217: out['dragonbreathChili']=True; continue
+        if not t or t=='ConsumableTypeOther': lost.append(i); continue
+        key=t[len('ConsumableType'):]; key=key[0].lower()+key[1:]+'Id'
+        if key=='potionId': key='potId'
+        if key in out: lost.append(i); continue
+        out[key]=i
+        if key=='potId': out['potions']=[i]
+    if out.get('conjuredId'): out['conjuredItems']=[out['conjuredId']]
+    return out,lost
+_translate0=translate
+def translate(ws, std, name, n=2000):
+    ws=copy.deepcopy(ws); p=ws['raid']['parties'][0]['players'][0]
+    p['consumables'],lost=map_cons(p.get('consumables',{}))
+    r=copy.deepcopy(std)
+    for tries in range(30):
+        r,d,pl=_translate0(ws,std,name,n)
+        if pl or not d or 'expected a bool, found a number' not in d[-1]: break
+        m=re.search(r'RaidSimRequest\.([\w\.\[\]]+): expected a bool',d[-1]); path=re.findall(r'(\w+)(?:\[(\d+)\])?',m.group(1)); x=ws
+        for key,idx in path[:-1]:
+            x=x[key] if key in x else x[re.sub(r'_(\w)',lambda q:q.group(1).upper(),key)]
+            if idx!='': x=x[int(idx)]
+        last=re.sub(r'_(\w)',lambda q:q.group(1).upper(),path[-1][0]); x[last]=bool(x[last])
+    return r,['no place: %d'%i for i in lost]+d,pl
+
+TRI={0:None,1:'TristateEffectRegular',2:'TristateEffectImproved',True:'TristateEffectRegular'}
+RAID_TO={'arcaneIntellect':('raid','arcaneBrilliance',bool),'markOfTheWild':('raid','giftOfTheWild',bool),
+ 'powerWordFortitude':('raid','prayerOfFortitude',bool),
+ 'strengthOfEarthTotem':('party','strengthOfEarthTotem',bool),'graceOfAirTotem':('party','graceOfAirTotem',bool),
+ 'windfuryTotem':('party','windfuryTotem',bool),'flametongueTotem':('party','flametongueTotem',bool),
+ 'battleShout':('party','battleShout','tri'),'trueshotAura':('party','trueshotAura',bool),
+ 'leaderOfThePack':('party','leaderOfThePack',bool),'moonkinAura':('party','moonkinAura',bool)}
+_translate1=translate
+def translate(ws, std, name, n=2000):
+    ws=copy.deepcopy(ws); raid=ws['raid']; rb=raid.setdefault('buffs',{}); pb=raid['parties'][0].setdefault('buffs',{})
+    for k,(where,to,typ) in RAID_TO.items():
+        if k in rb:
+            v=rb.pop(k); v=TRI.get(v,'TristateEffectImproved') if typ=='tri' else bool(v)
+            if v: (rb if where=='raid' else pb)[to]=v
+    if isinstance(pb.get('manaSpringTotem'),int): pb['manaSpringTotem']=TRI[pb['manaSpringTotem']]
+    return _translate1(ws,std,name,n)
+
+def ws_run(name,req,n=4000):
+    r=copy.deepcopy(req); r['simOptions']={'iterations':n,'randomSeed':'101'}; r['type']='SimTypeIndividual'
+    f=WORK+'/ws_'+name; json.dump(r,open(f+'.json','w'))
+    q=subprocess.run([WS+'/bin/wowsimcli','sim','--infile',f+'.json','--outfile',f+'.out'],capture_output=True,text=True,cwd=WS)
+    if q.returncode!=0: print('WS FAIL',(q.stderr or q.stdout)[-300:]); return None
+    return json.load(open(f+'.out'))['raidMetrics']['parties'][0]['players'][0]
+def both(name,req,std,n=4000):
+    a=ws_run(name,req,n); r,d,b=translate(req,std,'rf_'+name,n)
+    x=a and a['dps']['avg']; y=b and b['dps']['avg']
+    print(name.ljust(22),'WS %7.1f  REF %7.1f  %+5.1f%%'%(x or 0,y or 0,(y/x-1)*100 if x and y else 0), [s for s in d if 'MaxMs' not in s and 'missedWeaves' not in s])
+    return a,b
+
+WSDB=json.load(open(WS+'/assets/database/db.json')); WCONS={c['id']:c for c in WSDB['consumables']}
+# WoWSims stat place -> the reference's places
+STATMAP={0:[0],1:[1],2:[2],3:[3],4:[4],5:[5],6:[6],7:[7],8:[8],9:[9],10:[10],11:[11],12:[15],13:[16],14:[17],15:[18],16:[19],
+         17:[20,12],18:[21,13],19:[22,14],20:[23],21:[24],22:[25],23:[26],24:[27],25:[28],26:[29],27:[30],28:[31],29:[32],30:[33],31:[34]}
+RAID_ZONE=16597
+def ws_plain_stats(cid):
+    """Stats a WoWSims consumable gives in the default raid zone, in the reference's places; None when it does more than stats."""
+    c=WCONS.get(cid)
+    if not c: return None
+    out=[0.0]*41
+    def add(us):
+        for i,v in enumerate((us or {}).get('stats',[])):
+            if v:
+                for j in STATMAP.get(i,[]): out[j]+=v
+    add(c.get('unitStats')); add((c.get('temporaryEnchant') or {}).get('unitStats'))
+    for z in c.get('zoneStats',[]):
+        if RAID_ZONE in z['zoneIds']: add(z['unitStats'])
+    return out
+def ref_stats(cid):
+    d=CONS.get(cid); return [float(x) for x in d['stats']]+[0.0]*(41-len(d['stats'])) if d and d.get('stats') else None
+_translate2=translate
+def translate(ws, std, name, n=2000):
+    """Adds what the reference cannot be told directly: Hunter's Mark the rotation casts, and stat-only
+    consumables whose numbers the reference lacks or has out of date (as bonus stats)."""
+    ws=copy.deepcopy(ws); p=ws['raid']['parties'][0]['players'][0]; notes=[]
+    if '"spellId": 14325' in json.dumps(p.get('rotation',{})): ws['raid'].setdefault('debuffs',{})['huntersMark']=True
+    co=p.get('hunter',{}).get('options',{}).get('classOptions')
+    if co and co.get('quiverBonus')=='AncientSinewWrappedLamina': co['quiverBonus']='Speed15'
+    c=p.get('consumables',{}); bonus=[0.0]*41
+    for key in ('foodId','mhImbueId','ohImbueId'):
+        cid=c.get(key)
+        if not cid: continue
+        w=ws_plain_stats(cid); r=ref_stats(cid) or [0.0]*41
+        if w is None: notes.append('unknown to WoWSims: %s %d'%(key,cid)); continue
+        if cid not in CONS and key in ('mhImbueId','ohImbueId') and not any(w): continue
+        d=[a-b for a,b in zip(w,r)]
+        if any(abs(x)>1e-9 for x in d):
+            bonus=[a+b for a,b in zip(bonus,d)]; notes.append('as bonus stats: %s %s'%(key,WCONS[cid]['name']))
+    if any(bonus):
+        bs=p.setdefault('bonusStats',{}); old=bs.get('stats') or []
+        old=[0.0]*41   # WoWSims' own bonus stats use other places; none of the presets carries any
+        bs.clear(); bs['stats']=[a+b for a,b in zip(old,bonus)]
+    else: p.pop('bonusStats',None)
+    p.pop('itemSwap',None)
+    r,d,pl=_translate2(ws,std,name,n); return r,notes+d,pl
+
+def siml(path):
+    return json.loads(subprocess.run([WS+'/bin/wowsimcli','siml','parse','-json',path],capture_output=True,text=True).stdout)
+def compose(defaults, build=None):
+    """A WoWSims request from a spec's defaults and one of its builds."""
+    p=copy.deepcopy(defaults['player'])
+    if build:
+        for k,v in build.get('player',{}).items(): p[k]=v
+    src=build if build and 'raidBuffs' in build else defaults
+    return {'raid':{'parties':[{'players':[p],'buffs':copy.deepcopy((build or {}).get('partyBuffs',defaults.get('partyBuffs',{})))}],
+                    'buffs':copy.deepcopy(src.get('raidBuffs',{})),'debuffs':copy.deepcopy((build if build and 'debuffs' in build else defaults).get('debuffs',{}))},
+            'encounter':copy.deepcopy(defaults['encounter'])}
+
+
+# The reference keeps one rank of each spell, the highest the character knows, and reads any other
+# rank in a rotation as that one. known_ranks() rewrites a rotation the same way, so that the addon's
+# rotation reader meets only spells the data holds.
+def ladders():
+    by_id = {}
+    for root, _, files in os.walk(os.path.join(ENG, "src/classes")):
+        for f in files:
+            if f.endswith(".rs"):
+                for m in re.finditer(r"Ladder::ranked\(&\[([0-9,\s]+)\]\)", open(os.path.join(root, f)).read()):
+                    ids = [int(x) for x in m.group(1).replace("\n", " ").split(",") if x.strip()]
+                    for i in ids:
+                        by_id.setdefault(i, ids)
+    return by_id
+
+
+def known_ranks(rotation, known_ids):
+    """The rotation with each spell id the character lacks replaced by the rank of it that it has."""
+    by_id = ladders()
+
+    def walk(x):
+        if isinstance(x, dict):
+            i = x.get("spellId")
+            if isinstance(i, int) and i not in known_ids:
+                twin = [j for j in by_id.get(i, []) if j in known_ids]
+                if twin:
+                    x = dict(x, spellId=twin[-1])
+                    x.pop("rank", None)
+            return {k: walk(v) for k, v in x.items()}
+        if isinstance(x, list):
+            return [walk(v) for v in x]
+        return x
+    return walk(rotation)
+
+
+# ---------------------------------------------------------------------------------------------
+# Which WoWSims setup stands for each of the addon's builds.
+#   ("siml", spec folder, build file or None)       defaults.siml of the spec, with one of its builds
+#   ("ts", spec folder, name of the preset build)   the spec's defaults from spec.ts, with a preset
+#   ("json", spec folder, build file)                a whole build file
+# The dumps of spec.ts and presets.ts come from tools/wowsims_dump.js (DUMPS folder).
+DUMPS = os.environ.get("DUMPS", "/root/simwork/wsdump")
+BUILDS = {
+    "mm-hunter": ("siml", "hunter/dps", "mm"),
+    "bm-hunter": ("siml", "hunter/dps", "bm"),
+    "sv-hunter": ("siml", "hunter/dps", "sv_melee"),
+    "arcane-mage": ("ts", "mage/dps", "ArcaneBuild"),
+    "fire-mage": ("ts", "mage/dps", "FireBuild"),
+    "frost-mage": ("ts", "mage/dps", "FrostIncinBuild"),
+    "fury-warrior": ("ts", "warrior/dps", "BiSFuryBuild", "FURY_DEFAULT_ROTATION"),
+    "arms-warrior": ("ts", "warrior/dps", "BiSArmsBuild", "ARMS_DEFAULT_ROTATION"),
+    "combat-rogue": ("ts", "rogue/dps", "PRESET_BUILD_COMBAT_SS_BIS", "DEFAULT_APL"),
+    "assassination-rogue": ("ts", "rogue/dps", "PRESET_BUILD_MUTILATE_ASN_BIS", "DEFAULT_APL"),
+    "subtlety-rogue": ("ts", "rogue/dps", "PRESET_BUILD_HEMO_SF_BIS", "DEFAULT_APL"),
+    "affliction-warlock": ("json", "warlock/dps", "aff_wrack"),
+    "demonology-warlock": ("json", "warlock/dps", "demo_shadow_brand"),
+    "destruction-warlock": ("json", "warlock/dps", "destro"),
+    "balance-druid": ("siml", "druid/balance", None),
+    "feral-druid": ("ts", "druid/feralcat", None, "JVMES_APL"),
+    "shadow-priest": ("siml", "priest/dps", None),
+    "elemental-shaman": ("siml", "shaman/elemental", None),
+    "enhancement-shaman": ("siml", "shaman/enhancement", None),
+    "ret-paladin": ("siml", "paladin/retribution", "unsealed_wrath"),
+}
+_ENCOUNTER = None
+
+
+def default_encounter():
+    global _ENCOUNTER
+    if _ENCOUNTER is None:
+        _ENCOUNTER = siml(WS + "/ui/specs/hunter/dps/defaults.siml")["encounter"]
+    return copy.deepcopy(_ENCOUNTER)
+
+
+def _other(p, other):
+    for k, to in (("reactionTime", "reactionTimeMs"), ("reactionTimeMax", "reactionTimeMaxMs"),
+                  ("channelClipDelay", "channelClipDelayMs"), ("channelClipDelayMax", "channelClipDelayMaxMs")):
+        if k in other:
+            p[to] = other[k]
+    for k in ("distanceFromTarget", "profession1", "profession2", "race", "isMainTank", "inFrontOfTarget"):
+        if k in other:
+            p[k] = other[k]
+
+
+CLASS_OF = {"hunter": "Hunter", "mage": "Mage", "warrior": "Warrior", "rogue": "Rogue", "warlock": "Warlock",
+            "druid": "Druid", "priest": "Priest", "shaman": "Shaman", "paladin": "Paladin"}
+SPEC_FIELD = {"mage/dps": "mage", "warrior/dps": "dpsWarrior", "rogue/dps": "rogue", "druid/feralcat": "feralCatDruid"}
+
+
+def standard(build):
+    """WoWSims' own request for one of the addon's builds."""
+    kind, folder, name = BUILDS[build][:3]
+    apl = BUILDS[build][3] if len(BUILDS[build]) > 3 else None
+    base = WS + "/ui/specs/" + folder
+    if kind == "siml":
+        d = siml(base + "/defaults.siml")
+        b = siml("%s/builds/%s.siml" % (base, name)) if name else None
+        req = compose(d, b)
+    elif kind == "json":
+        b = json.load(open("%s/builds/%s.build.json" % (base, name)))
+        req = {"raid": {"parties": [{"players": [b["player"]], "buffs": b.get("partyBuffs", {})}],
+                        "buffs": b.get("raidBuffs", {}), "debuffs": b.get("debuffs", {})},
+               "encounter": b.get("encounter") or default_encounter()}
+    else:
+        tag = folder.replace("/", "_")
+        cfg = json.load(open("%s/spec_%s.json" % (DUMPS, tag)))["CONFIG"]
+        pre = json.load(open("%s/%s.json" % (DUMPS, tag)))
+        cls = folder.split("/")[0]
+        p = {"class": "Class" + CLASS_OF[cls], "race": "RaceOrc", "equipment": cfg["gear"],
+             "consumables": cfg.get("consumables", {}), "buffs": cfg.get("individualBuffs", {}),
+             "talentsString": cfg["talents"]["talentsString"], SPEC_FIELD[folder]: {"options": cfg.get("specOptions", {})}}
+        _other(p, cfg.get("other", {}))
+        raid, party, debuffs = cfg.get("raidBuffs", {}), cfg.get("partyBuffs", {}), cfg.get("debuffs", {})
+        if name:
+            b = pre[name]
+            if b.get("gear"): p["equipment"] = b["gear"]["gear"]
+            if b.get("talents"): p["talentsString"] = b["talents"]["data"]["talentsString"]
+            rot = b.get("rotation") or {}
+            if rot.get("kind") == "apl": p["rotation"] = rot["rotation"]
+            s = b.get("settings") or {}
+            if s.get("consumables"): p["consumables"] = s["consumables"]
+            if s.get("buffs"): p["buffs"] = s["buffs"]
+            if s.get("specOptions"): p[SPEC_FIELD[folder]] = {"options": s["specOptions"]}
+            _other(p, s.get("playerOptions", {}))
+            raid, party, debuffs = s.get("raidBuffs", raid), s.get("partyBuffs", party), s.get("debuffs", debuffs)
+        # a spec whose default is a "simple" rotation (a few tick boxes) has a full priority list too:
+        # the same list goes to both engines
+        if apl and "rotation" not in p:
+            p["rotation"] = pre[apl]["rotation"]
+        req = {"raid": {"parties": [{"players": [p], "buffs": party}], "buffs": raid, "debuffs": debuffs},
+               "encounter": default_encounter()}
+    return req
