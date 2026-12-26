@@ -28,7 +28,9 @@ NS.Builds = {
   { id = "mm-hunter", class = "HUNTER", name = "Marksmanship", kind = "physical", ranged = true, checked = 0.2 },
   { id = "sv-hunter", class = "HUNTER", name = "Survival", kind = "physical", checked = 0.2 },
   { id = "ret-paladin", class = "PALADIN", name = "Retribution", kind = "hybrid", checked = 0.2 },
-  { id = "prot-warrior", class = "WARRIOR", name = "Protection", kind = "physical", role = "tank", checked = 9 },
+  { id = "prot-warrior", class = "WARRIOR", name = "Protection", kind = "physical", role = "tank", checked = 1 },
+  { id = "prot-paladin", class = "PALADIN", name = "Protection", kind = "hybrid", role = "tank", checked = 2 },
+  { id = "bear-druid", class = "DRUID", name = "Feral (Bear)", kind = "physical", role = "tank", checked = 1 },
 }
 
 NS.ClassNames = {

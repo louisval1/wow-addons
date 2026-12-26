@@ -148,8 +148,30 @@ FX.seal_of_fury = function(F, e)
     local proc = nth_spell(F, rank.proc_spell_id)
     local seal = add_seal(F, "seal_of_fury", rank, { proc = proc, strikes = true })
     if seal and proc then
-      proc.apply = function(F2, s, target)
-        deal_after_batch(F2, s, F2:calc_damage(s, target, rank.proc_damage, "crit_only"))
+      local shield = F.tank and e.can_block and rank.shield_aura and F.P.auras[rank.shield_aura]
+      if shield then
+        -- with a shield on the arm, each hit of the seal leaves an absorb of its size
+        local strength = 0
+        local function deal(F2, res)
+          F2:deal_damage(proc, res, false)
+          if res.damage <= 0 then return end
+          F2:activate(shield)
+          strength = res.damage * (rank.shield_share or 1)
+        end
+        proc.apply = function(F2, s, target)
+          F2:schedule(F2.now + (p.deal_delay or 0), E.PRI_LOW or E.PRI_DOT, deal, F2:calc_damage(s, target, rank.proc_damage, "crit_only"))
+        end
+        F:on_damage_taken(function(F2, res)
+          if not shield.active or res.damage <= 0 then return end
+          local absorbed = strength < res.damage and strength or res.damage
+          res.damage = res.damage - absorbed
+          strength = strength - absorbed
+          if strength <= 0 then F2:deactivate(shield) end
+        end)
+      else
+        proc.apply = function(F2, s, target)
+          deal_after_batch(F2, s, F2:calc_damage(s, target, rank.proc_damage, "crit_only"))
+        end
       end
     end
   end
@@ -369,4 +391,155 @@ FX.unsealed_wrath = function(F, e)
   end)
 end
 
-for _, k in ipairs({ "righteous_fury", "paladin_heals" }) do FX[k] = E.noop end
+-- ---- Protection: what a tank does while the boss hits back ----
+local OUT_BLOCK, OUT_CRIT = E.OUT_BLOCK, E.OUT_CRIT
+
+-- Righteous Fury: more threat from Holy spells, and more threat from everything.
+FX.righteous_fury = function(F, e)
+  local sp, aura = nth_spell(F, e.spell_id), F.P.auras[e.aura]
+  if not F.tank or not aura then return end
+  local holy = {}
+  for _, s in ipairs(F.spells) do
+    if s.unit == F.P and not s.flags.SpellFlagNoSpellMods and s.school % 4 >= 2 then holy[#holy + 1] = s end
+  end
+  local mod = F:register_mod("threat_percent", e.threat_percent or 0, holy)
+  local all = e.all_threat_multiplier or 1
+  Pal(F).fury = aura
+  F:aura_hook(aura, "on_gain", function(F2)
+    F2:activate_mod(mod)
+    F2.tank.base.threat = F2.tank.base.threat * all
+  end)
+  F:aura_hook(aura, "on_expire", function(F2)
+    F2:deactivate_mod(mod)
+    F2.tank.base.threat = F2.tank.base.threat / all
+  end)
+  if sp then sp.apply = function(F2) F2:activate(aura) end end
+end
+
+FX.second_judgement = function(F, e)
+  local sp = nth_spell(F, e.spell_id)
+  if not sp then return end
+  sp.extra_condition = function(F2) return active_seal(F2) ~= nil end
+  sp.should_activate = function(F2) return active_seal(F2) ~= nil end
+  sp.apply = function(F2, s, target)
+    local seal = active_seal(F2)
+    if seal and seal.judgement then F2:cast(seal.judgement, target) end
+  end
+end
+
+FX.holy_shield = function(F, e)
+  if not F.tank then return end
+  local pal = Pal(F)
+  pal.holy_shields = {}
+  for _, rank in ipairs(e.ranks or {}) do
+    local sp, aura, proc = nth_spell(F, rank.spell_id), F.P.auras[rank.aura], F.spells[rank.proc_spell + 1]
+    if sp and aura and proc then
+      pal.holy_shields[#pal.holy_shields + 1] = { aura = aura, proc = proc }
+      sp.extra_condition = function() return e.can_block end
+      sp.apply = function(F2)
+        F2:activate(aura)
+        F2:set_stacks(aura, rank.charges)
+      end
+      proc.apply = function(F2, s, target)
+        F2:deal_damage(s, F2:calc_damage(s, target, rank.damage, "hit"), false)
+      end
+      F:on_struck(function(F2, res)
+        if res.outcome ~= OUT_BLOCK or not aura.active then return end
+        F2:cast(proc, F2.T)
+        F2:remove_stack(aura)
+      end)
+    end
+  end
+end
+
+FX.redoubt = function(F, e)
+  local aura = F.P.auras[e.aura]
+  if not F.tank or not aura then return end
+  F:on_struck(function(F2, res)
+    if res.outcome == OUT_BLOCK and aura.active then F2:remove_stack(aura) end
+    if not res.landed or res.damage == 0 then return end
+    if e.proc_chance ~= 1 and random() > e.proc_chance then return end
+    F2:activate(aura)
+    F2:set_stacks(aura, aura.max_stacks)
+  end)
+end
+
+FX.shield_specialization = function(F, e)
+  if not F.tank then return end
+  local trigger = F.P.auras[e.trigger_aura]
+  local pal = Pal(F)
+  pal.shield_mana = e
+  local ready = 0
+  F:hook("reset", function() ready = -E.INF end)
+  F:on_struck(function(F2, res)
+    if res.outcome ~= OUT_BLOCK or F2.now < ready then return end
+    if e.proc_chance ~= 1 and random() > e.proc_chance then return end
+    if trigger and trigger.icd then ready = F2.now + trigger.icd end
+    F2:add_mana(F2.P.max_mana * e.mana_share, "shield_specialization")
+  end)
+end
+
+-- Shieldsworn: a Holy Strike that lands strikes with the shield as well.
+FX.shieldsworn = function(F, e)
+  if not F.tank then return end
+  F:hook("spell_hit", function(F2, sp, res)
+    if sp.class_spell ~= "holy_strike" or sp.flags.SpellFlagProc or not landed(res) then return end
+    local pal = Pal(F2)
+    for _, hs in ipairs(pal.holy_shields or {}) do
+      if hs.aura.active then F2:cast(hs.proc, F2.T) end
+    end
+    local m = pal.shield_mana
+    if m and (m.proc_chance == 1 or random() <= m.proc_chance) then
+      F2:add_mana(F2.P.max_mana * m.mana_share, "shield_specialization")
+    end
+  end)
+end
+
+FX.reckoning = function(F, e)
+  local charges = F.P.auras[e.charges_aura]
+  if not F.tank or not charges then return end
+  local spends = {}
+  for _, i in ipairs(e.spender_spells or {}) do spends[F.spells[i + 1]] = true end
+  local ready = 0
+  F:hook("reset", function() ready = -E.INF end)
+  local function add(F2)
+    if F2.now < ready then return end
+    ready = F2.now + e.icd
+    F2:activate(charges)
+    F2:add_stack(charges)
+  end
+  F:on_struck(function(F2, res)
+    local chance
+    if res.outcome == OUT_BLOCK then chance = e.block_chance elseif res.outcome == OUT_CRIT then chance = e.crit_chance end
+    if not chance or (chance ~= 1 and random() > chance) then return end
+    F2:schedule(F2.now, E.PRI_DOT, add)
+  end)
+  local function spend(F2)
+    local n = charges.active and charges.stacks or 0
+    if n == 0 then return end
+    F2:deactivate(charges)
+    local mh = F2.autos and F2.autos.mh
+    if not mh or not mh.enabled then return end
+    for _ = 1, n do F2:cast(mh.sp, F2.T) end
+  end
+  F:hook("spell_hit", function(F2, sp)
+    if charges.active and spends[sp] then F2:schedule(F2.now, E.PRI_GCD, spend) end
+  end)
+end
+
+FX.iron_creed = function(F, e)
+  local aura = F.P.auras[e.aura]
+  if not F.tank or not aura then return end
+  F:hook("spell_hit", function(F2, sp, res)
+    if sp.class_spell ~= "holy_strike" or sp.flags.SpellFlagProc or not landed(res) then return end
+    local fury = Pal(F2).fury
+    if fury and fury.active then F2:activate(aura) end
+  end)
+end
+
+FX.templars_bulwark = function(F, e)
+  local sp = nth_spell(F, e.spell_id)
+  if sp then sp.should_activate = function() return false end end
+end
+
+FX.paladin_heals = FX.paladin_heals or E.noop

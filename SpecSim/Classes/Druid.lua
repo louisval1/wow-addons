@@ -437,5 +437,198 @@ FX.rend_and_tear = function(F, e)
 end
 
 FX.rage_bar = FX.rage_bar or E.noop
-FX.aura_should_refresh = FX.aura_should_refresh or E.noop
+FX.aura_should_refresh = FX.aura_should_refresh or function(F, e)
+  local a = (e.unit == "target" and F.T or F.P).auras[e.aura]
+  if not a then return end
+  for _, mode in ipairs(e.modes or {}) do
+    if mode == "never" then a.never_refresh = true elseif mode ~= "own" then a.refresh_live = true end
+  end
+end
 FX.player_movement = FX.player_movement or E.noop
+
+-- ---- Bear: a tank's form and strikes ----
+FX.bear_form = function(F, e)
+  local d = DR(F)
+  local aura = F.P.auras[e.aura]
+  if not aura then return end
+  d.bear = aura
+  aura.duration = E.INF
+  local function enter(F2)
+    F2.druid.form = FORM.bear
+    F2.rage_in_use = true
+    F2:set_main_hand(e.bear_weapon)
+  end
+  F:aura_hook(aura, "on_gain", function(F2)
+    enter(F2)
+    if F2.tank then F2.tank.base.threat = F2.tank.base.threat * (e.threat_multiplier or 1) end
+  end)
+  F:aura_hook(aura, "on_expire", function(F2)
+    F2.druid.form = FORM.humanoid
+    F2.rage_in_use = false
+    if F2.tank then F2.tank.base.threat = F2.tank.base.threat / (e.threat_multiplier or 1) end
+    F2:set_main_hand(e.main_hand)
+  end)
+  -- the standard character starts in the form, with its numbers already counted
+  if aura.start_active and F.tank then F.tank.base.threat = F.tank.base.threat / (e.threat_multiplier or 1) end
+  local function at_start(F2) if aura.active then enter(F2) end end
+  F:hook("reset", at_start)
+  F:hook("begin", at_start)
+end
+
+FX.enrage = function(F, e)
+  local sp, aura = F.spell_by_key["s" .. e.spell_id], F.P.auras[e.aura]
+  if not sp or not aura then return end
+  local function tick(F2, left)
+    if aura.active then F2:add_rage(e.rage_per_tick) end
+    if left > 1 then F2:schedule(F2.now + e.period, E.PRI_REGEN, tick, left - 1) end
+  end
+  sp.apply = function(F2)
+    F2:add_rage(e.instant_rage)
+    F2:activate(aura)
+    if e.ticks > 0 then F2:schedule(F2.now + e.period, E.PRI_REGEN, tick, e.ticks) end
+  end
+end
+
+FX.demoralizing_roar = function(F, e)
+  local sp, aura = F.spells[e.spell + 1], F.T.auras[e.aura]
+  if not sp or not aura then return end
+  sp.apply = function(F2, s, target)
+    local res = F2:calc_outcome(s, target, "hit")
+    F2:deal_damage(s, res, false)
+    if landed(res) then F2:activate(aura) end
+  end
+end
+
+-- Maul waits for the next swing and takes its place.
+FX.maul = function(F, e)
+  local strike, button, aura = F.spells[e.spell + 1], F.spells[e.queue_spell + 1], F.P.auras[e.queue_aura]
+  if not strike or not button or not aura then return end
+  local timer = "maul-queue"
+  local queued = false
+  local delay = e.realism or 0
+  local prev = button.extra_condition
+  button.extra_condition = function(F2, s)
+    if prev and not prev(F2, s) then return false end
+    return not aura.active and not queued and F2.P.rage >= F2:current_cost(strike) and (F2.timers[timer] or -E.INF) <= F2.now
+  end
+  local function arm(F2)
+    F2:activate(aura)
+    queued = false
+  end
+  button.apply = function(F2)
+    if (F2.timers[timer] or -E.INF) > F2.now then return end
+    queued = true
+    F2.timers[timer] = F2.now + delay
+    F2:schedule(F2.now + delay, E.PRI_GCD, arm)
+  end
+  strike.apply = function(F2, s, target)
+    local res = F2:calc_physical(s, target, e.flat_damage + F2:mh_weapon_damage(), "weapon_special")
+    F2:deactivate(aura)
+    F2:deal_damage(s, res, false)
+    if not landed(res) then F2:refund(s) end
+  end
+  F:hook("reset", function(F2) F2.timers[timer] = -E.INF; queued = false end)
+  local mh = F.autos and F.autos.mh
+  if mh then
+    mh.react_first = true
+    mh.before = function(F2, a)
+      if not aura.active then return a.sp end
+      if not F2:can_cast(strike) then
+        F2:deactivate(aura)
+        return a.sp
+      end
+      return strike
+    end
+  end
+end
+
+FX.lacerate = function(F, e)
+  local sp = F.spells[e.spell + 1]
+  local hit = e.hit_spell and F.spells[e.hit_spell + 1]
+  if not sp or not sp.dot then return end
+  local dot = sp.dot
+  local aura = dot.aura
+  local tick_base = 0
+  local kind = e.tick_can_crit and "tickphys" or "tick"
+  dot.on_tick = function(F2, d) F2:periodic_tick(d, tick_base, kind) end
+  sp.apply = function(F2, s, target)
+    local stacks = (aura.active and aura.stacks or 0) + 1
+    if stacks > e.max_stacks then stacks = e.max_stacks end
+    local base = F2:mh_weapon_damage() * e.weapon_share_per_stack * stacks
+    local res
+    if hit then
+      res = F2:calc_physical(s, target, 0, "special_hit_quiet")
+      if landed(res) then
+        res = F2:calc_physical(hit, target, base, "crit_only")
+        F2:deal_damage(hit, res, false)
+      else
+        F2:deal_damage(s, res, false)
+      end
+    else
+      res = F2:calc_physical(s, target, base, "weapon_special")
+      F2:deal_damage(s, res, false)
+    end
+    if landed(res) then
+      if aura.active then
+        F2:activate(aura)
+        F2:add_stack(aura)
+      else
+        F2:apply_dot(dot)
+        F2:set_stacks(aura, 1)
+      end
+      tick_base = e.tick_base * aura.stacks
+    else
+      F2:refund(s)
+    end
+  end
+end
+
+FX.primal_bite = function(F, e)
+  local sp = F.spells[e.spell + 1]
+  if not sp then return end
+  sp.apply = function(F2, s, target)
+    local res = F2:calc_physical(s, target, e.flat_damage + F2:mh_weapon_damage(), "weapon_special")
+    F2:deal_damage(s, res, false)
+    if not landed(res) then F2:refund(s) end
+  end
+end
+
+FX.swipe = function(F, e)
+  local sp = F.spells[e.spell + 1]
+  if not sp then return end
+  sp.apply = function(F2, s, target)
+    local base = e.flat_damage + e.attack_power_coefficient * F2:melee_attack_power()
+    F2:deal_damage(s, F2:calc_physical(s, target, base, "weapon_special"), false)
+  end
+end
+
+local function unused(F, e)
+  local sp = (e.spell_id and F.spell_by_key["s" .. e.spell_id]) or (e.spell and F.spells[e.spell + 1])
+  if sp then sp.should_activate = function() return false end end
+end
+FX.barkskin = unused
+FX.frenzied_regeneration = unused
+FX.read_ley_line = FX.read_ley_line or unused
+-- The rotation changes to its second weapon once (after the first one's use effect): the
+-- paw hits with the new weapon's damage and the stats follow.
+FX.item_swap = function(F, e)
+  local main, other = F.P.auras[e.main_aura], F.P.auras[e.swapped_aura]
+  local fields = {}
+  for _, s in ipairs(e.swapped or {}) do
+    local k = tostring(s.path):match("^/melee/main_hand/([%a_]+)$")
+    if k then fields[k] = s.value end
+  end
+  local swapped = false
+  F:hook("reset", function() swapped = false end)
+  F.item_swap = function(F2)
+    if swapped then return end
+    swapped = true
+    if main and main.active then F2:deactivate(main) end
+    if other then F2:activate(other) end
+    local now = F2.P.main_hand or F2.P.melee.main_hand
+    local w = {}
+    for k, v in pairs(now) do w[k] = v end
+    for k, v in pairs(fields) do w[k] = v end
+    F2:set_main_hand(w)
+  end
+end

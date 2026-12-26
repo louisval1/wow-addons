@@ -44,6 +44,8 @@ Data\mm-hunter.lua
 Data\sv-hunter.lua
 Data\ret-paladin.lua
 Data\prot-warrior.lua
+Data\prot-paladin.lua
+Data\bear-druid.lua
 Builds.lua
 Convert.lua
 Stats.lua

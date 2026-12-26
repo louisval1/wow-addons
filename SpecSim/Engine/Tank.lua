@@ -53,7 +53,7 @@ end
 function Fight:threat_of(sp, res)
   if sp.unit ~= self.P or not landed(res) then return end
   local d = sp.data
-  local t = (res.damage * (d.threat_multiplier or 1) + (sp.flat_threat_bonus or d.flat_threat_bonus or 0)) * pseudo(self, "threat")
+  local t = (res.damage * (sp.threat_multiplier or 1) + (sp.flat_threat_bonus or d.flat_threat_bonus or 0)) * pseudo(self, "threat")
   if t ~= 0 then
     sp.metrics.threat = (sp.metrics.threat or 0) + (self.now >= 0 and t or 0)
     self:add_threat(t)
@@ -246,6 +246,12 @@ function E.bind_tank(F, data)
   F:hook("reset", function(F2)
     local t = F2.tank
     t.threat, t.taken = 0, 0
+    if t.base0 then
+      for k, x in pairs(t.base0) do t.base[k] = x end
+    else
+      t.base0 = {}
+      for k, x in pairs(t.base) do t.base0[k] = x end
+    end
     t.melee_speed, t.attack_speed = v.melee_speed_multiplier or 1, v.attack_speed_multiplier or 1
     t.duration = duration_of(t)
     t.ev, t.swing_at = nil, INF
@@ -296,6 +302,35 @@ FX.pseudo_stat_auras = function(F, e)
   end
   for stat, m in pairs(start) do
     if T.base[stat] and m ~= 0 then T.base[stat] = T.base[stat] / m end
+  end
+end
+
+-- The raid's Expose Armor lands a few seconds into the fight; until then the boss has more armor.
+FX.external_expose_armor = function(F, e)
+  local aura = F.T.auras[e.aura]
+  local T = F.T
+  local after = T.armor0
+  if not after then return end
+  local function lands(F2)
+    if aura then F2:activate(aura) end
+    T.armor0 = after
+    F2:add_target_armor(0)
+  end
+  F:hook("begin", function(F2)
+    if aura and aura.active then F2:deactivate(aura) end
+    T.armor0 = e.armor_before
+    F2:add_target_armor(0)
+    F2:schedule(e.delay, E.PRI_DOT, lands)
+  end)
+end
+
+-- Thrown explosives (Dense Dynamite and the like): one roll, a spell hit that can crit.
+FX.basic_explosive = function(F, e)
+  local sp = F.spell_by_key["i" .. e.item_id]
+  if not sp then return end
+  sp.apply = function(F2, s, target)
+    local base = (e.min_damage + (e.max_damage - e.min_damage) * random()) * (e.aoe_cap_multiplier or 1)
+    F2:deal_damage(s, F2:calc_damage(s, target, base, "hitcrit"), false)
   end
 end
 

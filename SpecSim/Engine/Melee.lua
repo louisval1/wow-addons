@@ -889,6 +889,11 @@ FX.spell_data_damage_proc = function(F, e)
   local chances = e.chances and chance_map(F, e.chances)
   local hears = (not chances) and E.index_set(F, e.trigger_spells or {})
   local kind = e.can_crit and "hitcrit" or "hit"
+  -- some of these (Shadow Oil) cannot fire again for a while
+  local trigger = e.trigger_aura and F.P.auras[e.trigger_aura]
+  local icd = trigger and trigger.icd
+  local ready = -E.INF
+  if icd then F:hook("reset", function() ready = -E.INF end) end
   bolt.apply = function(F2, s, target)
     local res = F2:calc_damage(s, target, F2:effect_roll(e.average, e.variance or 0), kind)
     if s.missile_speed > 0 then F2:deal_damage_after_travel(s, res) else F2:deal_damage(s, res, false) end
@@ -899,7 +904,9 @@ FX.spell_data_damage_proc = function(F, e)
     if not c then return end
     if e.landed_only and not landed(res) then return end
     if e.require_damage and res.damage == 0 then return end
+    if icd and F2.now < ready then return end
     if c ~= 1 and random() >= c then return end
+    if icd then ready = F2.now + icd end
     F2:cast(bolt, res.target or F2.T)
   end)
 end

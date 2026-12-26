@@ -308,6 +308,10 @@ for k, v in pairs({
       if s > 0 then d.periodic_multiplier = d.periodic_multiplier * (1 + v) else d.periodic_multiplier = d.periodic_multiplier / (1 + v) end
     end
   end,
+  threat_percent = function(sp, v, s)
+    local t = sp.threat_multiplier or 1
+    if s > 0 then sp.threat_multiplier = t * (1 + v) else sp.threat_multiplier = t / (1 + v) end
+  end,
   cast_time_percent = function(sp, v, s) sp.cast_time_multiplier = sp.cast_time_multiplier + s * v end,
   crit_multiplier_flat = function(sp, v, s) sp.crit_multiplier_additive = sp.crit_multiplier_additive + s * v end,
   cast_time_flat = function(sp, v, s) sp.cast_time = sp.cast_time + s * v end,
@@ -1588,6 +1592,7 @@ function Fight:reset()
     local init = sp.init
     sp.bonus_crit_percent = init.bonus_crit_percent
     sp.damage_multiplier = init.damage_multiplier
+    sp.threat_multiplier = init.threat_multiplier
     sp.damage_multiplier_additive = init.damage_multiplier_additive
     sp.direct_additive = init.direct_additive
     sp.crit_multiplier_additive = init.crit_multiplier_additive

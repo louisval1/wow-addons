@@ -295,6 +295,19 @@ function values.auraShouldRefresh(F, v)
   local of = o and as(o, "dur") or function() return 0 end
   return { t = "bool", f = function(F2)
     if a.never_refresh then return false end
+    if a.refresh_live and F2.exclusive then
+      -- another debuff of the same kind, at least as strong, already holds the place
+      for _, members in pairs(F2.exclusive) do
+        local mine = false
+        for i = 1, #members do if members[i] == a then mine = true end end
+        if mine then
+          for i = 1, #members do
+            local o = members[i]
+            if o ~= a and o.active and (o.exclusive_priority or 0) >= (a.exclusive_priority or 0) then return false end
+          end
+        end
+      end
+    end
     if not a.active then return true end
     return a.expires - F2.now <= of(F2)
   end }
@@ -508,6 +521,8 @@ function APL.compile(F, rotation)
         if sp then item = { kind = "cast", sp = sp } end
       elseif a.autocastOtherCooldowns then
         item = { kind = "autocast" }
+      elseif a.itemSwap then
+        item = { kind = "swap" }
       elseif a.cancelAura then
         local aura = find_aura(F, a.cancelAura)
         if aura then item = { kind = "cancel", aura = aura } end
@@ -638,6 +653,8 @@ function Rotation:step(F)
           F:autocast(cd)
           return true
         end
+      elseif kind == "swap" then
+        if F.item_swap then F:item_swap() end
       elseif kind == "cancel" then
         if it.aura.active then
           F:deactivate(it.aura)
