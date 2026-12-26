@@ -94,6 +94,8 @@ def main():
     name, src, dst = sys.argv[1:4]
     d = conv(json.load(open(src)))
     p = d["player"]
+    if os.environ.get("SPECSIM_ROLE"):   # "healer": the fight's number is healing, not damage
+        d["role"] = os.environ["SPECSIM_ROLE"]
     p["spells"] = [slim_spell(s) for s in p["spells"]]
     # the boss's swing has a row per combination of the player's buffs, most of them alike
     enemy = d.get("enemy")

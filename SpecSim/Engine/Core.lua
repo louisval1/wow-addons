@@ -1164,6 +1164,8 @@ function Fight:cast(sp, target)
   sp.cur_cast_time = cast_time
   -- Slam without Improved Slam: no swings until a full swing after the cast ends
   if sp.stops_swings and cast_time > 0 and self.stop_melee_until then self:stop_melee_until(now + cast_time) end
+  -- a healer's casts hold its weapon: it swings only between them
+  if self.healer and cast_time > 0 and sp.unit == self.P and self.hold_melee_for_cast then self:hold_melee_for_cast(now + cast_time) end
   local effective = max(gcd, cast_time)
   if effective ~= 0 then
     self:set_gcd_timer(P, max(now + effective, P.gcd))
@@ -1447,6 +1449,7 @@ function E.new(data, opts)
   if E.bind_melee then E.bind_melee(F) end
   if E.bind_pets then E.bind_pets(F) end
   if E.bind_tank then E.bind_tank(F, data) end
+  if E.bind_heal then E.bind_heal(F, data) end
   -- effects
   F.effects = {}
   F.unbound = {}

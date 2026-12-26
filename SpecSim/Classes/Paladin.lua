@@ -542,4 +542,163 @@ FX.templars_bulwark = function(F, e)
   if sp then sp.should_activate = function() return false end end
 end
 
-FX.paladin_heals = FX.paladin_heals or E.noop
+-- ---- Holy: heals ----
+local HEALS = { holy_light = true, flash_of_light = true, holy_shock_heal = true }
+
+FX.paladin_heals = function(F, e)
+  if not F.healer then return end
+  local pal = Pal(F)
+  local unit = e.player or E.PLAIN_HEALING
+  for _, rank in ipairs(e.ranks or {}) do
+    local sp
+    for _, s in ipairs(F.spells) do
+      local id = s.data and s.data.action_id
+      if id and id.spell_id == rank.spell_id and s.class_spell == rank.heal then sp = s break end
+    end
+    if sp then
+      sp.apply = function(F2, s)
+        local amount
+        if rank.average and rank.variance then amount = F2:effect_roll(rank.average, rank.variance)
+        elseif rank.min == rank.max then amount = rank.min
+        else amount = rank.min + (rank.max - rank.min) * random() end
+        if rank.heal == "holy_light" and unit.blessing_of_light then
+          amount = amount + (e.blessing_holy_light or 0)
+        elseif rank.heal == "flash_of_light" then
+          amount = amount + (e.flash_of_light_bonus or 0)
+          if unit.blessing_of_light then amount = amount + (e.blessing_flash_of_light or 0) end
+        end
+        local crit_bonus
+        local oath = pal.oath
+        if oath and oath.aura.active then
+          if random() < oath.e.holder_share then
+            amount = amount + (oath.e[rank.heal == "holy_shock_heal" and "holy_shock" or rank.heal] or 0)
+          elseif rank.heal == "holy_shock_heal" then
+            crit_bonus = (oath.e.boundless_light_crit or 0) / 100
+          end
+        end
+        F2:heal(s, amount, unit, nil, crit_bonus)
+        if rank.heal == "holy_shock_heal" and pal.vigil_heal then pal.vigil_heal(F2, s, unit) end
+      end
+    end
+  end
+end
+
+FX.oath_of_light = function(F, e)
+  local sp, aura = nth_spell(F, e.spell_id), F.P.auras[e.aura]
+  if not sp or not aura then return end
+  Pal(F).oath = { aura = aura, e = e }
+  sp.apply = function(F2) F2:activate(aura) end
+  if (e.boundless_light_crit or 0) > 0 then
+    local heals = {}
+    for _, s in ipairs(F.spells) do if s.class_spell == "holy_shock_heal" then heals[#heals + 1] = s end end
+    local mod = F:register_mod("bonus_crit_percent", -e.boundless_light_crit, heals)
+    F:aura_hook(aura, "on_gain", function(F2) F2:activate_mod(mod) end)
+    F:aura_hook(aura, "on_expire", function(F2) F2:deactivate_mod(mod) end)
+  end
+end
+
+FX.divine_favor = function(F, e)
+  local sp, aura = nth_spell(F, e.spell_id), F.P.auras[e.aura]
+  if not sp or not aura then return end
+  local names, affected = {}, {}
+  for _, n in ipairs(e.spells or {}) do names[n] = true end
+  for _, s in ipairs(F.spells) do if s.class_spell and names[s.class_spell] then affected[#affected + 1] = s end end
+  local mod = F:register_mod("bonus_crit_percent", e.crit, affected)
+  sp.apply = function(F2) F2:activate(aura) end
+  F:aura_hook(aura, "on_gain", function(F2) F2:activate_mod(mod) end)
+  F:aura_hook(aura, "on_expire", function(F2) F2:deactivate_mod(mod) end)
+  F:hook("cast_complete", function(F2, s)
+    if aura.active and s.class_spell and names[s.class_spell] then F2:deactivate(aura) end
+  end)
+end
+
+-- A heal that crits gives back part of its cost.
+FX.illumination = function(F, e)
+  if not F.healer then return end
+  local function refund(F2, s)
+    local c = s.data and s.data.cost
+    F2:add_mana((c and c.base_cost or 0) * e.refund, "illumination")
+  end
+  F:hook("heal_dealt", function(F2, s, res)
+    if res.outcome ~= OUT_CRIT then return end
+    local paid = s.vigil_cast
+    if not paid then
+      if s.flags.SpellFlagProc or not HEALS[s.class_spell or ""] then return end
+      paid = s
+    end
+    if e.proc_chance ~= 1 and random() > e.proc_chance then return end
+    F2:schedule(F2.now + BATCH, E.PRI_DOT, refund, paid)
+  end)
+end
+
+-- A crit of Holy Shock or Flash of Light makes the next Holy Light faster.
+FX.holy_light_haste = function(F, e)
+  local aura = F.P.auras[e.aura]
+  if not aura then return end
+  local mod = F:register_mod("cast_time_flat", e.cast_time or 0, E.index_list and E.index_list(F, e.holy_light_spells) or (function()
+    local t = {}
+    for _, i in ipairs(e.holy_light_spells or {}) do t[#t + 1] = F.spells[i + 1] end
+    return t
+  end)())
+  F:aura_hook(aura, "on_gain", function(F2) F2:activate_mod(mod) end)
+  F:aura_hook(aura, "on_expire", function(F2) F2:deactivate_mod(mod) end)
+  local function gain(F2) F2:activate(aura) end
+  local with_result = { holy_shock = true, holy_shock_heal = true, flash_of_light = true }
+  local function crit(F2, s, res)
+    if s.flags.SpellFlagProc or not with_result[s.class_spell or ""] or res.outcome ~= OUT_CRIT then return end
+    F2:schedule(F2.now + BATCH, E.PRI_DOT, gain)
+  end
+  if e.on_crit then
+    F:hook("heal_dealt", crit)
+    F:hook("spell_hit", crit)
+  end
+  F:hook("cast_complete", function(F2, s)
+    if s.class_spell == "holy_light" then
+      if aura.active then F2:deactivate(aura) end
+    elseif not e.on_crit and not s.flags.SpellFlagProc and (s.class_spell == "holy_shock" or s.class_spell == "holy_shock_heal") then
+      F2:schedule(F2.now + BATCH, E.PRI_DOT, gain)
+    end
+  end)
+end
+
+-- Light's Vigil sworn to an ally: the next Holy Shock heal also heals the party and comes back at once.
+FX.lights_vigil_ally = function(F, e)
+  if not F.healer then return end
+  local list = {}
+  for _, rank in ipairs(e.ranks or {}) do
+    local cast, heal, aura = nth_spell(F, rank.spell_id), nth_spell(F, rank.heal_spell_id), F.P.auras[rank.aura]
+    if cast and heal and aura then
+      heal.vigil_cast = cast
+      list[#list + 1] = { aura = aura, heal = heal, rank = rank }
+      cast.apply = function(F2)
+        for _, v in ipairs(list) do if v.aura.active then F2:deactivate(v.aura) end end
+        F2:activate(aura)
+      end
+    end
+  end
+  Pal(F).vigil_heal = function(F2, shock, unit)
+    for _, v in ipairs(list) do
+      if v.aura.active then
+        F2:deactivate(v.aura)
+        if shock.cd then F2.timers[shock.cd] = -E.INF end
+        for _ = 1, v.rank.players do
+          F2:heal(v.heal, F2:effect_roll(v.rank.average, v.rank.variance), unit)
+        end
+        return
+      end
+    end
+  end
+end
+
+FX.holy_shock = function(F, e)
+  for _, rank in ipairs(e.ranks or {}) do
+    for _, s in ipairs(F.spells) do
+      local id = s.data and s.data.action_id
+      if id and id.spell_id == rank.spell_id and s.class_spell == "holy_shock" then
+        s.apply = function(F2, sp, target)
+          F2:deal_damage(sp, F2:calc_damage(sp, target, rank.min + (rank.max - rank.min) * random(), "hitcrit"), false)
+        end
+      end
+    end
+  end
+end
