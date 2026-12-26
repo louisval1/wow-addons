@@ -762,7 +762,9 @@ function Fight:calc_tick_period(dot)
   if not dot.affected_by_haste then return dot.base_tick_length end
   local sp = dot.sp
   if not dot.affected_by_cast_speed then
-    return round_ms(floor(dot.base_tick_length / self:ranged_haste(sp.unit)))
+    -- attack speed effects and haste rating count, a quiver's ranged speed does not
+    local U = sp.unit
+    return round_ms(floor(dot.base_tick_length / ((U.attack_speed or 1) * (1 + (U.haste_rating or 0) / 1000))))
   end
   local t = dot.base_tick_length * sp.unit.cast_speed
   if dot.channeled then t = t * sp.cast_time_multiplier end
@@ -926,7 +928,10 @@ function Fight:meets_cost(sp)
   if r == "mana" then return P.mana >= cost
   elseif r == "energy" then return P.energy >= cost
   elseif r == "rage" then return P.rage >= cost
-  elseif r == "focus" then return P.focus >= cost end
+  elseif r == "focus" then
+    self:update_focus(P)
+    return P.focus >= cost
+  end
   return true
 end
 
@@ -1747,3 +1752,5 @@ function Fight:physical_crit_chance() return 0 end
 function Fight:ranged_haste() return 1 end
 function Fight:dot_attack_power() return 0 end
 function Fight:pet_next_action() end
+function Fight:update_focus() end
+function Fight:spend_focus() end

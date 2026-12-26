@@ -137,9 +137,10 @@ function Fight:physical_outcome(sp, res, kind)
   local m = sp.unit.melee
   local met = sp.metrics
   local front = m.in_front_of_target
-  if kind == "white" then
+  if kind == "white" or kind == "guardian_white" then
     local roll = random()
-    local chance = miss_chance(sp, m, true)
+    -- a guardian swings with one hand of its own, so no dual wield penalty
+    local chance = miss_chance(sp, m, kind == "white")
     if roll < chance then return set_miss(res, met) end
     chance = chance + dodge_chance(sp, m)
     if roll < chance then return set_dodge(res, met) end
@@ -215,11 +216,14 @@ function Fight:melee_attack_power(U)
   U = U or self.P
   return U.stats.AttackPower + (U.melee.defender_bonus_attack_power or 0) + (U.mob_type_attack_power or 0)
 end
-function Fight:dot_attack_power(dot) return self:melee_attack_power(dot.sp.unit) end
+function Fight:dot_attack_power(dot)
+  if dot.ap_ranged then return self:ranged_attack_power() end
+  return self:melee_attack_power(dot.sp.unit)
+end
 
 function Fight:ranged_attack_power()
   local P = self.P
-  return (P.stats.RangedAttackPower or 0) + (P.melee.defender_bonus_ranged_attack_power or 0) + (P.mob_type_attack_power or 0)
+  return (P.stats.RangedAttackPower or 0) + ((P.melee.ranged_state and P.melee.ranged_state.defender_bonus_ranged_attack_power) or P.melee.defender_bonus_ranged_attack_power or 0) + (P.mob_type_attack_power or 0)
 end
 
 local function weapon_damage(w, ap)
@@ -353,7 +357,7 @@ function Fight:reset_melee()
   if not m then return end
   P.attack_speed = m.attack_speed_multiplier or 1
   P.melee_speed = m.melee_speed_multiplier or 1
-  P.ranged_speed = m.ranged_speed_multiplier or 1
+  P.ranged_speed = (m.ranged_state and m.ranged_state.ranged_speed_multiplier) or m.ranged_speed_multiplier or 1
   P.haste_rating = self.data.player.stats.MeleeHasteRating or 0
   local A = self.autos
   A.active = {}
