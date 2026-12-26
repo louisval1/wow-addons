@@ -84,6 +84,8 @@ function methods:SetVertexColor(...) self.color = { ... } end
 function methods:SetColorTexture(...) self.solid, self.color = true, { ... } end
 function methods:SetTexture(t) self.texture = t end
 function methods:SetTexCoord(...) self.coord = { ... } end
+function methods:SetGradient() end
+function methods:AddMaskTexture() end
 function methods:SetDesaturated(v) self.grey = v end
 function methods:SetJustifyH(v) self.justify = v end
 function methods:SetWordWrap(v) self.nowrap = not v end
@@ -269,7 +271,7 @@ function M.Dump(out, rootName)
         local coord = f.coord and table.concat(f.coord, ",") or "0,1,0,1"
         if data ~= "" or kind == "solid" then
             file:write(table.concat({ kind, l, b, r, t, c[1], c[2], c[3], (c[4] or 1) * a, f.size or 0,
-                (f.font or ""):find("SemiBold") and 1 or 0, f.justify or "LEFT", coord, clip, f.grey and 1 or 0,
+                (f.font or ""):find("Fredoka") and 2 or (f.font or ""):find("SemiBold") and 1 or 0, f.justify or "LEFT", coord, clip, f.grey and 1 or 0,
                 (f.nowrap and f.width) or 0, f.ftype == "EditBox" and 1 or 0, data }, "\t"), "\n")
         end
     end

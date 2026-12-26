@@ -1,17 +1,19 @@
--- SpecSim: the window (/fsim), the slash command and the saved settings.
--- One window: a sidebar with the fight setup, the result beside it, and a panel that slides out
--- of its right edge for the gear and for the lists of buffs, consumables and debuffs.
+-- Forever-Sim: the window (/fsim), the minimap button, the slash command and the saved settings.
+-- One window: the painted panel with the result in a ring on the left, the fight setup and the
+-- tables beside it, and a panel that slides out of its right edge for the gear, the history and
+-- the lists of buffs, consumables and debuffs.
 local ADDON, NS = ...
 local W = NS.W
 local C = W.COLORS
 
-local WIN_W, WIN_H, SIDE_W, PAD = 720, 600, 236, 22
-local SIDE_IN = SIDE_W - 32                 -- what fits between the sidebar's margins
-local MAIN_W = WIN_W - SIDE_W - PAD * 2     -- the width of the result cards
+local WIN_W, WIN_H, SIDE_W = 808, 632, 290
+local SIDE_IN = 246                         -- the character box and the progress line
+local MAIN_X, MAIN_W = 318, 462             -- where the page beside the painted panel starts, and its width
 local DRAWER_W, TUCK = 540, 24              -- the slide-out panel, and how much of it stays under the window
-local CARDS_TOP, CARD_GAP = 162, 10
+local TABLES_TOP = 194                      -- where "Damage by spell" starts
 local SPELL_ROWS, STAT_ROWS = 9, 13
-local SPELL_H, STAT_H = 20, 17
+local SPELL_H = 32
+local RING_DOTS = 180                       -- the ring's arcs are drawn as a chain of round dots
 local PICK_ROWS, PICK_H = 20, 22
 local ui, db
 local player_class
@@ -118,18 +120,28 @@ local function Notes(result, build)
   return table.concat(lines, "\n")
 end
 
--- The two cards share the room under the headline: the stats get what they need, the spells the rest.
+-- The two tables share the room under the fight setup: the stats get what they need, the spells
+-- the rest. With many stats their rows are set closer.
 local function PlaceCards(stat_rows, spell_count)
-  local room = WIN_H - CARDS_TOP - 36 - CARD_GAP
+  local room = WIN_H - TABLES_TOP - 14 - 44 - 36
   stat_rows = math.max(1, math.min(STAT_ROWS, stat_rows or 6))
-  local stats_h = 42 + stat_rows * STAT_H
-  local spell_rows = math.max(3, math.min(SPELL_ROWS, math.floor((room - stats_h - 42) / SPELL_H)))
-  -- the card is as tall as its rows, so no card has an empty half
-  local spells_h = 46 + math.max(2, math.min(spell_rows, spell_count or spell_rows)) * SPELL_H
-  ui.card1:SetHeight(spells_h)
+  local stat_h, spell_rows = 24, 0
+  for _, h in ipairs({ 24, 20, 17 }) do
+    stat_h = h
+    spell_rows = math.floor((room - stat_rows * h) / SPELL_H)
+    if spell_rows >= 4 then break end
+  end
+  spell_rows = math.max(3, math.min(SPELL_ROWS, spell_rows))
+  local shown = math.max(2, math.min(spell_rows, spell_count or spell_rows))
+  ui.card1:SetHeight(44 + shown * SPELL_H)
   ui.card2:ClearAllPoints()
-  ui.card2:SetPoint("TOPLEFT", ui.card1, "BOTTOMLEFT", 0, -CARD_GAP)
-  ui.card2:SetHeight(stats_h)
+  ui.card2:SetPoint("TOPLEFT", ui.card1, "BOTTOMLEFT", 0, 0)
+  ui.card2:SetHeight(36 + stat_rows * stat_h)
+  for i, row in ipairs(ui.stats) do
+    row:SetHeight(stat_h)
+    row:ClearAllPoints()
+    row:SetPoint("TOPLEFT", 0, -32 - (i - 1) * stat_h)
+  end
   return spell_rows
 end
 
@@ -140,7 +152,8 @@ local function ShowRows(list, header, limit)
     if s then
       row.icon:SetTexture(s.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
       row.name:SetText(s.name)
-      row.bar:SetWidth(math.max(6, row.track_w * math.min(1, s.share)))
+      row.bar:SetWidth(math.max(14, row.track_w * math.min(1, s.share)))
+      row.bar.shape:SetColor(s.color or W.RANKS[i] or W.REST)
       row.value:SetText(s.value)
       row:Show()
     else
@@ -167,11 +180,13 @@ local function ShowRanking()
     }
   end
   ui.card2:Hide()
-  ui.card1:SetHeight(42 + math.max(3, #rows) * SPELL_H)
+  ui.card1:SetHeight(44 + math.max(3, #rows) * SPELL_H)
   ShowRows(rows, "Your damage builds, ranked on your gear")
   ui.empty:Hide()
   ui.dps:SetText("Ranking")
   ui.unit:SetText("")
+  ui.spread:SetText(ranking and "one build after another" or "on your stats and gear")
+  ui.ring:Set({})
   ui.detail:SetText(ranking and "Each build is simulated in turn."
     or "Each build with its own standard talents and rotation, on your stats and gear.")
   ui.notes:SetText("")
@@ -185,8 +200,10 @@ local function ShowResult(result)
   ui.head2:SetText("What each stat is worth")
   local spell_header = build and build.role == "healer" and "Healing by spell" or "Damage by spell"
   if not result then
-    ui.dps:SetText("No result yet")
+    ui.dps:SetText("Ready")
     ui.unit:SetText("")
+    ui.spread:SetText("press Run to simulate")
+    ui.ring:Set({})
     ui.detail:SetText("Press Run to simulate your character in this spec.")
     ui.notes:SetText("")
     ShowRows({}, spell_header, PlaceCards(6, 2))
@@ -206,12 +223,14 @@ local function ShowResult(result)
   ui.detail:SetText(string.format("Give or take %.1f. %d fights of about %s minutes on one raid boss.%s",
     (result.err or 0) * 2, result.fights or 0,
     ((build and build.role == "healer") or result.fight_seconds ~= 120) and "three" or "two", more))
+  ui.spread:SetText(string.format("give or take %.0f", (result.err or 0) * 2))
   -- gear picks that were simulated: the big number is the result with them on
   local set = NS.Armory and NS.Armory.Shown and NS.Armory.Shown(build)
   if set then
     ui.dps:SetText(string.format("%.0f", (set.base or result.dps) + set.value))
     ui.detail:SetText(string.format("With your %s: %+.1f %s against what you wear (%.0f). Give or take %.1f.",
       set.count == 1 and "gear pick" or (set.count .. " gear picks"), set.value, unit, set.base or result.dps, set.err * 2))
+    ui.spread:SetText(string.format("%s: %+.0f", set.count == 1 and "with your gear pick" or ("with " .. set.count .. " gear picks"), set.value))
   end
   ui.notes:SetText(Notes(result, build))
   local rows = {}
@@ -220,6 +239,13 @@ local function ShowResult(result)
     local name, icon = SpellLabel(s)
     rows[i] = { name = name, icon = icon, share = s.share / math.max(first.share, 0.0001), value = string.format("%.1f%%", s.share * 100) }
   end
+  -- the ring: the largest six as arcs of their own, the rest as one
+  local arcs, rest = {}, 0
+  for i, sp in ipairs(result.spells or {}) do
+    if i <= #W.RANKS then arcs[i] = { share = sp.share, color = W.RANKS[i] } else rest = rest + sp.share end
+  end
+  if rest > 0 then arcs[#arcs + 1] = { share = rest, color = W.REST } end
+  ui.ring:Set(arcs)
   local tank = build and build.role == "tank"
   local weights = result.weights or {}
   ShowRows(rows, spell_header, PlaceCards(#weights, #rows))
@@ -250,7 +276,7 @@ local function ShowResult(result)
       elseif tank and w.dtps then
         row.ratio:SetText(string.format("%+.2f damage taken", w.dtps))
       elseif top > 0 and w.label:lower() ~= top_name then
-        row.ratio:SetText(string.format(w.unit == "point" and "= %.2f %s" or "= %.0f %s", w.value / top, top_name))
+        row.ratio:SetText(string.format(w.unit == "point" and "%.2f %s" or "%.0f %s", w.value / top, top_name))
       else
         row.ratio:SetText("")
       end
@@ -295,20 +321,19 @@ local function Layout()
   if #shown == 0 then
     for _, b in ipairs(ui.builds) do shown[#shown + 1] = b end
   end
-  local per_row = math.min(2, #shown)
-  local width = (SIDE_IN - (per_row - 1) * 4) / per_row
+  local count = math.min(4, #shown)
+  local width = math.min(150, (MAIN_W - 44 - (count - 1) * 6) / math.max(1, count))
   for i, b in ipairs(shown) do
-    b:SetSize(width, 26)
+    b:SetSize(width, 30)
     b:ClearAllPoints()
-    b:SetPoint("TOPLEFT", 16 + ((i - 1) % per_row) * (width + 4), -72 - math.floor((i - 1) / per_row) * 30)
-    b:SetShown(i <= 6)
+    b:SetPoint("TOPLEFT", MAIN_X + (i - 1) * (width + 6), -20)
+    b:SetShown(i <= 4)
   end
   -- one spec needs no button: its name stands alone
   local single = #shown == 1
   if single then shown[1]:Hide() end
   ui.spec:SetShown(single)
-  ui.setup:ClearAllPoints()
-  ui.setup:SetPoint("TOPLEFT", 0, single and -84 or (-78 - math.min(3, math.ceil(#shown / per_row)) * 30))
+  ui.class:SetShown(single)
 end
 
 function Refresh(status)
@@ -349,39 +374,52 @@ function Refresh(status)
     if id == "consumables" then
       for _ in pairs(db.raid_choice) do changed = changed + 1 end
     end
-    local sub = {}
-    if left_out > 0 then sub[#sub + 1] = left_out .. " left out" end
-    if added > 0 then sub[#sub + 1] = added .. " added" end
-    if changed > 0 then sub[#sub + 1] = changed .. " changed" end
-    row.sub:SetText(db.raid[id] and table.concat(sub, ", ") or "")
+    local standard = 0
+    for _, m in ipairs(members) do if not m.extra then standard = standard + 1 end end
+    local sub = (standard - left_out + added) .. " on"
+    if changed > 0 then sub = sub .. ", " .. changed .. " changed" end
+    row.sub:SetText(db.raid[id] and sub or "off")
     row.choose:Enable2(db.raid[id] and #members > 0)
-    row.choose.kind = (ui.drawer.mode == "pick" and pick.group == id) and "plain" or "quiet"
     row.choose:Paint()
   end
   local healer = build and build.role == "healer"
   ui.length.pick:SetLabel((healer or db.fight_seconds ~= 120) and "3 minutes" or "2 minutes")
   ui.length.pick:Enable2(not healer)
-  ui.gear.kind = ui.drawer.mode == "gear" and "main" or "plain"
-  ui.history.kind = ui.drawer.mode == "history" and "main" or "plain"
+  ui.gear.kind = ui.drawer.mode == "gear" and "main" or "field"
+  ui.history.kind = ui.drawer.mode == "history" and "main" or "field"
+  ui.rank.kind = view == "rank" and "main" or "field"
   ui.history:Paint()
   ui.gear:Paint()
   ui.rank:Enable2(own and not NS.Runner.Job())
-  local lines = {}
+  ui.rank:Paint()
+  -- the box holds the short of it, its tooltip the whole
+  local lines, whole = {}, {}
   if UsesMyStats(build) then
-    lines[#lines + 1] = NS.Stats.Describe(NS.Stats.Read(), build) .. "."
+    local all = NS.Stats.Describe(NS.Stats.Read(), build)
+    whole[#whole + 1] = all .. "."
+    local short, parts = all, 0
+    for at in all:gmatch("(), ") do
+      parts = parts + 1
+      if parts == 3 then short = all:sub(1, at - 1) break end
+    end
+    lines[#lines + 1] = short
   elseif build then
     lines[#lines + 1] = "The standard level 60 character of this build, because it is not your class."
+    whole[#whole + 1] = lines[#lines]
   end
   if UsesMyTalents(build) then
     local plan, why = NS.Talents.Plan(build.id, NS.Talents.Read())
     if plan then
-      lines[#lines + 1] = plan.same and "Your talents are this build's standard ones."
+      lines[#lines + 1] = plan.same and "Your talents are the standard ones" or "Your own talents are counted"
+      whole[#whole + 1] = plan.same and "Your talents are this build's standard ones."
         or (#plan.keys .. " of your talents differ from the standard ones and are counted.")
     else
-      lines[#lines + 1] = "Standard talents are used: " .. (why or "yours could not be read") .. "."
+      lines[#lines + 1] = "Standard talents (yours could not be read)"
+      whole[#whole + 1] = "Standard talents are used: " .. (why or "yours could not be read") .. "."
     end
   end
   ui.sheet:SetText(table.concat(lines, "\n"))
+  ui.sheet_whole = table.concat(whole, "\n\n")
   local job = NS.Runner.Job()
   if job then
     ui.run:SetLabel("Stop")
@@ -751,7 +789,7 @@ local function BuildDrawer()
   d.inner = CreateFrame("Frame", nil, d)
   d.inner:SetPoint("TOPLEFT", TUCK + 18, -18)
   d.inner:SetPoint("BOTTOMRIGHT", -18, 18)
-  d.title = W.Text(d.inner, 17, C.text, true)
+  d.title = W.Text(d.inner, 22, C.text, "head")
   d.title:SetPoint("TOPLEFT", 0, -2)
   d.close = W.IconButton(d.inner, "Close", 26, "Close this panel", function() OpenDrawer(d.mode, pick.group) end)
   d.close:SetPoint("TOPRIGHT", 4, 4)
@@ -786,29 +824,194 @@ local function BuildDrawer()
 end
 
 -- The window -----------------------------------------------------------------------------
-local function Header(parent, text)
-  local t = W.Text(parent, 10, C.sub, true)
-  t:SetText(text)
-  return t
+local VEIL = { 0.133, 0.106, 0.259 }
+local LONG_UNIT = { DPS = "damage per second", TPS = "threat per second", HPS = "healing per second" }
+
+-- The ring: a dark disc, the arcs of where the damage comes from, and the painted rim on top.
+-- An arc is a chain of round dots, so it needs no drawing the game cannot do.
+local function BuildRing(side)
+  local ring = CreateFrame("Frame", nil, side)
+  ring:SetSize(274, 274)
+  ring:SetPoint("TOPLEFT", 8, -150)
+  ring:EnableMouse(true)
+  local disc = ring:CreateTexture(nil, "BACKGROUND")
+  disc:SetTexture(W.MEDIA .. "Disc")
+  disc:SetSize(246, 246)
+  disc:SetPoint("CENTER")
+  disc:SetVertexColor(C.card[1], C.card[2], C.card[3], 0.88)
+  ring.dots = {}
+  for i = 1, RING_DOTS do
+    local angle = (i - 0.5) / RING_DOTS * 2 * math.pi   -- from 12 o'clock, clockwise
+    local t = ring:CreateTexture(nil, "ARTWORK")
+    t:SetTexture(W.MEDIA .. "Dot")
+    t:SetSize(13, 13)
+    t:SetPoint("CENTER", ring, "CENTER", math.sin(angle) * 103.5, math.cos(angle) * 103.5)
+    t:Hide()
+    ring.dots[i] = t
+  end
+  local rim = ring:CreateTexture(nil, "OVERLAY")
+  rim:SetTexture(W.MEDIA .. "RingFrame")
+  rim:SetSize(241, 241)
+  rim:SetPoint("CENTER")
+  -- arcs = { { share = 0.47, color = { r, g, b } }, ... }, largest first
+  function ring:Set(arcs)
+    local plan, at = {}, 0
+    for _, arc in ipairs(arcs) do
+      local first = math.floor(at + 0.5) + 1
+      at = at + math.max(0, arc.share) * RING_DOTS
+      local last = math.min(RING_DOTS, math.floor(at + 0.5))
+      -- the last dots of an arc are left out: that is the gap to the next one
+      local gap = (last - first >= 8) and 4 or (last - first >= 4) and 3 or 0
+      for i = first, last - gap do plan[i] = arc.color end
+    end
+    for i, t in ipairs(self.dots) do
+      local c = plan[i]
+      if c then t:SetVertexColor(c[1], c[2], c[3], 1) end
+      t:SetShown(c ~= nil)
+    end
+  end
+  return ring
 end
 
 local function BuildSide(side)
-  local brand = W.Text(side, 17, C.text, true)
-  brand:SetPoint("TOPLEFT", 16, -18)
-  brand:SetText("Forever-Sim")
-  local version = W.Text(side, 10, C.sub)
-  version:SetPoint("BOTTOMLEFT", brand, "BOTTOMRIGHT", 8, 2)
+  -- the painting, cut to the window's rounded corners where the game can do that
+  local mask
+  if side.CreateMaskTexture then
+    mask = side:CreateMaskTexture()
+    mask:SetTexture(W.MEDIA .. "PanelMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    mask:SetAllPoints(side)
+  end
+  local function cut(t) if mask and t.AddMaskTexture then t:AddMaskTexture(mask) end return t end
+  local art = cut(side:CreateTexture(nil, "BACKGROUND"))
+  art:SetTexture(W.MEDIA .. "Grove")
+  art:SetAllPoints(side)
+  -- a veil over it, so that the words at the top and the button at the bottom read well
+  local function veil(from, to, top_alpha, bottom_alpha)
+    local t = cut(side:CreateTexture(nil, "BORDER"))
+    t:SetPoint("TOPLEFT", 0, -from * WIN_H)
+    t:SetPoint("BOTTOMRIGHT", side, "TOPRIGHT", 0, -to * WIN_H)
+    local faded = false
+    if t.SetGradient and CreateColor then
+      t:SetColorTexture(1, 1, 1, 1)
+      faded = pcall(t.SetGradient, t, "VERTICAL", CreateColor(VEIL[1], VEIL[2], VEIL[3], bottom_alpha),
+        CreateColor(VEIL[1], VEIL[2], VEIL[3], top_alpha))
+    end
+    if not faded then t:SetColorTexture(VEIL[1], VEIL[2], VEIL[3], (top_alpha + bottom_alpha) / 2) end
+  end
+  veil(0, 0.28, 0.90, 0.60)
+  veil(0.28, 0.45, 0.60, 0)
+  veil(0.74, 1, 0, 0.80)
+
+  local brand = side:CreateTexture(nil, "ARTWORK")
+  brand:SetTexture(W.MEDIA .. "Wordmark")
+  brand:SetSize(208, 31)
+  brand:SetPoint("CENTER", side, "TOP", 0, -73)
+  local version = W.Text(side, 11, C.sub)
+  version:SetPoint("TOP", brand, "BOTTOM", 0, -6)
   local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
   version:SetText(meta and meta(ADDON, "Version") or "")
 
+  -- the result, in the ring
+  local ring = BuildRing(side)
+  ui.ring = ring
+  local number = W.Text(ring, 60, C.text, "head")
+  number:SetPoint("CENTER", 0, 22)
+  number:SetJustifyH("CENTER")
+  -- the big number: smaller letters when there are more of them
+  ui.dps = { text = number, SetText = function(self, value)
+    value = tostring(value or "")
+    local size = (#value <= 3 and 60) or (#value == 4 and 48) or (#value == 5 and 40) or 30
+    W.SetFont(number, size, "head")
+    number:SetText(value)
+  end }
+  local unit = W.Text(ring, 15, C.accent, "head")
+  unit:SetPoint("CENTER", 0, -24)
+  unit:SetJustifyH("CENTER")
+  ui.unit = { text = unit, SetText = function(self, value) unit:SetText(LONG_UNIT[value] or value or "") end }
+  ui.spread = W.Text(ring, 13, C.sub)
+  ui.spread:SetPoint("CENTER", 0, -48)
+  ui.spread:SetJustifyH("CENTER")
+  ui.spread:SetWidth(170)
+  -- the longer account of a result is on the ring's tooltip
+  ui.detail = { text = "", SetText = function(self, value) self.text = value or "" end }
+  ui.notes = { text = "", SetText = function(self, value) self.text = value or "" end }
+  W.Tip(ring, "This result", function()
+    local body = ui.detail.text
+    if ui.notes.text ~= "" then body = body .. "\n\n" .. ui.notes.text end
+    return body ~= "" and body or nil
+  end)
+
+  -- your character
+  local box = W.Card(side, C.card, 8)
+  box.shape:SetColor(C.card, 0.9)
+  box:SetSize(SIDE_IN, 104)
+  box:SetPoint("TOPLEFT", 22, -436)
+  local head = W.Text(box, 13, C.accent, "head")
+  head:SetPoint("TOPLEFT", 12, -9)
+  head:SetText("Your character")
+  ui.sheet = W.Text(box, 12, C.text)
+  ui.sheet:SetPoint("TOPLEFT", 12, -28)
+  ui.sheet:SetWidth(SIDE_IN - 24)
+  ui.sheet:SetSpacing(2)
+  box:EnableMouse(true)
+  W.Tip(box, "Your character", function() return ui.sheet_whole end)
+
+  -- progress: one line of words and a thin track that fills
+  ui.status = W.Text(side, 12, C.text)
+  ui.status:SetPoint("TOP", side, "TOP", 0, -544)
+  ui.status:SetWidth(SIDE_IN)
+  ui.status:SetJustifyH("CENTER")
+  ui.status:SetWordWrap(false)
+  local track = CreateFrame("Frame", nil, side)
+  track:SetSize(SIDE_IN, 4)
+  track:SetPoint("TOPLEFT", 22, -562)
+  ui.bar = CreateFrame("Frame", nil, track)
+  ui.bar:SetSize(4, 4)
+  ui.bar:SetPoint("LEFT")
+  W.Shape(ui.bar, "Round", C.accent, 1, 2)
+  ui.bar:Hide()
+
+  -- Run: the painted button
+  local run = CreateFrame("Button", nil, side)
+  run:SetSize(204, 48)
+  run:SetPoint("BOTTOM", 0, 14)
+  run.art = run:CreateTexture(nil, "ARTWORK")
+  run.art:SetTexture(W.MEDIA .. "RunButton")
+  run.art:SetAllPoints(run)
+  run.label = W.Text(run, 22, C.text, "head")
+  run.label:SetPoint("CENTER", 0, 1)
+  run.label:SetText("Run")
+  function run:SetLabel(text) self.label:SetText(text) end
+  local function paint(self, over) self.art:SetVertexColor(1, 1, 1, over and 1 or 0.9) end
+  run:SetScript("OnEnter", function(self) paint(self, true) end)
+  run:SetScript("OnLeave", function(self) paint(self, false) end)
+  run:SetScript("OnClick", function() NS.Run() end)
+  paint(run, false)
+  ui.run = run
+end
+
+-- A button of the page whose label is in the accent colour and has no box until hovered.
+local function Link(parent, label, width, onClick)
+  local b = W.Button(parent, label, width, "quiet", onClick)
+  local paint = b.Paint
+  function b:Paint()
+    paint(self)
+    self.label:SetTextColor(unpack(C.accent))
+  end
+  b:Paint()
+  return b
+end
+
+local function BuildMain(main)
+  local x = MAIN_X
   -- your spec: its name alone, or a button per build where there is more than one
-  ui.spec = W.Text(side, 14, C.accent, true)
-  ui.spec:SetPoint("TOPLEFT", 16, -50)
-  ui.class = W.Text(side, 11, C.sub)
-  ui.class:SetPoint("BOTTOMLEFT", ui.spec, "BOTTOMRIGHT", 6, 1)
+  ui.spec = W.Text(main, 25, C.class, "head")
+  ui.spec:SetPoint("TOPLEFT", x, -18)
+  ui.class = W.Text(main, 25, C.text, "head")
+  ui.class:SetPoint("BOTTOMLEFT", ui.spec, "BOTTOMRIGHT", 8, 0)
   ui.builds = {}
   for i, build in ipairs(NS.Builds) do
-    local b = W.Button(side, build.name, 96, "plain", function()
+    local b = W.Button(main, build.name, 96, "field", function()
       if NS.Runner.Job() then return end
       db.build = build.id
       view = "result"
@@ -816,14 +1019,10 @@ local function BuildSide(side)
       if NS.SheetRefresh then NS.SheetRefresh() end
     end)
     b.build = build
-    W.SetFont(b.label, 11, true)
     local paint = b.Paint
     function b:Paint()
+      self.kind = self.chosen and "main" or "field"
       paint(self)
-      if self.chosen then
-        self.shape:SetColor(C.hover)
-        self.label:SetTextColor(unpack(C.accent))
-      end
     end
     W.Tip(b, build.name .. " " .. (NS.ClassNames[build.class] or build.class), function()
       return (build.note and (build.note .. " ") or "")
@@ -832,171 +1031,121 @@ local function BuildSide(side)
     b:Hide()
     ui.builds[i] = b
   end
+  local close = W.IconButton(main, "Close", 28, "Close", function() ui:Hide() end)
+  close:SetPoint("TOPRIGHT", -12, -12)
 
-  -- everything below the spec moves as one block
-  local setup = CreateFrame("Frame", nil, side)
-  setup:SetSize(SIDE_W, 10)
-  ui.setup = setup
-  local head = Header(setup, "FIGHT SETUP")
-  head:SetPoint("TOPLEFT", 16, -8)
+  -- the panels that slide out, and the ranking
+  ui.gear = W.Button(main, "Gear", 70, "field", function() OpenDrawer("gear") end)
+  ui.gear:SetHeight(34)
+  ui.gear:SetPoint("TOPLEFT", x, -64)
+  W.Tip(ui.gear, "Gear", "Slides out what you wear. Pick other items in as many slots as you like and simulate them "
+    .. "together. Shift + right-click on any item simulates it in place of what you wear.")
+  ui.history = W.Button(main, "History", 86, "field", function() OpenDrawer("history") end)
+  ui.history:SetHeight(34)
+  ui.history:SetPoint("LEFT", ui.gear, "RIGHT", 8, 0)
+  W.Tip(ui.history, "History",
+    "Slides out the list of what you simulated: every run and every set of gear picks, each with its result, to compare them.")
+  ui.rank = W.Button(main, "Rank builds", 116, "field", function() NS.Rank() end)
+  ui.rank:SetHeight(34)
+  ui.rank:SetPoint("LEFT", ui.history, "RIGHT", 8, 0)
+  W.Tip(ui.rank, "Rank my builds",
+    "Simulates every damage build of your class on your stats and gear, each with its own standard talents and rotation, and lists them by DPS.")
+  -- how long the boss lives: three minutes as WoWSims has it, or two
+  local len = CreateFrame("Frame", nil, main)
+  len:SetSize(170, 34)
+  len:SetPoint("LEFT", ui.rank, "RIGHT", 16, 0)
+  len.label = W.Text(len, 13, C.sub)
+  len.label:SetPoint("LEFT", 0, 0)
+  len.label:SetText("Fight length")
+  len.pick = Link(len, "3 minutes", 78, function()
+    db.fight_seconds = db.fight_seconds ~= 120 and 120 or nil
+    Refresh()
+  end)
+  len.pick:SetHeight(26)
+  len.pick:SetPoint("LEFT", len.label, "RIGHT", 2, 0)
+  W.Tip(len.pick, "Fight length", "Click to switch between a fight of about three minutes and one of about two. "
+    .. "A longer fight costs more mana and gives cooldowns less weight. Healing builds always fight three minutes.")
+  ui.length = len
+
+  -- the fight setup: three boxes
   ui.raid = {}
+  local box_w = (MAIN_W - 18) / 3
   for i, g in ipairs(NS.Raid.Groups) do
-    local row = CreateFrame("Frame", nil, setup)
-    row:SetSize(SIDE_IN, 32)
-    row:SetPoint("TOPLEFT", 16, -28 - (i - 1) * 34)
-    row.check = W.Check(row, g.label, 130, function(on)
+    local row = W.Card(main, C.card, 8)
+    row:SetSize(box_w, 60)
+    row:SetPoint("TOPLEFT", x + (i - 1) * (box_w + 9), -114)
+    row.check = W.Check(row, g.label, box_w - 14, function(on)
       db.raid[g.id] = on
       Refresh()
     end)
-    row.check:SetPoint("TOPLEFT", 0, 0)
+    row.check:SetPoint("TOPLEFT", 8, -7)
+    W.SetFont(row.check.label, 13, "head")
     W.Tip(row.check, g.label, g.tip)
-    row.sub = W.Text(row, 10, C.accent)
-    row.sub:SetPoint("TOPLEFT", 26, -21)
-    row.choose = W.Button(row, "Choose", 66, "quiet", function() OpenDrawer("pick", g.id) end)
+    row.sub = W.Text(row, 12, C.sub)
+    row.sub:SetPoint("BOTTOMLEFT", 12, 10)
+    row.choose = Link(row, "Choose", 62, function() OpenDrawer("pick", g.id) end)
     row.choose:SetHeight(24)
-    row.choose:SetPoint("TOPRIGHT", 0, 0)
-    W.SetFont(row.choose.label, 11, true)
+    row.choose:SetPoint("BOTTOMRIGHT", -4, 4)
     W.Tip(row.choose, g.label, "Opens the list of this group, to leave single ones out"
       .. (g.id == "consumables" and " or to pick another flask, food, elixir or potion." or "."))
     ui.raid[g.id] = row
   end
-  -- how long the boss lives: two minutes as the builds were checked, or three as WoWSims has it
-  local len = CreateFrame("Frame", nil, setup)
-  len:SetSize(SIDE_IN, 28)
-  len:SetPoint("TOPLEFT", 16, -28 - #NS.Raid.Groups * 34)
-  len.label = W.Text(len, 12, C.text)
-  len.label:SetPoint("LEFT", 2, 0)
-  len.label:SetText("Fight length")
-  len.pick = W.Button(len, "2 minutes", 86, "quiet", function()
-    db.fight_seconds = db.fight_seconds ~= 120 and 120 or nil
-    Refresh()
-  end)
-  len.pick:SetHeight(24)
-  len.pick:SetPoint("RIGHT", 0, 0)
-  W.SetFont(len.pick.label, 11, true)
-  W.Tip(len.pick, "Fight length", "Click to switch between a fight of about two minutes and one of about three. "
-    .. "A longer fight costs more mana and gives cooldowns less weight. Healing builds always fight three minutes.")
-  ui.length = len
-  local y = -28 - #NS.Raid.Groups * 34 - 34 - 6
-  ui.run = W.Button(setup, "Run", SIDE_IN, "main", function() NS.Run() end)
-  ui.run:SetHeight(34)
-  ui.run:SetPoint("TOPLEFT", 16, y)
-  W.SetFont(ui.run.label, 13, true)
-  y = y - 40
-  local half = (SIDE_IN - 6) / 2
-  ui.gear = W.Button(setup, "Gear", half, "plain", function() OpenDrawer("gear") end)
-  ui.gear:SetPoint("TOPLEFT", 16, y)
-  W.Tip(ui.gear, "Gear",
-    "Slides out what you wear. Pick other items in as many slots as you like and simulate them together.")
-  ui.history = W.Button(setup, "History", half, "plain", function() OpenDrawer("history") end)
-  ui.history:SetPoint("LEFT", ui.gear, "RIGHT", 6, 0)
-  W.Tip(ui.history, "History",
-    "Slides out the list of what you simulated: every run and every set of gear picks, each with its result, to compare them.")
-  y = y - 36
-  ui.rank = W.Button(setup, "Rank builds", SIDE_IN, "plain", function() NS.Rank() end)
-  ui.rank:SetPoint("TOPLEFT", 16, y)
-  W.Tip(ui.rank, "Rank my builds",
-    "Simulates every damage build of your class on your stats and gear, each with its own standard talents and rotation, and lists them by DPS.")
-  y = y - 42
-  -- progress: a thin track that fills
-  local track = CreateFrame("Frame", nil, setup)
-  track:SetSize(SIDE_IN, 4)
-  track:SetPoint("TOPLEFT", 16, y)
-  W.Shape(track, "Round", C.field, 1, 2)
-  ui.bar = CreateFrame("Frame", nil, track)
-  ui.bar:SetSize(4, 4)
-  ui.bar:SetPoint("LEFT")
-  W.Shape(ui.bar, "Round", C.accent, 1, 2)
-  ui.bar:Hide()
-  ui.status = W.Text(setup, 11, C.sub)
-  ui.status:SetPoint("TOPLEFT", 16, y - 10)
-  ui.status:SetWidth(SIDE_IN)
-  ui.status:SetWordWrap(false)
-  y = y - 40
-  local head2 = Header(setup, "YOUR CHARACTER")
-  head2:SetPoint("TOPLEFT", 16, y)
-  ui.sheet = W.Text(setup, 11, C.sub)
-  ui.sheet:SetPoint("TOPLEFT", 16, y - 16)
-  ui.sheet:SetWidth(SIDE_IN)
-  ui.sheet:SetSpacing(2)
 
-  ui.hint = W.Text(side, 10, C.sub)
-  ui.hint:SetPoint("BOTTOMLEFT", 16, 16)
-  ui.hint:SetWidth(SIDE_IN)
-  ui.hint:SetText("Shift + right-click any item to simulate it in place of what you wear.")
-end
-
-local function BuildMain(main)
-  local x = SIDE_W + PAD
-  ui.dps = W.Text(main, 32, C.text, true)
-  ui.dps:SetPoint("TOPLEFT", x, -20)
-  ui.unit = W.Text(main, 14, C.accent, true)
-  ui.unit:SetPoint("BOTTOMLEFT", ui.dps, "BOTTOMRIGHT", 8, 5)
-  ui.detail = W.Text(main, 11, C.sub)
-  ui.detail:SetPoint("TOPLEFT", x, -64)
-  ui.detail:SetWidth(MAIN_W)
-  ui.notes = W.Text(main, 11, C.sub)
-  ui.notes:SetPoint("TOPLEFT", ui.detail, "BOTTOMLEFT", 0, -8)
-  ui.notes:SetWidth(MAIN_W)
-  ui.notes:SetSpacing(2)
-  local close = W.IconButton(main, "Close", 28, "Close", function() ui:Hide() end)
-  close:SetPoint("TOPRIGHT", -12, -12)
-
-  ui.card1 = W.Card(main)
-  -- under the notes, however many lines those take
-  ui.card1:SetPoint("TOPLEFT", ui.notes, "BOTTOMLEFT", 0, -14)
-  ui.card1:SetSize(MAIN_W, 42 + SPELL_ROWS * SPELL_H)
-  ui.head = W.Text(ui.card1, 12, C.text, true)
-  ui.head:SetPoint("TOPLEFT", 14, -12)
-  ui.empty = W.Text(ui.card1, 11, C.sub)
-  ui.empty:SetPoint("TOPLEFT", 14, -38)
+  -- where the damage comes from
+  ui.card1 = CreateFrame("Frame", nil, main)
+  ui.card1:SetPoint("TOPLEFT", x, -TABLES_TOP)
+  ui.card1:SetSize(MAIN_W, 44 + 6 * SPELL_H)
+  ui.head = W.Head(ui.card1, 17)
+  ui.head:SetPoint("TOPLEFT", 0, -6)
+  ui.empty = W.Text(ui.card1, 13, C.sub)
+  ui.empty:SetPoint("TOPLEFT", 0, -42)
   ui.empty:SetText("Where the damage comes from shows here after a run.")
-  local inner = MAIN_W - 28
   ui.spells = {}
   for i = 1, SPELL_ROWS do
     local row = CreateFrame("Frame", nil, ui.card1)
-    row:SetSize(inner, SPELL_H)
-    row:SetPoint("TOPLEFT", 14, -34 - (i - 1) * SPELL_H)
-    row.icon = W.GameIcon(row, 16)
+    row:SetSize(MAIN_W, SPELL_H)
+    row:SetPoint("TOPLEFT", 0, -36 - (i - 1) * SPELL_H)
+    row.icon = W.GameIcon(row, 26)
     row.icon:SetPoint("LEFT")
-    row.name = W.Text(row, 12)
-    row.name:SetPoint("LEFT", 24, 0)
-    row.name:SetWidth(150)
+    row.name = W.Text(row, 14)
+    row.name:SetPoint("LEFT", 36, 0)
+    row.name:SetWidth(132)
     row.name:SetWordWrap(false)
-    row.track_w = inner - 180 - 56
+    row.track_w = MAIN_W - 172 - 62
     local track = CreateFrame("Frame", nil, row)
-    track:SetSize(row.track_w, 6)
-    track:SetPoint("LEFT", 180, 0)
-    W.Shape(track, "Round", C.field, 1, 3)
+    track:SetSize(row.track_w, 14)
+    track:SetPoint("LEFT", 172, 0)
+    W.Shape(track, "Round", C.field, 1, 7)
     row.bar = CreateFrame("Frame", nil, track)
-    row.bar:SetSize(6, 6)
+    row.bar:SetSize(14, 14)
     row.bar:SetPoint("LEFT")
-    W.Shape(row.bar, "Round", C.accent, 1, 3)
-    row.value = W.Text(row, 12, C.text, true)
+    row.bar.shape = W.Shape(row.bar, "Round", W.RANKS[i] or W.REST, 1, 7)
+    row.value = W.Text(row, 14, C.text, true)
     row.value:SetPoint("RIGHT")
     row.value:SetJustifyH("RIGHT")
     row:Hide()
     ui.spells[i] = row
   end
 
-  ui.card2 = W.Card(main)
-  ui.card2:SetPoint("TOPLEFT", ui.card1, "BOTTOMLEFT", 0, -CARD_GAP)
-  ui.card2:SetSize(MAIN_W, 42 + 6 * STAT_H)
-  ui.head2 = W.Text(ui.card2, 12, C.text, true)
-  ui.head2:SetPoint("TOPLEFT", 14, -12)
-  ui.empty2 = W.Text(ui.card2, 11, C.sub)
-  ui.empty2:SetPoint("TOPLEFT", 14, -38)
+  -- what each stat is worth
+  ui.card2 = CreateFrame("Frame", nil, main)
+  ui.card2:SetPoint("TOPLEFT", ui.card1, "BOTTOMLEFT", 0, 0)
+  ui.card2:SetSize(MAIN_W, 36 + 6 * 24)
+  ui.head2 = W.Head(ui.card2, 17)
+  ui.head2:SetPoint("TOPLEFT", 0, -4)
+  ui.empty2 = W.Text(ui.card2, 13, C.sub)
+  ui.empty2:SetPoint("TOPLEFT", 0, -36)
   ui.empty2:SetText("What a point of each stat adds shows here after a run.")
   ui.stats = {}
   for i = 1, STAT_ROWS do
     local row = CreateFrame("Frame", nil, ui.card2)
-    row:SetSize(inner, STAT_H)
-    row:SetPoint("TOPLEFT", 14, -34 - (i - 1) * STAT_H)
-    row.name = W.Text(row, 12)
+    row:SetSize(MAIN_W, 24)
+    row:SetPoint("TOPLEFT", 0, -32 - (i - 1) * 24)
+    row.name = W.Text(row, 14)
     row.name:SetPoint("LEFT")
-    row.value = W.Text(row, 12, C.sub, true)
-    row.value:SetPoint("LEFT", 124, 0)
-    row.ratio = W.Text(row, 11, C.sub)
+    row.value = W.Text(row, 13, C.sub, true)
+    row.value:SetPoint("LEFT", 150, 0)
+    row.ratio = W.Text(row, 13, C.sub)
     row.ratio:SetPoint("RIGHT")
     row.ratio:SetJustifyH("RIGHT")
     row:Hide()
@@ -1009,6 +1158,9 @@ local function Build()
   ui = CreateFrame("Frame", "SpecSimFrame", UIParent)
   ui:Hide()
   ui:SetSize(WIN_W, WIN_H)
+  -- on a small screen the whole window is drawn smaller, never squeezed
+  local tall = UIParent:GetHeight()
+  if type(tall) == "number" and tall > 0 and tall < WIN_H + 24 then ui:SetScale(math.max(0.6, (tall - 24) / WIN_H)) end
   ui:SetPoint("CENTER", -120, 0)
   ui:SetFrameStrata("HIGH")
   ui:SetToplevel(true)
@@ -1032,13 +1184,6 @@ local function Build()
   side:SetPoint("TOPLEFT")
   side:SetPoint("BOTTOMLEFT")
   side:SetWidth(SIDE_W)
-  W.Shape(side, "Round", C.side, 1, 12)
-  -- square off the right-hand corners where the sidebar meets the page
-  local join = side:CreateTexture(nil, "BACKGROUND")
-  join:SetColorTexture(unpack(C.side))
-  join:SetPoint("TOPRIGHT")
-  join:SetPoint("BOTTOMRIGHT")
-  join:SetWidth(12)
 
   BuildSide(side)
   BuildMain(main)
@@ -1061,6 +1206,61 @@ local function Toggle()
   if not ui then Build() end
   if ui:IsShown() then ui:Hide() else ui:Show() end
 end
+NS.Toggle = Toggle
+
+-- The minimap button: the sign of the logo inside the game's own round border. A click opens
+-- the window, dragging moves it around the minimap. Its picture is one file, easy to swap.
+local MINIMAP_ART = W.MEDIA .. "Minimap"
+local minimap_button
+local function PlaceMinimapButton()
+  local b = minimap_button
+  if not b then return end
+  local angle = math.rad(db.minimap_angle or 205)
+  local radius = (Minimap:GetWidth() or 140) / 2 + 8
+  b:ClearAllPoints()
+  b:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * radius, math.sin(angle) * radius)
+  b:SetShown(not db.minimap_hidden)
+end
+local function BuildMinimapButton()
+  if minimap_button or type(Minimap) ~= "table" then return end
+  local b = CreateFrame("Button", "ForeverSimMinimapButton", Minimap)
+  minimap_button = b
+  b:SetSize(32, 32)
+  b:SetFrameStrata("MEDIUM")
+  b:SetFrameLevel(8)
+  local art = b:CreateTexture(nil, "ARTWORK")
+  art:SetTexture(MINIMAP_ART)
+  art:SetSize(22, 22)
+  art:SetPoint("CENTER", 0, 0)
+  local border = b:CreateTexture(nil, "OVERLAY")
+  border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+  border:SetSize(54, 54)
+  border:SetPoint("TOPLEFT", 0, 0)
+  pcall(b.SetHighlightTexture, b, "Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+  b:RegisterForDrag("LeftButton")
+  b:SetScript("OnDragStart", function(self)
+    self:SetScript("OnUpdate", function()
+      local mx, my = Minimap:GetCenter()
+      local px, py = GetCursorPosition()
+      local scale = Minimap:GetEffectiveScale()
+      if mx and px and scale and scale > 0 then
+        db.minimap_angle = math.deg(math.atan2(py / scale - my, px / scale - mx))
+        PlaceMinimapButton()
+      end
+    end)
+  end)
+  b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+  b:SetScript("OnClick", function() NS.Toggle() end)
+  b:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetText("Forever-Sim", 1, 1, 1)
+    GameTooltip:AddLine("Click to open or close the window.", 0.75, 0.8, 0.86)
+    GameTooltip:AddLine("Drag to move this button. /fsim minimap hides it.", 0.75, 0.8, 0.86)
+    GameTooltip:Show()
+  end)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  PlaceMinimapButton()
+end
 
 local function Flip(key, label)
   db[key] = not db[key]
@@ -1077,7 +1277,6 @@ local function TextReport()
     { "spell name", ui.spells[1].name },
     { "spell value", ui.spells[1].value },
     { "character", ui.sheet },
-    { "hint", ui.hint },
     { "status", ui.status },
   }
   if NS.Armory.Texts then
@@ -1148,6 +1347,10 @@ SlashCmdList.SPECSIM = function(msg)
     Print("build " .. tostring(db.build) .. ", class " .. tostring(NS.player_class))
     for _, line in ipairs(NS.Talents.Debug(db.build)) do Print(line) end
     if NS.Compare and NS.Compare.Debug then NS.Compare.Debug() end
+  elseif cmd == "minimap" then
+    db.minimap_hidden = not db.minimap_hidden or nil
+    PlaceMinimapButton()
+    Print("the minimap button is now " .. (db.minimap_hidden and "hidden." or "shown."))
   elseif cmd == "click" then
     Flip("click", "comparing an item with Shift + right-click is")
   else
@@ -1155,7 +1358,8 @@ SlashCmdList.SPECSIM = function(msg)
       .. "/fsim compare [item link] simulates an item in place of what you wear (so does Shift + right-click on an item). "
       .. "/fsim fights 400 sets the fights per measurement (more is steadier and slower). "
       .. "/fsim speed 4 sets the milliseconds used per frame. "
-      .. "/fsim tooltip, /fsim sheet and /fsim click turn the tooltip line, the character sheet values and the click on or off.")
+      .. "/fsim tooltip, /fsim sheet and /fsim click turn the tooltip line, the character sheet values and the click on or off. "
+      .. "/fsim minimap shows or hides the minimap button.")
   end
 end
 
@@ -1186,4 +1390,6 @@ loader:SetScript("OnEvent", function(_, _, name)
       if b.class == player_class then db.build = b.id; break end
     end
   end
+  local ok, err = pcall(BuildMinimapButton)
+  if not ok then Print("the minimap button could not be made: " .. tostring(err)) end
 end)

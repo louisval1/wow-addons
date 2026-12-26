@@ -10,27 +10,46 @@ NS.W = W
 local MEDIA = "Interface\\AddOns\\ForeverSim\\Media\\"
 W.MEDIA = MEDIA
 
+-- The moon violet set of the chosen design.
 W.COLORS = {
-    window = { 0.094, 0.118, 0.149 }, side = { 0.071, 0.090, 0.118 }, card = { 0.133, 0.165, 0.208 },
-    hover = { 0.169, 0.208, 0.259 }, field = { 0.063, 0.082, 0.106 }, line = { 0.212, 0.259, 0.318 },
-    text = { 0.929, 0.945, 0.961 }, sub = { 0.612, 0.671, 0.741 }, dark = { 0.055, 0.071, 0.090 },
-    warn = { 0.957, 0.718, 0.318 }, bad = { 0.961, 0.478, 0.404 },
-    accent = { 0.651, 0.847, 0.431 },
+    window = { 0.153, 0.129, 0.286 }, side = { 0.133, 0.106, 0.259 }, card = { 0.075, 0.059, 0.161 },
+    hover = { 0.227, 0.192, 0.408 }, field = { 0.075, 0.059, 0.161 }, line = { 0.290, 0.251, 0.502 },
+    text = { 0.937, 0.902, 0.824 }, sub = { 0.741, 0.714, 0.855 }, dark = { 0.133, 0.106, 0.259 },
+    warn = { 0.949, 0.824, 0.478 }, bad = { 0.937, 0.545, 0.471 },
+    accent = { 0.949, 0.824, 0.478 },
+    class = { 0.667, 0.827, 0.447 },
 }
 local C = W.COLORS
 
--- The accent is your class colour
+-- Arcs of the ring and the bars beside it, by rank. The first is your class colour.
+W.RANKS = {
+    { 0.667, 0.827, 0.447 }, { 0.584, 0.514, 0.961 }, { 0.310, 0.839, 0.816 },
+    { 0.949, 0.824, 0.478 }, { 0.878, 0.545, 0.878 }, { 0.941, 0.498, 0.353 },
+}
+W.REST = { 0.42, 0.39, 0.60 }
+-- A class whose colour sits close to one of the arcs gets that arc in another colour.
+local CLOSE = { WARLOCK = 2, MAGE = 3, ROGUE = 4, PALADIN = 5, DRUID = 6 }
+local APART = { 0.667, 0.827, 0.447 }
+
+-- Your class colour: the name of your spec, and the first arc
 function W.UseClassColor()
     local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[NS.player_class or ""]
-    if color then C.accent = { color.r, color.g, color.b } end
+    if color then
+        C.class = { color.r, color.g, color.b }
+        W.RANKS[1] = C.class
+        local swap = CLOSE[NS.player_class or ""]
+        if swap then W.RANKS[swap] = APART end
+    end
 end
 
-W.GOOD, W.BAD = { 0.49, 0.86, 0.55 }, { 0.961, 0.478, 0.404 }
+W.GOOD, W.BAD = { 0.667, 0.827, 0.447 }, { 0.937, 0.545, 0.471 }
 
 local made = setmetatable({}, { __mode = "k" })   -- every text: its size and weight
-local LOCALE_FONT = { zhCN = true, zhTW = true, koKR = true } -- Inter has no letters for these
+local LOCALE_FONT = { zhCN = true, zhTW = true, koKR = true } -- the addon's fonts have no letters for these
+local FONTS = "Interface\\AddOns\\ForeverSim\\Fonts\\"
+-- bold: false for plain text, true for strong text, "head" for the rounded heading face
 function W.SetFont(text, size, bold, flags)
-    local file = "Interface\\AddOns\\ForeverSim\\Fonts\\Inter-" .. (bold and "SemiBold" or "Regular") .. ".ttf"
+    local file = FONTS .. (bold == "head" and "Fredoka-SemiBold" or bold and "HankenGrotesk-SemiBold" or "HankenGrotesk-Regular") .. ".ttf"
     if LOCALE_FONT[GetLocale and GetLocale() or ""] or not text:SetFont(file, size, flags or "") then
         text:SetFont(STANDARD_TEXT_FONT, size, flags or "")
     end
@@ -69,11 +88,11 @@ end
 do
     local holder = CreateFrame and CreateFrame("Frame")
     if holder and holder.CreateFontString then
-        for _, bold in ipairs({ false, true }) do
-            for _, size in ipairs({ 10, 11, 12, 17 }) do
+        for _, bold in ipairs({ false, true, "head" }) do
+            for _, size in ipairs({ 11, 12, 13, 17 }) do
                 local t = holder:CreateFontString(nil, "OVERLAY")
                 W.SetFont(t, size, bold)
-                t:SetText("SpecSim 0123456789")
+                t:SetText("Forever-Sim 0123456789")
             end
         end
         holder:Hide()
@@ -171,7 +190,7 @@ function W.Button(parent, label, width, kind, onClick, iconName)
     b:SetSize(width, 30)
     b.kind = kind or "plain"
     b.shape = W.Shape(b, "Round", C.card)
-    b.label = W.Text(b, 12, C.text, true)
+    b.label = W.Text(b, 13, C.text, "head")
     if iconName then
         b.icon = W.Icon(b, iconName, 14)
         if label == "" then
@@ -346,4 +365,9 @@ function W.Card(parent, color, corner)
     local f = CreateFrame("Frame", nil, parent)
     f.shape = W.Shape(f, "Round", color or C.card, 1, corner or 10)
     return f
+end
+
+-- A heading in the rounded face.
+function W.Head(parent, size, color)
+    return W.Text(parent, size or 17, color or C.accent, "head")
 end

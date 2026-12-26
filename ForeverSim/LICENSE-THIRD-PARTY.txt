@@ -27,5 +27,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The Inter typeface (Fonts/) is copyright The Inter Project Authors, under the SIL Open Font
-License 1.1; the full text is in Fonts/OFL.txt.
+The Fredoka and Hanken Grotesk typefaces (Fonts/) are copyright their project authors, under
+the SIL Open Font License 1.1; the full texts are in Fonts/OFL-Fredoka.txt and
+Fonts/OFL-HankenGrotesk.txt.

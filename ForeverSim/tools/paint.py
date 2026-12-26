@@ -8,7 +8,8 @@ D=os.path.join(os.path.dirname(os.path.abspath(__file__)),"..")+"/";S=2;W,H=1366
 @lru_cache(None)
 def tex(n): return Image.open(D+"Media/"+n+".tga").convert("RGBA")
 @lru_cache(None)
-def font(b,s): return ImageFont.truetype(D+"Fonts/Inter-"+("SemiBold" if b else "Regular")+".ttf",round(s*S))
+def font(b,s): return ImageFont.truetype(D+"Fonts/"+{"2":"Fredoka-SemiBold","1":"HankenGrotesk-SemiBold"}.get(str(b),"HankenGrotesk-Regular")+".ttf",round(s*S))
+ART={"Grove","Wordmark","RingFrame","RunButton","Logo","Minimap","Icon"}
 @lru_cache(None)
 def game(i,grey):
     h=(int(float(i))*0.381966)%1; a=[int(255*x) for x in colorsys.hsv_to_rgb(h,.55 if not grey else 0,.62)]
@@ -28,17 +29,17 @@ def paint(src,out,box=None):
             if k=="solid": p=Image.new("RGBA",(w,h),col+(255,))
             else:
                 n=data.split("\\")[-1]
-                if "SpecSim" not in data:
+                if "ForeverSim" not in data:
                     p=game(str(sum(map(ord,n))),grey=="1").resize((w,h),Image.LANCZOS)
                     if col!=(255,255,255): p=Image.merge("RGBA",[c.point(lambda v,m=m:v*m//255) for c,m in zip(p.split()[:3],col)]+[p.getchannel("A")])
                 else:
                     q=tex(n); c=list(map(float,coord.split(","))); p=q.resize((w,h),Image.LANCZOS,box=(c[0]*q.width,c[2]*q.height,c[1]*q.width,c[3]*q.height))
-                    if n!="Logo": p=Image.merge("RGBA",[Image.new("L",(w,h),v) for v in col]+[p.getchannel("A")])
+                    if n not in ART: p=Image.merge("RGBA",[Image.new("L",(w,h),v) for v in col]+[p.getchannel("A")])
             if a<1: p.putalpha(p.getchannel("A").point(lambda v:int(v*a)))
             im.alpha_composite(p,(max(0,x0),max(0,y0)))
         else:
             data=re.sub(r"\|c[0-9a-fA-F]{8}|\|r","",data)
-            f=font(bold=="1",size); lines=data.split("\\n"); lh=size*1.2+(4 if len(lines)>1 else 0)
+            f=font(bold,size); lines=data.split("\\n"); lh=size*1.2+(4 if len(lines)>1 else 0)
             lay=Image.new("RGBA",im.size,(0,0,0,0)) if clip else im
             tmp=Image.new("RGBA",(int(max(1,(r-l)+400)*S),int((lh*len(lines)+10)*S)),col+(0,)); d=ImageDraw.Draw(tmp)
             y=H-t if eb=="0" else H-(t+b)/2-size*.6

@@ -2,8 +2,8 @@
 ## Title: Forever-Sim
 ## Notes: Simulates your character in the background: damage, threat or healing per second, where it comes from, what each stat is worth and what an item would gain or cost. Type /fsim.
 ## Author: Tsuda
-## Version: 0.1.0-dev21
-## IconTexture: Interface\Icons\INV_Misc_Dice_01
+## Version: 0.1.0-dev22
+## IconTexture: Interface\AddOns\ForeverSim\Media\Icon
 ## SavedVariablesPerCharacter: SpecSimDB
 
 Engine\Core.lua
