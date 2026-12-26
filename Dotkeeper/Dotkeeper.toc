@@ -2,12 +2,19 @@
 ## Title: Dotkeeper
 ## Notes: One key for your rotation, with a built-in cooldown per skill so a DoT is never recast before it has run its full length. Type /dot.
 ## Author: Tsuda
-## Version: 0.1.0-dev1
-## IconTexture: Interface\Icons\Ability_Hunter_Quickshot
+## Version: 0.2.0-dev1
+## IconTexture: Interface\AddOns\Dotkeeper\Media\Logo
+## AddonCompartmentFunc: Dotkeeper_OnCompartmentClick
 ## SavedVariablesPerCharacter: DotkeeperDB
 
 Planner.lua
 Core.lua
+Presets.lua
 Secure.lua
+Watch.lua
+Widgets.lua
 Bar.lua
 UI.lua
+Dialogs.lua
+Options.lua
+Guide.lua
