@@ -5,6 +5,9 @@ Usage: raidcheck.py <engine dir> <requests dir> <work dir> <build> [fights]
 """
 import copy, json, os, subprocess, sys
 
+# what the build is measured by: METRIC=threat for tanks, METRIC=hps for healers
+METRIC = __import__("os").environ.get("METRIC", "dps")
+
 ENGINE, REQ, WORK, BUILD = sys.argv[1:5]
 N = int(sys.argv[5]) if len(sys.argv) > 5 else 1000
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,7 +34,7 @@ def ref(tag, r):
     p = subprocess.run([BIN, "sim", "--request", rq, "--outfile", out], capture_output=True, cwd=ENGINE)
     if p.returncode != 0:
         return None
-    v = json.load(open(out))["result"]["raidMetrics"]["parties"][0]["players"][0]["dps"]["avg"]
+    v = json.load(open(out))["result"]["raidMetrics"]["parties"][0]["players"][0][METRIC]["avg"]
     os.remove(rq); os.remove(out)
     return v
 

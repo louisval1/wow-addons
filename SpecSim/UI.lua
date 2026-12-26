@@ -108,7 +108,7 @@ function NS.RunOptions(build, standard_talents)
   return o
 end
 
-local function Notes(result)
+local function Notes(result, build)
   local lines = {}
   if result.gear then
     lines[#lines + 1] = "Gear: " .. result.gear .. "."
@@ -117,6 +117,9 @@ local function Notes(result)
   end
   if result.talents then lines[#lines + 1] = "Talents: " .. result.talents .. "." end
   if result.raid then lines[#lines + 1] = "Raid: " .. result.raid .. "." end
+  if result.mine and build and build.role == "tank" then
+    lines[#lines + 1] = "Tank: your attack power, crit, hit and weapon are read. Armor, defense, dodge, parry and block are the standard character's."
+  end
   return table.concat(lines, "\n")
 end
 
@@ -185,12 +188,13 @@ local function ShowResult(result)
   local m = result.measures
   if m and build and build.role == "tank" then
     more = string.format(" %.0f damage dealt and %.0f damage taken per second.", m.dps or 0, m.dtps or 0)
-  elseif m and build and build.role == "healer" and m.overheal then
-    more = string.format(" %.0f%% of it was overhealing.", m.overheal * 100)
+  elseif build and build.role == "healer" then
+    more = " Heals that would only top up a full health bar are left out, by the usual share for each spell."
   end
-  ui.detail:SetText(string.format("Give or take %.1f, from %d fights of about two minutes on one raid boss%s.%s",
-    (result.err or 0) * 2, result.fights or 0, result.mine and ", with your stats" or ", standard character", more))
-  ui.notes:SetText(Notes(result))
+  ui.detail:SetText(string.format("Give or take %.1f, from %d fights of about %s minutes on one raid boss%s.%s",
+    (result.err or 0) * 2, result.fights or 0, build and build.role == "healer" and "three" or "two",
+    result.mine and ", with your stats" or ", standard character", more))
+  ui.notes:SetText(Notes(result, build))
   local rows = {}
   local first = result.spells and result.spells[1]
   for i, s in ipairs(result.spells or {}) do

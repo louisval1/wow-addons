@@ -42,8 +42,6 @@ NS.ClassNames = {
   ROGUE = "Rogue", WARRIOR = "Warrior", HUNTER = "Hunter", PALADIN = "Paladin",
 }
 
--- Not built yet, said in the window so it is clear they are coming.
-NS.Pending = { "Tanks and healers" }
 
 function NS.FindBuild(id)
   for _, b in ipairs(NS.Builds) do

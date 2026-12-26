@@ -8,6 +8,9 @@ Prints one line per talent string: reference DPS, SpecSim DPS and the gap.
 """
 import copy, json, os, random, re, subprocess, sys
 
+# what the build is measured by: METRIC=threat for tanks, METRIC=hps for healers
+METRIC = __import__("os").environ.get("METRIC", "dps")
+
 engine, requests, work, build = sys.argv[1:5]
 fights = int(sys.argv[5]) if len(sys.argv) > 5 else 500
 mode = sys.argv[6] if len(sys.argv) > 6 else "each"
@@ -61,7 +64,7 @@ for label, s in cases:
     if done.returncode != 0:
         print("%-20s %-34s reference refused" % (build, label))
         continue
-    ref = json.load(open(res))["result"]["raidMetrics"]["parties"][0]["players"][0]["dps"]["avg"]
+    ref = json.load(open(res))["result"]["raidMetrics"]["parties"][0]["players"][0][METRIC]["avg"]
     m = mine.get(s)
     if not m or m[0] == "ERROR":
         print("%-20s %-34s ref %8.1f  mine ERROR %s" % (build, label, ref, " ".join(m or [])[:160]))

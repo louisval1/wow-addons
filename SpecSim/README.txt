@@ -1,47 +1,75 @@
-SpecSim 0.1.0-dev5 (test build)
+SpecSim 0.1.0-dev6 (test build)
 ================================
 
-Simulates your damage inside the game, in the background, a few milliseconds per frame.
-It shows your DPS, where the damage comes from, what each stat is worth, and on item
-tooltips how much DPS an item would gain or cost you.
+Simulates your character inside the game, in the background, a few milliseconds per frame.
+It shows your damage, threat or healing per second, where it comes from, what each stat is
+worth, and what an item would gain or cost you.
+
+Nothing in this build has been run in the real game yet. See "Please check" at the end.
 
 Install
 -------
 Put every folder from the zip in World of Warcraft\_forever_\Interface\AddOns and restart
-the game: SpecSim itself, and the SpecSimGear_... folders. Those hold the item, enchant and
-set effects of one class each, and only your own class's is loaded, when it is first needed.
+the game: SpecSim itself, and the SpecSimGear_... folders. Those hold the item, enchant, set
+and talent tables of one class each, and only your own class's is loaded, when it is needed.
+If you had an older test build, delete its folders first.
 
 Use
 ---
-/specsim           open the window
-/specsim run       open it and start a run
-/specsim fights N  fights per measurement (default 400; more is steadier and slower)
-/specsim speed N   milliseconds of each frame the simulation may use (default 4)
-/specsim tooltip   turn the line on item tooltips on or off
-/specsim try LINK  measure the special effect of an item you do not wear (type
-                   "/specsim try ", shift-click the item, press Enter)
+/specsim              open the window
+/specsim run          open it and start a run
+/specsim rank         rank the damage builds of your class on your gear
+/specsim compare LINK simulate an item in place of what you wear (type "/specsim compare ",
+                      shift-click the item, press Enter). Shift + right-click on an item
+                      does the same.
+/specsim fights N     fights per measurement (default 400; more is steadier and slower)
+/specsim speed N      milliseconds of each frame the simulation may use (default 4)
+/specsim tooltip      turn the line on item tooltips on or off
+/specsim sheet        turn the item values on your character sheet on or off
+/specsim click        turn Shift + right-click comparing on or off
 
 Pick a build, press Run, wait for the bar. The run pauses while you are in combat.
 
+The tick boxes
+--------------
+Use my character      your stats, weapons and the special effects of your gear, in place of
+                      the build's standard character
+Use my talents        your own talent points, in place of the build's standard ones
+Raid buffs, Consumables, Boss debuffs
+                      ticked: the fight has the full usual set, whatever you have on you at
+                      the moment. Not ticked: that group is left out.
+
 Ready in this build
 -------------------
-Every damage build of all nine classes:
-Mage (Arcane, Fire, Frost), Priest (Shadow, Smite), Warlock (Affliction, Demonology,
-Destruction), Druid (Balance, Feral cat), Shaman (Elemental, Enhancement), Rogue
+Damage: Mage (Arcane, Fire, Frost), Priest (Shadow, Smite), Warlock (Affliction,
+Demonology, Destruction), Druid (Balance, Feral cat), Shaman (Elemental, Enhancement), Rogue
 (Assassination, Combat, Subtlety), Warrior (Arms, Fury), Hunter (Beast Mastery,
 Marksmanship, Survival in melee), Paladin (Retribution).
-Still to come: tanks and healers.
+Tanks: Protection Warrior, Protection Paladin, Feral (Bear) Druid. The main number is threat
+per second; damage dealt and damage taken per second are shown beside it.
+Healers: Holy Paladin, Holy Priest, Restoration Druid, Restoration Shaman. The main number
+is healing per second.
+Not built: Discipline Priest.
 
 How closely it was checked
 --------------------------
 Each build was run on the same standard character in this addon and in the reference
-engine it was rebuilt from, over thousands of fights. The gap is at most 0.5% for every
-build (hover a build in the window for its own number). That says the addon follows the
-reference; it does not say the reference matches the live game.
-The value of each stat was checked the same way: 119 pairs of build and stat (spell power,
-Intellect, Spirit, crit, hit, mana per 5, Strength, Agility, attack power) were raised in the
-reference engine and in the addon, and the DPS gained agrees for all of them. About 45
-pairs of build and item (trinkets, weapons with procs, enchants) agree within 0.6%.
+engine it was rebuilt from, over thousands of fights. Hover a build in the window for its
+own number. That says the addon follows the reference; it does not say the reference
+matches the live game.
+  Damage builds: within 0.5%.
+  Tanks: threat within 1%, damage taken within 1%. Protection Paladin's damage dealt is
+    2% high.
+  Healers: Holy Paladin, Holy Priest and Restoration Shaman within 1%. Restoration Druid
+    is 2.5% low.
+  Stat values: 119 pairs of damage build and stat agree with the reference. For tanks,
+    armor, Strength, Agility and block value were checked on Protection Warrior and agree.
+    Healer stat values were not checked one by one.
+  Items: about 45 pairs of build and item agree within 0.6%.
+  Raid tick boxes: every damage build within about 1% with one group off; up to 1.7% with
+    all three off (Survival Hunter 3%).
+  Talents: for most damage builds every single talent was moved in the reference and in
+    the addon and the two agree. Known gaps are listed under "Limits".
 
 What it simulates
 -----------------
