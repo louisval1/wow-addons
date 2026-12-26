@@ -6,7 +6,7 @@ local FX, B = E.effects, E.behaviors
 local US, INF = E.US, E.INF
 local landed = E.landed
 local OUT_CRIT = E.OUT_CRIT
-local random = math.random
+local random = E.random
 
 local function set(list)
   local s = {}

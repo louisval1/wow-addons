@@ -1,0 +1,92 @@
+-- Offline check of the whole addon: loads the files in .toc order against a small stand-in
+-- for the game's interface, opens the window, runs a job frame by frame and prints the result.
+-- Usage: lua5.1 tests/addon.lua [class] [build] [fights] [ms per frame]
+local root = arg[0]:match("^(.*)/tests/[^/]*$") or "."
+local class = arg[1] or "MAGE"
+local want_build = arg[2]
+local fights = tonumber(arg[3]) or 100
+local budget = tonumber(arg[4]) or 4
+
+local frames = {}
+local function widget()
+  local w = { scripts = {}, shown = true, text = '' }
+  return setmetatable(w, { __index = function(t, k)
+    local f
+    if k == "SetScript" or k == "HookScript" then f = function(self, name, fn) self.scripts[name] = fn end
+    elseif k == "GetScript" then f = function(self, name) return self.scripts[name] end
+    elseif k == "HasScript" then f = function() return true end
+    elseif k == "SetText" then f = function(self, text) self.text = text end
+    elseif k == "GetText" then f = function(self) return self.text end
+    elseif k == "Show" then f = function(self) self.shown = true; if self.scripts.OnShow then self.scripts.OnShow(self) end end
+    elseif k == "Hide" then f = function(self) self.shown = false end
+    elseif k == "IsShown" then f = function(self) return self.shown end
+    elseif k == "SetChecked" then f = function(self, v) self.checked = v end
+    elseif k == "GetChecked" then f = function(self) return self.checked end
+    elseif k == "CreateTexture" or k == "CreateFontString" then f = function() return widget() end
+    elseif k == "RegisterEvent" then f = function(self, ev) local e = rawget(self, 'events') or {}; rawset(self, 'events', e); e[ev] = true end
+    else f = function() end end
+    rawset(t, k, f)
+    return f
+  end })
+end
+function CreateFrame() local f = widget(); frames[#frames + 1] = f; return f end
+UIParent, GameTooltip, DEFAULT_CHAT_FRAME = widget(), widget(), widget()
+DEFAULT_CHAT_FRAME.AddMessage = function(_, msg) print("CHAT " .. msg) end
+UISpecialFrames, SlashCmdList = {}, {}
+tinsert = table.insert
+function debugprofilestop() return os.clock() * 1000 end
+function UnitClass() return class, class end
+function UnitAffectingCombat() return false end
+function GetSpellInfo(id) return "Spell#" .. id, nil, 1 end
+function GetItemInfo(id) return "Item#" .. tostring(id) end
+-- a character sheet: leave these out (nil) to check that the standard values are kept
+local sheet = os.getenv("SHEET")
+if sheet == "1" then
+  function GetSpellBonusDamage() return 400 end
+  function GetSpellCritChance() return 12 end
+  function GetSpellHitModifier() return 3 end
+  function UnitStat(_, i) return 0, i == 4 and 300 or 250 end
+  function UnitPowerMax() return 6000 end
+  function GetManaRegen() return 50, 30 end
+end
+
+local NS = {}
+for line in io.lines(root .. "/SpecSim.toc") do
+  local path = line:match("^([%w_\\%-]+%.lua)%s*$")
+  if path then
+    path = path:gsub("\\", "/")
+    assert(loadfile(root .. "/" .. path))("SpecSim", NS)
+  end
+end
+for _, f in ipairs(frames) do
+  if rawget(f, 'events') and f.events.ADDON_LOADED then f.scripts.OnEvent(f, "ADDON_LOADED", "SpecSim") end
+end
+for _, f in ipairs(frames) do
+  if rawget(f, 'events') and f.events.PLAYER_LOGIN then f.scripts.OnEvent(f, "PLAYER_LOGIN") end
+end
+if want_build then SpecSimDB.build = want_build end
+SlashCmdList.SPECSIM("fights " .. fights)
+SlashCmdList.SPECSIM("speed " .. budget)
+SlashCmdList.SPECSIM("run")
+local job = assert(NS.Runner.Job(), "no job started")
+local driver
+for _, f in ipairs(frames) do if f.scripts.OnUpdate then driver = f end end
+local slices, worst, t0 = 0, 0, os.clock()
+while NS.Runner.Job() do
+  local s = os.clock()
+  driver.scripts.OnUpdate(driver, 0.016)
+  local d = (os.clock() - s) * 1000
+  if d > worst then worst = d end
+  slices = slices + 1
+end
+local r = SpecSimDB.results[SpecSimDB.build]
+assert(r, "no result saved: " .. tostring(job.error))
+print(string.format("BUILD %s dps %.1f err %.2f fights %d frames %d worst_frame_ms %.2f total_s %.1f", SpecSimDB.build, r.dps,
+  r.err, r.fights, slices, worst, os.clock() - t0))
+for i = 1, math.min(5, #r.spells) do
+  print(string.format("  SPELL %s %.1f%%", r.spells[i].id, r.spells[i].share * 100))
+end
+for _, w in ipairs(r.weights) do
+  print(string.format("  STAT %-16s %+.3f +/- %.3f per %s", w.label, w.value, w.err * 2, w.unit))
+end
+print("STATUS " .. tostring(SpecSimFrame == nil and "window ok" or "window global set"))

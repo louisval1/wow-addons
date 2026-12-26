@@ -1,0 +1,113 @@
+-- SpecSim: a line on item tooltips with the DPS an item would gain or cost, from the stat
+-- values of the last run.
+local _, NS = ...
+
+-- item stat names the game reports -> the stat the simulation measured
+local MAP = {
+  ITEM_MOD_SPELL_POWER_SHORT = "SpellDamage", ITEM_MOD_SPELL_POWER = "SpellDamage",
+  ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = "SpellDamage", ITEM_MOD_SPELL_DAMAGE_DONE = "SpellDamage",
+  ITEM_MOD_INTELLECT_SHORT = "Intellect", ITEM_MOD_SPIRIT_SHORT = "Spirit",
+  ITEM_MOD_CRIT_SPELL_RATING_SHORT = "crit_rating", ITEM_MOD_CRIT_RATING_SHORT = "crit_rating",
+  ITEM_MOD_HIT_SPELL_RATING_SHORT = "hit_rating", ITEM_MOD_HIT_RATING_SHORT = "hit_rating",
+  ITEM_MOD_POWER_REGEN0_SHORT = "MP5", ITEM_MOD_MANA_REGENERATION_SHORT = "MP5",
+  ITEM_MOD_MANA_REGENERATION = "MP5",
+}
+
+local SLOTS = {
+  INVTYPE_HEAD = { 1 }, INVTYPE_NECK = { 2 }, INVTYPE_SHOULDER = { 3 }, INVTYPE_CHEST = { 5 },
+  INVTYPE_ROBE = { 5 }, INVTYPE_WAIST = { 6 }, INVTYPE_LEGS = { 7 }, INVTYPE_FEET = { 8 },
+  INVTYPE_WRIST = { 9 }, INVTYPE_HAND = { 10 }, INVTYPE_FINGER = { 11, 12 }, INVTYPE_TRINKET = { 13, 14 },
+  INVTYPE_CLOAK = { 15 }, INVTYPE_WEAPON = { 16, 17 }, INVTYPE_2HWEAPON = { 16 },
+  INVTYPE_WEAPONMAINHAND = { 16 }, INVTYPE_WEAPONOFFHAND = { 17 }, INVTYPE_HOLDABLE = { 17 },
+  INVTYPE_SHIELD = { 17 }, INVTYPE_RANGED = { 18 }, INVTYPE_RANGEDRIGHT = { 18 }, INVTYPE_THROWN = { 18 },
+  INVTYPE_RELIC = { 18 },
+}
+
+local function item_stats(link)
+  local raw
+  if C_Item and C_Item.GetItemStats then
+    local ok, t = pcall(C_Item.GetItemStats, link)
+    if ok then raw = t end
+  end
+  if not raw and GetItemStats then
+    local ok, t = pcall(GetItemStats, link)
+    if ok then raw = t end
+  end
+  return raw
+end
+
+-- DPS value of an item under the measured stat values.
+local function item_value(link, weights, sheet)
+  local raw = item_stats(link)
+  if not raw then return nil end
+  local crit_per, hit_per = NS.Stats.RatingPerPercent(sheet)
+  local total, counted = 0, false
+  for name, amount in pairs(raw) do
+    local key = MAP[name]
+    if key and type(amount) == "number" then
+      if key == "crit_rating" then
+        if weights.SpellCritPercent then total = total + weights.SpellCritPercent * amount / crit_per; counted = true end
+      elseif key == "hit_rating" then
+        if weights.SpellHitPercent then total = total + weights.SpellHitPercent * amount / hit_per; counted = true end
+      elseif weights[key] then
+        total = total + weights[key] * amount
+        counted = true
+      end
+    end
+  end
+  return total, counted
+end
+NS.ItemValue = item_value
+
+local function on_item(tip)
+  local db = NS.db
+  if not db or not db.tooltip then return end
+  local result = db.results and db.results[db.build]
+  if not result or not result.weights or #result.weights == 0 then return end
+  local build = NS.FindBuild(db.build)
+  if not build or build.class ~= NS.player_class then return end
+  local _, link = tip:GetItem()
+  if not link then return end
+  local _, _, _, _, _, _, _, _, equip = GetItemInfo(link)
+  local slots = equip and SLOTS[equip]
+  if not slots then return end
+  local weights = {}
+  for _, w in ipairs(result.weights) do weights[w.key] = w.value end
+  local value, counted = item_value(link, weights, result.sheet)
+  if not value then return end
+  -- against what is worn now; with two slots, against the weaker of the two
+  local worn
+  for _, slot in ipairs(slots) do
+    local current = GetInventoryItemLink("player", slot)
+    if current == link then return end
+    local v = current and item_value(current, weights, result.sheet) or 0
+    if v and (not worn or v < worn) then worn = v end
+  end
+  local change = value - (worn or 0)
+  if not counted and change == 0 then return end
+  local r, g, b = 0.62, 0.62, 0.62
+  if change > 0.05 then r, g, b = 0.5, 0.83, 0.36 elseif change < -0.05 then r, g, b = 1, 0.42, 0.35 end
+  tip:AddLine(string.format("SpecSim: %+.1f DPS against what you wear (%s)", change, build.name), r, g, b)
+  tip:Show()
+end
+
+local function hook(tip)
+  if tip and tip.HookScript and tip:HasScript("OnTooltipSetItem") then
+    tip:HookScript("OnTooltipSetItem", on_item)
+    return true
+  end
+end
+
+local loader = CreateFrame("Frame")
+loader:RegisterEvent("PLAYER_LOGIN")
+loader:SetScript("OnEvent", function()
+  local hooked = hook(GameTooltip)
+  hook(ItemRefTooltip)
+  hook(ShoppingTooltip1)
+  hook(ShoppingTooltip2)
+  if not hooked and TooltipDataProcessor and Enum and Enum.TooltipDataType then
+    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tip)
+      if tip == GameTooltip or tip == ItemRefTooltip then on_item(tip) end
+    end)
+  end
+end)

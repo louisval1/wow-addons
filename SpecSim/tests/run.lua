@@ -15,9 +15,9 @@ for _, f in ipairs({ "Engine/Core.lua", "Engine/APL.lua", "Engine/Common.lua", "
 end
 local spec = arg[1]
 local n = tonumber(arg[2]) or 1000
-math.randomseed(tonumber(arg[3]) or 12345)
+NS.Engine.seed(tonumber(arg[3]) or 12345)
 load("Data/" .. spec .. ".lua")
-local F = NS.Engine.new(NS.Data[spec])
+local F = NS.Engine.new(NS.Data[spec]())
 local t0 = os.clock()
 for i = 1, n do F:run_one() end
 local dt = os.clock() - t0

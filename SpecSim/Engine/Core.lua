@@ -10,7 +10,15 @@ local E = {}
 NS.Engine = E
 
 local INF = math.huge
-local floor, max, min, random = math.floor, math.max, math.min, math.random
+local floor, max, min = math.floor, math.max, math.min
+
+-- Own random numbers (Park-Miller): the game has no way to seed its own, and seeded runs let
+-- two gear sets be compared on the same luck.
+local rng_state = 20261226
+local function random()
+  rng_state = (rng_state * 48271) % 2147483647
+  return rng_state / 2147483647
+end
 local US = 1000000
 E.US, E.INF = US, INF
 
@@ -691,6 +699,8 @@ local function landed(res)
   return o == OUT_HIT or o == OUT_CRIT or o == OUT_GLANCE or o == OUT_BLOCK
 end
 E.landed = landed
+E.random = random
+function E.seed(n) rng_state = (floor(n) % 2147483646) + 1 end
 
 function Fight:deal_damage(sp, res, periodic)
   if self.now >= 0 then
@@ -1596,6 +1606,7 @@ function Fight:run_one()
   end
   if self.P.has_mana then self:schedule(start + 2 * US, PRI_REGEN, mana_tick) end
   local heap = self.heap
+  local steps = 0
   while true do
     local ev = heap[1]
     local next_t = ev and ev.t or INF
@@ -1610,6 +1621,12 @@ function Fight:run_one()
       if not ev.dead then
         if next_t > self.now then self:advance_to(next_t) end
         ev.fn(self, ev.a, ev.b, ev.c)
+      end
+      -- in game the fight runs inside a coroutine and pauses when its slice of the frame is used
+      local pause = self.pause
+      if pause then
+        steps = steps + 1
+        if steps >= 48 then steps = 0; pause() end
       end
     end
   end

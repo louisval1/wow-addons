@@ -5,7 +5,7 @@ local E = NS.Engine
 local FX = E.effects
 local US, INF = E.US, E.INF
 local landed = E.landed
-local random, max = math.random, math.max
+local random, max = E.random, math.max
 
 local function noop() end
 E.noop = noop

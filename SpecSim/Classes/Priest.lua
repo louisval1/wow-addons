@@ -4,7 +4,7 @@ NS = NS or _G.SpecSimNS
 local E = NS.Engine
 local FX, B = E.effects, E.behaviors
 local landed = E.landed
-local random = math.random
+local random = E.random
 local BATCH = E.BATCH
 
 E.agents.ClassPriest = {}

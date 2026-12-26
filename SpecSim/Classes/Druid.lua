@@ -5,7 +5,7 @@ local E = NS.Engine
 local FX, B = E.effects, E.behaviors
 local landed = E.landed
 local OUT_CRIT = E.OUT_CRIT
-local random = math.random
+local random = E.random
 local US, BATCH = E.US, E.BATCH
 
 E.agents.ClassDruid = {}
