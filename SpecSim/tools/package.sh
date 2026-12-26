@@ -8,6 +8,8 @@ out=${1:-/mnt/project-files/addons/SpecSim/}
 stage=$(mktemp -d)
 mkdir -p "$stage/SpecSim"
 cp SpecSim.toc README.txt LICENSE-THIRD-PARTY.txt "$stage/SpecSim/"
+# the look: fonts and shapes
+cp -r Fonts Media "$stage/SpecSim/"
 grep -E '\.lua[[:space:]]*$' SpecSim.toc | tr -d '\r' | while IFS= read -r line; do
   file=${line//\\//}
   mkdir -p "$stage/SpecSim/$(dirname "$file")"

@@ -345,9 +345,11 @@ function Armory.SlotName(slot)
   return "slot"
 end
 
--- Window ---------------------------------------------------------------------------------
+-- The gear panel ------------------------------------------------------------------------
+-- It lives in the panel that slides out of the main window (UI.lua): what you wear on the left,
+-- the items for the chosen slot on the right.
 local ui
-local ROWS, BEST = 17, 8
+local ROWS, ROW_H, BEST = 14, 22, 8
 local state = { slot = 16, offset = 0, filter = "", list = {}, sorted = false, note = "", picks = {} }
 Armory.state = state
 
@@ -371,13 +373,6 @@ function Armory.Pick(item)
   Armory.set_result, state.note = nil, ""
 end
 
-local function text(parent, font, r, g, b)
-  local t = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlightSmall")
-  if r then t:SetTextColor(r, g, b) end
-  t:SetJustifyH("LEFT")
-  return t
-end
-
 local function icon_of(id)
   local fn = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
   if type(fn) == "function" then
@@ -395,7 +390,7 @@ local function quality_color(id)
       if r then return r, g, b end
     end
   end
-  return 1, 1, 1
+  return 0.929, 0.945, 0.961
 end
 
 local function show_tip(owner, id)
@@ -417,7 +412,9 @@ local function rebuild_list()
 end
 
 function Armory.Refresh()
-  if not ui or not ui:IsShown() then return end
+  if not ui or not ui:IsVisible() then return end
+  local W = NS.W
+  local C = W.COLORS
   local db = NS.db
   local build = NS.FindBuild(db.build)
   -- another build, or a new result with new stat values: the list is made again
@@ -427,29 +424,31 @@ function Armory.Refresh()
     rebuild_list()
   end
   local own = build and build.class == NS.player_class
-  ui.title2:SetText(build and (build.name .. " " .. (NS.ClassNames[build.class] or "")) or "")
-  -- what you wear
+  -- what you wear, with your picks in their place
   for i, s in ipairs(SLOTS) do
     local row = ui.slots[i]
     local id, _, link = worn_in(s[1])
-    row.id = id
     local pick = state.picks[s[1]]
     local pushed_out = s[1] == 17 and state.picks[16] and state.picks[16][3] == "two"
+    row.id = pick and pick[1] or id
     if pick then
-      row.id = pick[1]
       row.icon:SetTexture(icon_of(pick[1]))
-      row.name:SetText("> " .. pick[2])
-      row.name:SetTextColor(0.45, 0.9, 0.45)
+      row.name:SetText(pick[2])
+      row.name:SetTextColor(unpack(W.GOOD))
     else
       row.icon:SetTexture(id and icon_of(id) or "Interface\\PaperDoll\\UI-Backpack-EmptySlot")
-      local name = link and link:match("%[(.-)%]") or (id and ("Item " .. id)) or "(empty)"
-      row.name:SetText(pushed_out and "(two-hander picked)" or name)
-      if id and not pushed_out then row.name:SetTextColor(quality_color(id)) else row.name:SetTextColor(0.5, 0.5, 0.5) end
+      local name = link and link:match("%[(.-)%]") or (id and ("Item " .. id)) or "Empty"
+      row.name:SetText(pushed_out and "Two-hander picked" or name)
+      if id and not pushed_out then row.name:SetTextColor(quality_color(id)) else row.name:SetTextColor(unpack(C.sub)) end
     end
-    row.fill:SetColorTexture(1, 0.82, 0.25, s[1] == state.slot and 0.3 or 0.05)
+    row.dot:SetShown(pick ~= nil)
+    local chosen = s[1] == state.slot
+    row.shape:SetColor(C.hover, chosen and 1 or 0)
+    row.mark:SetShown(chosen)
+    row.label:SetTextColor(unpack(chosen and C.text or C.sub))
   end
   -- the list for the chosen slot
-  ui.head:SetText(Armory.SlotName(state.slot) .. ": items you could wear")
+  ui.head:SetText(Armory.SlotName(state.slot))
   local store = build and Armory.results[build.id] and Armory.results[build.id][state.slot] or {}
   local unit = NS.Unit(build)
   for i = 1, ROWS do
@@ -460,18 +459,19 @@ function Armory.Refresh()
       row.item = item
       row.icon:SetTexture(icon_of(item[1]))
       local picked = state.picks[state.slot] and state.picks[state.slot][1] == item[1]
-      row.name:SetText((picked and "> " or "") .. item[2] .. (x.effect and " *" or ""))
+      row.name:SetText(item[2] .. (x.effect and " *" or ""))
       row.name:SetTextColor(quality_color(item[1]))
-      row.mark:SetShown(picked and true or false)
-      row.level:SetText(item[4])
+      row.shape:SetColor(picked and C.accent or C.hover, picked and 0.22 or (row.hovered and 1 or 0))
+      row.picked = picked
+      row.ilvl:SetText(item[4])
       local r = store[item[1]]
       if r then
-        local c = r.value > r.err * 2 and { 0.5, 0.83, 0.36 } or (r.value < -r.err * 2 and { 1, 0.42, 0.35 } or { 0.8, 0.8, 0.8 })
+        local c = r.value > r.err * 2 and W.GOOD or (r.value < -r.err * 2 and W.BAD or C.text)
         row.value:SetTextColor(c[1], c[2], c[3])
         row.value:SetText(string.format("%+.1f %s", r.value, unit))
       elseif x.estimate then
-        row.value:SetTextColor(0.62, 0.62, 0.62)
-        row.value:SetText(string.format("about %+.1f", x.estimate))
+        row.value:SetTextColor(unpack(C.sub))
+        row.value:SetText(string.format("about %+.0f", x.estimate))
       else
         row.value:SetText("")
       end
@@ -481,42 +481,40 @@ function Armory.Refresh()
       row:Hide()
     end
   end
+  ui.scroll:Set(state.offset, ROWS, #state.list)
   local job = NS.Runner.Job()
-  local note
-  if not own then
-    note = "Pick one of your own class's builds in the main window."
-  elseif state.missing then
-    note = "The item list for your class is not installed (the SpecSimGear folder of your class)."
-  elseif job then
-    note = string.format("Simulating: %d of %d fights.", job.done or 0, job.total or 0)
-  elseif state.note ~= "" then
-    note = state.note
-  elseif not state.sorted then
-    note = "Sorted by item level. Run a simulation with your character first, and the list is sorted by the gain each item should give."
-  else
-    note = "Click an item to pick it for the slot, in as many slots as you like, then press Simulate my picks. Grey numbers are quick guesses from your stat values; coloured ones were simulated. * has a special effect, which only a simulation counts."
-  end
-  ui.note:SetText(note)
+  local n = pick_count()
   ui.count:SetText(#state.list == 0 and "No items" or string.format("%d to %d of %d", state.offset + 1,
     math.min(state.offset + ROWS, #state.list), #state.list))
-  ui.best:SetText("Try the " .. math.min(BEST, math.max(1, #state.list)) .. " best")
-  local n = pick_count()
-  ui.run:SetText(n > 0 and ("Simulate my " .. n .. (n == 1 and " pick" or " picks")) or "Simulate my picks")
-  if n > 0 and not job then ui.run:Enable() ui.clear:Enable() else ui.run:Disable() if n == 0 then ui.clear:Disable() end end
+  ui.best:SetLabel("Try the " .. math.min(BEST, math.max(1, #state.list)) .. " best")
+  ui.best:Enable2(#state.list > 0 and not job)
+  ui.run:SetLabel(n > 0 and ("Simulate my " .. n .. (n == 1 and " pick" or " picks")) or "Simulate my picks")
+  ui.run:Enable2(n > 0 and not job)
+  ui.reset:Enable2(n > 0)
+  -- one line under the list: a problem, the progress, the result, or what to do next
   local r = Armory.set_result
-  if n == 0 then
-    ui.set:SetTextColor(0.7, 0.7, 0.7)
-    ui.set:SetText("Nothing picked. Click a slot, then an item, in as many slots as you like.")
-  elseif r and build and r.build == build.id then
-    local good = r.value > r.err * 2
-    local bad = r.value < -r.err * 2
-    ui.set:SetTextColor(good and 0.5 or (bad and 1 or 0.85), good and 0.83 or (bad and 0.42 or 0.85), good and 0.36 or (bad and 0.35 or 0.85))
-    ui.set:SetText(string.format("Your %s together: %+.1f %s, give or take %.1f.%s", r.count == 1 and "pick" or (r.count .. " picks"),
-      r.value, unit, r.err * 2, r.dtps and string.format(" Damage taken %+.1f per second.", r.dtps) or ""))
+  local line, color
+  if not own then
+    line, color = "This is not your class's build.", C.warn
+  elseif state.missing then
+    line, color = "The item list of your class is not installed (the SpecSimGear folder of your class).", C.warn
+  elseif job then
+    line, color = string.format("Simulating: %d of %d fights", job.done or 0, job.total or 0), C.sub
+  elseif state.note ~= "" then
+    line, color = state.note, C.warn
+  elseif n > 0 and r and build and r.build == build.id then
+    color = r.value > r.err * 2 and W.GOOD or (r.value < -r.err * 2 and W.BAD or C.text)
+    line = string.format("Your %s together: %+.1f %s, give or take %.1f.%s", r.count == 1 and "pick" or (r.count .. " picks"),
+      r.value, unit, r.err * 2, r.dtps and string.format(" Damage taken %+.1f per second.", r.dtps) or "")
+  elseif n > 0 then
+    line, color = n .. (n == 1 and " item picked." or " items picked.") .. " Simulate them together when you are ready.", C.text
+  elseif not state.sorted then
+    line, color = "Sorted by item level. After a run, the list is sorted by what each item should add.", C.sub
   else
-    ui.set:SetTextColor(1, 0.82, 0.25)
-    ui.set:SetText(n .. (n == 1 and " item picked" or " items picked") .. " (marked >). Press \"" .. ui.run:GetText() .. "\" to fight with them.")
+    line, color = "Click an item to pick it for the slot. Pick in as many slots as you like.", C.sub
   end
+  ui.result:SetText(line)
+  ui.result:SetTextColor(unpack(color))
 end
 
 local function simulate(items)
@@ -533,62 +531,41 @@ local function simulate_picks()
   Armory.Refresh()
 end
 
-local function build_window()
-  ui = CreateFrame("Frame", "SpecSimGearFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-  ui:SetSize(720, 540)
-  ui:SetPoint("CENTER", 60, -20)
-  ui:SetFrameStrata("DIALOG")
-  ui:SetToplevel(true)
-  ui:SetMovable(true)
-  ui:EnableMouse(true)
-  ui:RegisterForDrag("LeftButton")
-  ui:SetScript("OnDragStart", ui.StartMoving)
-  ui:SetScript("OnDragStop", ui.StopMovingOrSizing)
-  ui:SetClampedToScreen(true)
-  if ui.SetBackdrop then
-    ui:SetBackdrop({
-      bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-      edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 },
-    })
-    ui:SetBackdropColor(0.05, 0.05, 0.07, 0.97)
-    ui:SetBackdropBorderColor(0.6, 0.5, 0.25, 1)
-  else
-    local fill = ui:CreateTexture(nil, "BACKGROUND")
-    fill:SetAllPoints()
-    fill:SetColorTexture(0.05, 0.05, 0.07, 0.97)
-  end
-  tinsert(UISpecialFrames, "SpecSimGearFrame")
-  local title = text(ui, "GameFontNormalLarge", 1, 0.82, 0.25)
-  title:SetPoint("TOPLEFT", 16, -14)
-  title:SetText("SpecSim gear")
-  ui.title2 = text(ui, "GameFontHighlightSmall", 0.7, 0.7, 0.7)
-  ui.title2:SetPoint("LEFT", title, "RIGHT", 8, -1)
-  local close = CreateFrame("Button", nil, ui, "UIPanelCloseButton")
-  close:SetPoint("TOPRIGHT", -2, -2)
+-- Builds the panel inside `parent` (the inside of the slide-out panel), `width` by `height`.
+function Armory.Build(parent, width, height)
+  local W = NS.W
+  local C = W.COLORS
+  ui = CreateFrame("Frame", nil, parent)
+  ui:SetAllPoints()
+  local sub = W.Text(ui, 11, C.sub)
+  sub:SetPoint("TOPLEFT", 0, -28)
+  sub:SetText("What you wear. Pick a slot, then an item to try in it.")
 
-  local worn = text(ui, "GameFontNormal", 1, 0.82, 0.25)
-  worn:SetPoint("TOPLEFT", 16, -42)
-  worn:SetText("What you wear")
+  -- left: the slots
+  local SLOT_W, top = 220, 54
+  local slot_h = math.floor((height - top) / #SLOTS)
   ui.slots = {}
   for i, s in ipairs(SLOTS) do
     local row = CreateFrame("Button", nil, ui)
-    row:SetSize(250, 22)
-    row:SetPoint("TOPLEFT", 14, -60 - (i - 1) * 24)
-    row.fill = row:CreateTexture(nil, "BACKGROUND")
-    row.fill:SetAllPoints()
-    row.fill:SetColorTexture(1, 0.82, 0.25, 0.05)
-    row.label = text(row, "GameFontDisableSmall")
-    row.label:SetPoint("LEFT", 4, 0)
-    row.label:SetWidth(58)
+    row:SetSize(SLOT_W, slot_h - 2)
+    row:SetPoint("TOPLEFT", 0, -top - (i - 1) * slot_h)
+    row.shape = W.Shape(row, "Round", C.hover, 0, 6)
+    row.mark = row:CreateTexture(nil, "ARTWORK")
+    row.mark:SetColorTexture(unpack(C.accent))
+    row.mark:SetSize(2, slot_h - 12)
+    row.mark:SetPoint("LEFT", 0, 0)
+    row.label = W.Text(row, 10, C.sub)
+    row.label:SetPoint("LEFT", 8, 0)
+    row.label:SetWidth(62)
     row.label:SetText(s[2])
-    row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(18, 18)
-    row.icon:SetPoint("LEFT", 64, 0)
-    row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    row.name = text(row)
-    row.name:SetPoint("LEFT", 86, 0)
-    row.name:SetWidth(160)
+    row.icon = W.GameIcon(row, 18)
+    row.icon:SetPoint("LEFT", 70, 0)
+    row.name = W.Text(row, 11)
+    row.name:SetPoint("LEFT", 94, 0)
+    row.name:SetWidth(SLOT_W - 94 - 12)
     row.name:SetWordWrap(false)
+    row.dot = W.Icon(row, "Dot", 6, W.GOOD)
+    row.dot:SetPoint("RIGHT", -4, 0)
     row:SetScript("OnClick", function()
       state.slot, state.offset, state.note = s[1], 0, ""
       rebuild_list()
@@ -599,93 +576,53 @@ local function build_window()
     ui.slots[i] = row
   end
 
-  local X = 280
-  local divider = ui:CreateTexture(nil, "ARTWORK")
-  divider:SetColorTexture(0.6, 0.5, 0.25, 0.35)
-  divider:SetWidth(1)
-  divider:SetPoint("TOPLEFT", X - 8, -40)
-  divider:SetPoint("BOTTOMLEFT", X - 8, 12)
-  ui.head = text(ui, "GameFontNormal", 1, 0.82, 0.25)
-  ui.head:SetPoint("TOPLEFT", X, -42)
-  local find = text(ui, "GameFontDisableSmall")
-  find:SetPoint("TOPLEFT", X, -66)
-  find:SetText("Find by name:")
-  ui.search = CreateFrame("EditBox", nil, ui, "InputBoxTemplate")
-  ui.search:SetSize(130, 20)
-  ui.search:SetPoint("LEFT", find, "RIGHT", 10, 0)
-  ui.search:SetAutoFocus(false)
+  -- right: the items for the chosen slot
+  local X = SLOT_W + 14
+  local LIST_W = width - X
+  ui.head = W.Text(ui, 13, C.text, true)
+  ui.head:SetPoint("TOPLEFT", X, -top - 2)
+  ui.search = W.Field(ui, LIST_W - 80, 12)
+  ui.search:SetPoint("TOPLEFT", X + 80, -top + 4)
   ui.search:SetScript("OnTextChanged", function(self)
     state.filter, state.offset = self:GetText() or "", 0
     rebuild_list()
     Armory.Refresh()
   end)
   ui.search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-  ui.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-  ui.run = CreateFrame("Button", nil, ui, "UIPanelButtonTemplate")
-  ui.run:SetSize(150, 22)
-  ui.run:SetPoint("TOPRIGHT", -16, -62)
-  ui.run:SetScript("OnClick", simulate_picks)
-  ui.clear = CreateFrame("Button", nil, ui, "UIPanelButtonTemplate")
-  ui.clear:SetSize(110, 20)
-  ui.clear:SetPoint("TOPRIGHT", -16, -92 - ROWS * 20)
-  ui.clear:SetText("Reset to worn")
-  ui.clear:SetScript("OnClick", function()
-    state.picks, Armory.set_result, state.note = {}, nil, ""
-    Armory.Refresh()
-  end)
-  ui.best = CreateFrame("Button", nil, ui, "UIPanelButtonTemplate")
-  ui.best:SetSize(100, 20)
-  ui.best:SetPoint("RIGHT", ui.clear, "LEFT", -6, 0)
-  ui.best:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:SetText("Try the best one by one")
-    GameTooltip:AddLine("Fights with each of the top items of this list on its own, and writes the real change beside each. Your picks stay as they are.", 1, 1, 1, true)
-    GameTooltip:Show()
-  end)
-  ui.best:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  ui.best:SetScript("OnClick", function()
-    local items = {}
-    for i = 1, math.min(BEST, #state.list) do items[i] = state.list[i].item end
-    simulate(items)
-  end)
+  ui.search.hint = W.Text(ui.search, 11, C.sub)
+  ui.search.hint:SetPoint("LEFT", 9, 0)
+  ui.search.hint:SetText("Find by name")
+  ui.search:HookScript("OnTextChanged", function(self) self.hint:SetShown((self:GetText() or "") == "") end)
 
-  ui.rows = {}
+  local list_top = top + 34
   local list = CreateFrame("Frame", nil, ui)
-  list:SetPoint("TOPLEFT", X - 2, -90)
-  list:SetSize(426, ROWS * 20)
+  list:SetPoint("TOPLEFT", X, -list_top)
+  list:SetSize(LIST_W, ROWS * ROW_H)
   list:EnableMouseWheel(true)
-  list:SetScript("OnMouseWheel", function(_, direction)
-    local top = math.max(0, #state.list - ROWS)
-    state.offset = math.max(0, math.min(top, state.offset - direction * 3))
+  local function scroll_to(at)
+    state.offset = math.max(0, math.min(math.max(0, #state.list - ROWS), at))
     Armory.Refresh()
-  end)
+  end
+  list:SetScript("OnMouseWheel", function(_, direction) scroll_to(state.offset - direction * 3) end)
+  ui.scroll = W.ScrollBar(list, ROWS * ROW_H, scroll_to)
+  ui.scroll:SetPoint("TOPRIGHT", 0, 0)
+  ui.rows = {}
   for i = 1, ROWS do
     local row = CreateFrame("Button", nil, list)
-    row:SetSize(426, 19)
-    row:SetPoint("TOPLEFT", 0, -(i - 1) * 20)
-    local fill = row:CreateTexture(nil, "BACKGROUND")
-    fill:SetAllPoints()
-    fill:SetColorTexture(1, 1, 1, i % 2 == 0 and 0.04 or 0)
-    local glow = row:CreateTexture(nil, "HIGHLIGHT")
-    glow:SetAllPoints()
-    glow:SetColorTexture(1, 0.82, 0.25, 0.15)
-    row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(16, 16)
-    row.icon:SetPoint("LEFT", 2, 0)
-    row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    row.name = text(row)
-    row.name:SetPoint("LEFT", 22, 0)
-    row.name:SetWidth(262)
+    row:SetSize(LIST_W - 12, ROW_H - 2)
+    row:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_H)
+    row.shape = W.Shape(row, "Round", C.hover, 0, 5)
+    row.icon = W.GameIcon(row, 16)
+    row.icon:SetPoint("LEFT", 4, 0)
+    row.name = W.Text(row, 11)
+    row.name:SetPoint("LEFT", 26, 0)
+    row.name:SetWidth(LIST_W - 12 - 26 - 24 - 74)
     row.name:SetWordWrap(false)
-    row.mark = row:CreateTexture(nil, "BORDER")
-    row.mark:SetAllPoints()
-    row.mark:SetColorTexture(0.3, 0.85, 0.3, 0.22)
-    row.mark:Hide()
-    row.level = text(row, "GameFontDisableSmall")
-    row.level:SetPoint("LEFT", 290, 0)
-    row.level:SetWidth(24)
-    row.value = text(row)
-    row.value:SetPoint("RIGHT", -4, 0)
+    row.ilvl = W.Text(row, 10, C.sub)
+    row.ilvl:SetPoint("RIGHT", -76, 0)
+    row.ilvl:SetJustifyH("RIGHT")
+    row.value = W.Text(row, 11, C.sub, true)
+    row.value:SetPoint("RIGHT", -6, 0)
     row.value:SetJustifyH("RIGHT")
     row:SetScript("OnClick", function(self)
       if self.item then
@@ -693,38 +630,63 @@ local function build_window()
         Armory.Refresh()
       end
     end)
-    row:SetScript("OnEnter", function(self) if self.item then show_tip(self, self.item[1]) end end)
-    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    row:SetScript("OnEnter", function(self)
+      self.hovered = true
+      if not self.picked then self.shape:SetColor(C.hover, 1) end
+      if self.item then show_tip(self, self.item[1]) end
+    end)
+    row:SetScript("OnLeave", function(self)
+      self.hovered = false
+      if not self.picked then self.shape:SetColor(C.hover, 0) end
+      GameTooltip:Hide()
+    end)
     ui.rows[i] = row
   end
-  ui.count = text(ui, "GameFontDisableSmall")
-  ui.count:SetPoint("TOPLEFT", X, -94 - ROWS * 20)
-  ui.note = text(ui, "GameFontHighlightSmall", 0.7, 0.7, 0.7)
-  ui.set = text(ui, "GameFontHighlight")
-  ui.set:SetPoint("TOPLEFT", X, -116 - ROWS * 20)
-  ui.set:SetWidth(424)
-  ui.set:SetHeight(28)
-  ui.set:SetJustifyV("TOP")
-  ui.note = text(ui, "GameFontHighlightSmall", 0.7, 0.7, 0.7)
-  ui.note:SetPoint("TOPLEFT", X, -148 - ROWS * 20)
-  ui.note:SetWidth(424)
-  ui.note:SetHeight(40)
-  ui.note:SetJustifyV("TOP")
-  ui:Hide()
+  local y = list_top + ROWS * ROW_H + 6
+  ui.count = W.Text(ui, 10, C.sub)
+  ui.count:SetPoint("TOPLEFT", X, -y)
+  local legend = W.Text(ui, 10, C.sub)
+  legend:SetPoint("TOPRIGHT", 0, -y)
+  legend:SetText("* effect counts once simulated")
+  ui.result = W.Text(ui, 11, C.sub)
+  ui.result:SetPoint("TOPLEFT", X, -y - 18)
+  ui.result:SetWidth(LIST_W)
+
+  ui.run = W.Button(ui, "Simulate my picks", LIST_W, "main", simulate_picks)
+  ui.run:SetHeight(32)
+  ui.run:SetPoint("BOTTOMLEFT", X, 36)
+  local half = (LIST_W - 6) / 2
+  ui.reset = W.Button(ui, "Reset to worn", half, "plain", function()
+    state.picks, Armory.set_result, state.note = {}, nil, ""
+    Armory.Refresh()
+  end)
+  ui.reset:SetPoint("BOTTOMLEFT", X, 0)
+  W.Tip(ui.reset, "Reset to worn", "Takes every pick back: each slot shows what you wear again.")
+  ui.best = W.Button(ui, "Try the 8 best", half, "plain", function()
+    local items = {}
+    for i = 1, math.min(BEST, #state.list) do items[i] = state.list[i].item end
+    simulate(items)
+  end)
+  ui.best:SetPoint("LEFT", ui.reset, "RIGHT", 6, 0)
+  W.Tip(ui.best, "Try the best one by one",
+    "Fights with each of the top items of this list on its own, and writes the real change beside each. Your picks stay as they are.")
+
   ui:SetScript("OnShow", function()
     rebuild_list()
     Armory.Refresh()
   end)
   ui:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
   ui:SetScript("OnEvent", function()
-    if ui:IsShown() then
+    if ui:IsVisible() then
       rebuild_list()
       Armory.Refresh()
     end
   end)
+  return ui
 end
 
+-- Kept for the slash command and older callers: opens or closes the gear panel.
 function Armory.Toggle()
-  if not ui then build_window() end
-  if ui:IsShown() then ui:Hide() else ui:Show() end
+  if NS.Window then NS.Window():Show() end
+  if NS.OpenDrawer then NS.OpenDrawer("gear") end
 end

@@ -167,7 +167,7 @@ end
 -- share one path: the game's handler for modified clicks on an item, and the mouse itself with
 -- the item whose tooltip is up at that moment. Whichever comes first within half a second wins.
 Compare.seen = { hook = false, mouse = false, last = "nothing yet" }
-local last_at = 0
+local last_at = -10
 
 local function try(link, from)
   local db = NS.db

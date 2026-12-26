@@ -1,4 +1,4 @@
-SpecSim 0.1.0-dev12 (test build)
+SpecSim 0.1.0-dev13 (test build)
 ================================
 
 Simulates your character inside the game, in the background, a few milliseconds per frame.
@@ -22,7 +22,7 @@ Use
 /specsim compare LINK simulate an item in place of what you wear (type "/specsim compare ",
                       shift-click the item, press Enter). Shift + right-click on an item
                       does the same.
-/specsim gear         open the gear window (also the Gear button)
+/specsim gear         slide the gear panel out of the window (also the Gear button)
 /specsim fights N     fights per measurement (default 400; more is steadier and slower)
 /specsim speed N      milliseconds of each frame the simulation may use (default 4)
 /specsim tooltip      turn the line on item tooltips on or off
@@ -41,7 +41,8 @@ the special effects of your gear and your talent points.
 Raid buffs, Consumables, Boss debuffs
                       ticked: the fight has the full usual set, whatever you have on you at
                       the moment. Not ticked: that group is left out.
-Choose                beside each of those three: the list of what is in the group. Untick
+Choose                beside each of those three: slides a panel out of the right side of
+                      the window with the list of what is in the group. Untick
                       single buffs, consumables or debuffs to leave only those out.
                       In the Consumables list every kind names what is used (which flask,
                       which food, which potion, each elixir). "Change" lists the others of
@@ -49,12 +50,14 @@ Choose                beside each of those three: the list of what is in the gro
                       standard set leaves empty are listed as "none" and can be filled.
                       The choices are kept between sessions.
 
-The gear window (Gear button, or /specsim gear)
------------------------------------------------
+The gear panel (Gear button, or /specsim gear)
+----------------------------------------------
+There is one window. Gear and the three lists slide out of its right side as a panel, and the
+same button, or the X on the panel, slides it back in.
 Left: what you wear in each slot. Click a slot to list the items your class can use there
 (item level 45 and up), best first by the stat values of your last run. Type in the search
 box to find one by name. Click an item to pick it for that slot (click it again to take it
-back); the pick shows on the left, marked ">". Pick in as many slots as you like, then press
+back); the pick shows on the left in green, with a dot. Pick in as many slots as you like, then press
 "Simulate my picks": one run fights with all of them in place of what you wear, and the
 result is written under the list. "Reset to worn" puts every slot back to what you wear. "Try the 8 best" fights with
 each of the top items of the list on its own and writes the real change beside each.

@@ -1,55 +1,36 @@
 -- SpecSim: the window (/specsim), the slash command and the saved settings.
+-- One window: a sidebar with the fight setup, the result beside it, and a panel that slides out
+-- of its right edge for the gear and for the lists of buffs, consumables and debuffs.
 local ADDON, NS = ...
+local W = NS.W
+local C = W.COLORS
 
-local WIDTH = 772
-local LEFT, LEFT_W, RIGHT, RIGHT_W = 16, 300, 334, 422
-local GOLD, GREY, GREEN, RED = { 1, 0.82, 0.25 }, { 0.62, 0.62, 0.62 }, { 0.5, 0.83, 0.36 }, { 1, 0.42, 0.35 }
+local WIN_W, WIN_H, SIDE_W, PAD = 720, 600, 236, 22
+local SIDE_IN = SIDE_W - 32                 -- what fits between the sidebar's margins
+local MAIN_W = WIN_W - SIDE_W - PAD * 2     -- the width of the result cards
+local DRAWER_W, TUCK = 540, 24              -- the slide-out panel, and how much of it stays under the window
+local CARDS_TOP, CARD_GAP = 162, 10
 local SPELL_ROWS, STAT_ROWS = 9, 13
-local TANK_SPELL_ROWS = 5   -- tanks have more stats to show, so fewer spells
+local SPELL_H, STAT_H = 20, 17
+local PICK_ROWS, PICK_H = 20, 22
 local ui, db
 local player_class
 local view = "result"   -- or "rank": the ranking of your builds takes the place of the damage table
 local ranking            -- a ranking in progress: { queue = { build, ... }, rows = {} }
-local Refresh, ShowPick, pick_ui
+local Refresh, ShowPick, OpenDrawer
+local pick = { group = false, kind = false }   -- what the list in the panel shows
 
 local DEFAULTS = {
   fights = 400, budget = 4, my_stats = true, my_talents = true, tooltip = true, sheet_values = true, click = true,
   results = {},
 }
 
-local function Print(msg) DEFAULT_CHAT_FRAME:AddMessage("|cffffd040SpecSim|r: " .. msg) end
+local function Print(msg) DEFAULT_CHAT_FRAME:AddMessage("|cffa6d86eSpecSim|r: " .. msg) end
 NS.Print = Print
-NS.ShowPick = function(group) ShowPick(group) return pick_ui end
 
 -- What a build's main number is called.
 local UNITS = { damage = "DPS", tank = "TPS", healer = "HPS" }
-local UNIT_WORDS = { damage = "damage per second", tank = "threat per second", healer = "healing per second" }
 function NS.Unit(build) return UNITS[build and build.role or "damage"] or "DPS" end
-
-local function Fill(frame, r, g, b, a, layer)
-  local t = frame:CreateTexture(nil, layer or "BACKGROUND")
-  t:SetAllPoints()
-  t:SetColorTexture(r, g, b, a or 1)
-  return t
-end
-
-local function Text(parent, font, color)
-  local t = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlight")
-  if color then t:SetTextColor(color[1], color[2], color[3]) end
-  t:SetJustifyH("LEFT")
-  return t
-end
-
-local function Tip(frame, title, body)
-  frame:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText(title)
-    local text = type(body) == "function" and body() or body
-    if text then GameTooltip:AddLine(text, 1, 1, 1, true) end
-    GameTooltip:Show()
-  end)
-  frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
-end
 
 local function Pretty(text)
   text = tostring(text):gsub("_", " ")
@@ -129,31 +110,40 @@ local function Notes(result, build)
   return table.concat(lines, "\n")
 end
 
-local function ShowRows(list, header)
+-- The two cards share the room under the headline: the stats get what they need, the spells the rest.
+local function PlaceCards(stat_rows, spell_count)
+  local room = WIN_H - CARDS_TOP - 36 - CARD_GAP
+  stat_rows = math.max(1, math.min(STAT_ROWS, stat_rows or 6))
+  local stats_h = 42 + stat_rows * STAT_H
+  local spell_rows = math.max(3, math.min(SPELL_ROWS, math.floor((room - stats_h - 42) / SPELL_H)))
+  -- the card is as tall as its rows, so no card has an empty half
+  local spells_h = 46 + math.max(2, math.min(spell_rows, spell_count or spell_rows)) * SPELL_H
+  ui.card1:SetHeight(spells_h)
+  ui.card2:ClearAllPoints()
+  ui.card2:SetPoint("TOPLEFT", ui.card1, "BOTTOMLEFT", 0, -CARD_GAP)
+  ui.card2:SetHeight(stats_h)
+  return spell_rows
+end
+
+local function ShowRows(list, header, limit)
   ui.head:SetText(header)
   for i, row in ipairs(ui.spells) do
-    local s = list[i]
+    local s = i <= (limit or SPELL_ROWS) and list[i] or nil
     if s then
       row.icon:SetTexture(s.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
       row.name:SetText(s.name)
-      row.bar:SetWidth(math.max(1, 150 * s.share))
+      row.bar:SetWidth(math.max(6, row.track_w * math.min(1, s.share)))
       row.value:SetText(s.value)
       row:Show()
     else
       row:Hide()
     end
   end
+  ui.empty:SetShown(#list == 0)
 end
 
--- Where the stat list starts: `fewer` spell rows higher than usual.
-local function PlaceStats(fewer)
-  local y = ui.stats_y + (fewer or 0) * 19
-  ui.head2:ClearAllPoints()
-  ui.head2:SetPoint("TOPLEFT", ui.stats_x, y)
-  for i, row in ipairs(ui.stats) do
-    row:ClearAllPoints()
-    row:SetPoint("TOPLEFT", ui.stats_x, y - 18 - (i - 1) * 17)
-  end
+local function HideStats()
+  for _, row in ipairs(ui.stats) do row:Hide() end
 end
 
 local function ShowRanking()
@@ -163,33 +153,41 @@ local function ShowRanking()
   for _, x in ipairs(r and r.rows or {}) do
     local b = NS.FindBuild(x.build)
     rows[#rows + 1] = {
-      name = (b and b.name or x.build) .. (x.build == db.build and "  (chosen)" or ""),
+      name = (b and b.name or x.build) .. (x.build == db.build and "  (yours)" or ""),
       icon = "Interface\\Icons\\INV_Misc_Dice_01", share = top > 0 and x.dps / top or 0,
       value = string.format("%.0f DPS", x.dps),
     }
   end
+  ui.card2:Hide()
+  ui.card1:SetHeight(42 + math.max(3, #rows) * SPELL_H)
   ShowRows(rows, "Your damage builds, ranked on your gear")
-  ui.dps:SetText("")
-  ui.detail:SetText(ranking and "Ranking: each build is simulated in turn."
-    or "Each build with its own standard talents and rotation, on your stats and gear. Click a build to see it.")
+  ui.empty:Hide()
+  ui.dps:SetText("Ranking")
+  ui.unit:SetText("")
+  ui.detail:SetText(ranking and "Each build is simulated in turn."
+    or "Each build with its own standard talents and rotation, on your stats and gear.")
   ui.notes:SetText("")
-  for _, row in ipairs(ui.stats) do row:Hide() end
-  ui.head2:SetText("")
+  HideStats()
 end
 
 local function ShowResult(result)
   local build = CurrentBuild()
   local unit = NS.Unit(build)
+  ui.card2:Show()
   ui.head2:SetText("What each stat is worth")
+  local spell_header = build and build.role == "healer" and "Healing by spell" or "Damage by spell"
   if not result then
-    ui.dps:SetText("")
-    ui.detail:SetText("Press Run to simulate this build.")
+    ui.dps:SetText("No result yet")
+    ui.unit:SetText("")
+    ui.detail:SetText("Press Run to simulate your character in this spec.")
     ui.notes:SetText("")
-    ShowRows({}, "Damage by spell")
-    for _, row in ipairs(ui.stats) do row:Hide() end
+    ShowRows({}, spell_header, PlaceCards(6, 2))
+    HideStats()
+    ui.empty2:Show()
     return
   end
-  ui.dps:SetText(string.format("%.0f %s", result.dps, unit))
+  ui.dps:SetText(string.format("%.0f", result.dps))
+  ui.unit:SetText(unit)
   local more = ""
   local m = result.measures
   if m and build and build.role == "tank" then
@@ -197,9 +195,8 @@ local function ShowResult(result)
   elseif build and build.role == "healer" then
     more = " Overhealing is left out."
   end
-  ui.detail:SetText(string.format("Give or take %.1f. %d fights of about %s minutes on one raid boss%s.%s",
-    (result.err or 0) * 2, result.fights or 0, build and build.role == "healer" and "three" or "two",
-    result.mine and ", with your stats" or ", standard character", more))
+  ui.detail:SetText(string.format("Give or take %.1f. %d fights of about %s minutes on one raid boss.%s",
+    (result.err or 0) * 2, result.fights or 0, build and build.role == "healer" and "three" or "two", more))
   ui.notes:SetText(Notes(result, build))
   local rows = {}
   local first = result.spells and result.spells[1]
@@ -208,32 +205,29 @@ local function ShowResult(result)
     rows[i] = { name = name, icon = icon, share = s.share / math.max(first.share, 0.0001), value = string.format("%.1f%%", s.share * 100) }
   end
   local tank = build and build.role == "tank"
-  if tank then
-    for i = #rows, TANK_SPELL_ROWS + 1, -1 do rows[i] = nil end
-  end
-  PlaceStats(tank and SPELL_ROWS - TANK_SPELL_ROWS or 0)
-  ShowRows(rows, build and build.role == "healer" and "Healing by spell" or "Damage by spell")
+  local weights = result.weights or {}
+  ShowRows(rows, spell_header, PlaceCards(#weights, #rows))
+  ui.empty2:SetShown(#weights == 0)
   local listed = NS.Stats.List(build)
   local top, top_name = 0, nil
-  for _, w in ipairs(result.weights or {}) do
+  for _, w in ipairs(weights) do
     if w.key == "SpellDamage" or w.key == "HealingPower" then top, top_name = w.value, w.label:lower() end
   end
   if top == 0 then
-    for _, w in ipairs(result.weights or {}) do
+    for _, w in ipairs(weights) do
       if w.key == "AttackPower" then top, top_name = w.value, "attack power" end
     end
   end
   for i, row in ipairs(ui.stats) do
-    local w = result.weights and result.weights[i]
+    local w = weights[i]
     if w then
       row.name:SetText(w.label)
-      local color = w.value > w.err * 2 and GREEN or GREY
+      local color = w.value > w.err * 2 and W.GOOD or C.sub
       row.value:SetTextColor(color[1], color[2], color[3])
       row.value:SetText(string.format("%+.2f %s per %s", w.value, unit, w.unit))
       if tank and w.dtps and listed[i] and listed[i].key == w.key and listed[i].defense then
         -- a defensive stat: what counts is the damage it takes off the boss's swings
-        local better = w.dtps < 0
-        local c = better and GREEN or GREY
+        local c = w.dtps < 0 and W.GOOD or C.sub
         row.value:SetTextColor(c[1], c[2], c[3])
         row.value:SetText(string.format("%+.2f damage taken per %s", w.dtps, w.unit))
         row.ratio:SetText("")
@@ -269,58 +263,36 @@ local function MySpec()
 end
 local function ForgetSpec() my_spec_known = false end
 
+-- The spec buttons: only the spec your talents are in (two where one tree has two builds, such as
+-- Feral cat and bear); every build of your class while the talents cannot tell.
 local function Layout()
-  -- builds: your own class first, the others only when asked for
-  local shown = 0
-  local function place(b, show)
-    if show then
-      b:ClearAllPoints()
-      b:SetPoint("TOPLEFT", LEFT + (shown % 3) * 100, -44 - math.floor(shown / 3) * 25)
-      b:Show()
-      shown = shown + 1
-    else
-      b:Hide()
-    end
-  end
-  -- only the spec your talents are in (two buttons where one tree has two builds, such as
-  -- Feral cat and bear); every build of your class while the talents cannot tell
   local tree = MySpec()
   local any = false
   for _, b in ipairs(ui.builds) do
     if Own(b.build) and b.build.tree == tree then any = true end
   end
+  local shown = {}
   for _, b in ipairs(ui.builds) do
-    place(b, Own(b.build) and (not any or b.build.tree == tree))
+    if Own(b.build) and (not any or b.build.tree == tree) then shown[#shown + 1] = b else b:Hide() end
   end
   -- a character of a class with no build yet would see nothing: then every build is listed
-  if shown == 0 then
-    for _, b in ipairs(ui.builds) do place(b, true) end
+  if #shown == 0 then
+    for _, b in ipairs(ui.builds) do shown[#shown + 1] = b end
   end
-  local y = -44 - math.ceil(shown / 3) * 25 - 2
-  local function put(frame, height, x)
-    frame:ClearAllPoints()
-    frame:SetPoint("TOPLEFT", x or (LEFT - 4), y)
-    y = y - height
+  local per_row = math.min(2, #shown)
+  local width = (SIDE_IN - (per_row - 1) * 4) / per_row
+  for i, b in ipairs(shown) do
+    b:SetSize(width, 26)
+    b:ClearAllPoints()
+    b:SetPoint("TOPLEFT", 16 + ((i - 1) % per_row) * (width + 4), -72 - math.floor((i - 1) / per_row) * 30)
+    b:SetShown(i <= 6)
   end
-  y = y - 4
-  -- always your own character and talents: no boxes for them
-  ui.mine:Hide()
-  ui.talents:Hide()
-  put(ui.raid.buffs, 22)
-  put(ui.raid.consumables, 22)
-  put(ui.raid.debuffs, 26)
-  ui.run:ClearAllPoints()
-  ui.run:SetPoint("TOPLEFT", LEFT, y)
-  ui.rank:ClearAllPoints()
-  ui.rank:SetPoint("LEFT", ui.run, "RIGHT", 8, 0)
-  ui.gear:ClearAllPoints()
-  ui.gear:SetPoint("LEFT", ui.rank, "RIGHT", 8, 0)
-  y = y - 32
-  put(ui.progress, 10, LEFT)
-  put(ui.status, 18, LEFT)
-  put(ui.sheet, 92, LEFT)
-  put(ui.hint, 30, LEFT)
-  ui:SetHeight(math.max(-y + 14, 500))
+  -- one spec needs no button: its name stands alone
+  local single = #shown == 1
+  if single then shown[1]:Hide() end
+  ui.spec:SetShown(single)
+  ui.setup:ClearAllPoints()
+  ui.setup:SetPoint("TOPLEFT", 0, single and -84 or (-78 - math.min(3, math.ceil(#shown / per_row)) * 30))
 end
 
 function Refresh(status)
@@ -338,44 +310,46 @@ function Refresh(status)
   end
   local build = CurrentBuild()
   for _, b in ipairs(ui.builds) do
-    local chosen = b.build.id == db.build
-    b.fill:SetColorTexture(1, 0.82, 0.25, chosen and 0.35 or 0.08)
-    local own = Own(b.build)
-    b.label:SetTextColor(own and 1 or 0.75, own and 1 or 0.75, own and 1 or 0.75)
-    -- another class's build says whose it is: "Holy (Priest)"
-    b.label:SetText(own and b.build.name or (b.build.name .. " (" .. (NS.ClassNames[b.build.class] or "?") .. ")"))
+    b.chosen = b.build.id == db.build
+    b:Paint()
   end
+  ui.spec:SetText(build and build.name or "")
+  ui.class:SetText(build and (NS.ClassNames[build.class] or "") or "")
   Layout()
   local own = Own(build)
-  ui.mine:SetChecked(db.my_stats and own)
-  ui.talents:SetChecked(db.my_talents and own)
-  for _, box in ipairs({ ui.mine, ui.talents }) do
-    if own then box:Enable() else box:Disable() end
-    box.label:SetTextColor(own and 1 or 0.5, own and 1 or 0.5, own and 1 or 0.5)
-  end
-  for id, box in pairs(ui.raid) do
-    box:SetChecked(db.raid[id])
-    -- how many of the group are left out one by one, and the button that opens their list
+  for id, row in pairs(ui.raid) do
+    row.check:SetOn(db.raid[id])
+    -- how many of the group are left out or changed, and the button that opens their list
     local left_out, members = 0, build and NS.Raid.Members(build.id, id) or {}
     for _, m in ipairs(members) do
       if db.raid_off[m.key] then left_out = left_out + 1 end
     end
-    box.label:SetText(box.plain_label .. (left_out > 0 and db.raid[id] and ("  (" .. left_out .. " left out)") or ""))
-    if db.raid[id] and #members > 0 then box.choose:Show() else box.choose:Hide() end
+    local changed = 0
+    if id == "consumables" then
+      for _ in pairs(db.raid_choice) do changed = changed + 1 end
+    end
+    local sub = {}
+    if left_out > 0 then sub[#sub + 1] = left_out .. " left out" end
+    if changed > 0 then sub[#sub + 1] = changed .. " changed" end
+    row.sub:SetText(db.raid[id] and table.concat(sub, ", ") or "")
+    row.choose:Enable2(db.raid[id] and #members > 0)
+    row.choose.kind = (ui.drawer.mode == "pick" and pick.group == id) and "plain" or "quiet"
+    row.choose:Paint()
   end
-  if pick_ui and pick_ui:IsShown() then ShowPick(pick_ui.group) end
-  if own then ui.rank:Enable() else ui.rank:Disable() end
+  ui.gear.kind = ui.drawer.mode == "gear" and "main" or "plain"
+  ui.gear:Paint()
+  ui.rank:Enable2(own and not NS.Runner.Job())
   local lines = {}
   if UsesMyStats(build) then
-    lines[#lines + 1] = "Your stats now: " .. NS.Stats.Describe(NS.Stats.Read(), build) .. "."
+    lines[#lines + 1] = NS.Stats.Describe(NS.Stats.Read(), build) .. "."
   elseif build then
-    lines[#lines + 1] = "Using the standard level 60 character for this build" .. (own and "." or ", because it is not your class.")
+    lines[#lines + 1] = "The standard level 60 character of this build, because it is not your class."
   end
   if UsesMyTalents(build) then
     local plan, why = NS.Talents.Plan(build.id, NS.Talents.Read())
     if plan then
       lines[#lines + 1] = plan.same and "Your talents are this build's standard ones."
-        or (#plan.keys .. " of your talents differ from this build's standard ones and will be counted.")
+        or (#plan.keys .. " of your talents differ from the standard ones and are counted.")
     else
       lines[#lines + 1] = "Standard talents are used: " .. (why or "yours could not be read") .. "."
     end
@@ -383,8 +357,9 @@ function Refresh(status)
   ui.sheet:SetText(table.concat(lines, "\n"))
   local job = NS.Runner.Job()
   if job then
-    ui.run:SetText("Stop")
-    ui.progress:SetValue(job.done / math.max(1, job.total))
+    ui.run:SetLabel("Stop")
+    ui.bar:SetWidth(math.max(4, SIDE_IN * job.done / math.max(1, job.total)))
+    ui.bar:Show()
     if job.waiting then
       ui.status:SetText("Paused while you are in combat.")
     elseif ranking then
@@ -396,14 +371,16 @@ function Refresh(status)
     if view == "rank" then
       ShowRanking()
     elseif job.dps and not job.variants then
-      ui.dps:SetText(string.format("%.0f %s", job.dps, NS.Unit(build)))
+      ui.dps:SetText(string.format("%.0f", job.dps))
+      ui.unit:SetText(NS.Unit(build))
     end
   else
-    ui.run:SetText("Run")
-    ui.progress:SetValue(0)
+    ui.run:SetLabel("Run")
+    ui.bar:Hide()
     if status then ui.status:SetText(status) end
     if view == "rank" and (db.ranking or ranking) then ShowRanking() else ShowResult(build and db.results[build.id]) end
   end
+  if ui.drawer.mode == "pick" and pick.group then ShowPick(pick.group) end
   if NS.Armory then NS.Armory.Refresh() end
 end
 NS.Refresh = Refresh
@@ -512,391 +489,475 @@ local function Rank()
   view = "rank"
   RankNext()
 end
+NS.Rank = Rank
 
--- The list of one group's buffs, each with a tick box: unticked ones are left out of the fight.
-local PICK_ROWS = 24
-function ShowPick(group)
-  local build = CurrentBuild()
-  local members = build and NS.Raid.Members(build.id, group) or {}
-  local pick = pick_ui
-  if not pick then
-    pick = CreateFrame("Frame", "SpecSimPickFrame", ui, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    pick:SetFrameStrata("FULLSCREEN_DIALOG")
-    pick:EnableMouse(true)
-    if pick.SetBackdrop then
-      pick:SetBackdrop({
-        bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 },
-      })
-      pick:SetBackdropColor(0.07, 0.07, 0.09, 0.98)
-      pick:SetBackdropBorderColor(0.6, 0.5, 0.25, 1)
-    else
-      Fill(pick, 0.07, 0.07, 0.09, 0.98)
-    end
-    pick.title = Text(pick, "GameFontNormal", GOLD)
-    pick.title:SetPoint("TOPLEFT", 12, -10)
-    pick.hint = Text(pick, "GameFontDisableSmall")
-    pick.hint:SetPoint("TOPLEFT", 12, -28)
-    pick.hint:SetWidth(236)
-    pick.hint:SetText("Ticked ones count in the fight. Untick one to leave it out.")
-    local close = CreateFrame("Button", nil, pick, "UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT", 0, 0)
-    pick.rows = {}
-    for i = 1, PICK_ROWS do
-      local box = CreateFrame("CheckButton", nil, pick, "UICheckButtonTemplate")
-      box:SetSize(22, 22)
-      box:SetPoint("TOPLEFT", 10, -52 - (i - 1) * 20)
-      box.label = Text(box, "GameFontHighlightSmall")
-      box.label:SetPoint("LEFT", box, "RIGHT", 2, 0)
-      box.label:SetWordWrap(false)
-      box:SetScript("OnClick", function(self)
-        local r = self.row
-        if type(r) ~= "table" then return end
-        if r.option then
-          -- one of a kind's options: it becomes the choice, and the list of kinds comes back
-          local build = CurrentBuild()
-          local kind
-          for _, k in ipairs(build and NS.Raid.Kinds(build.id) or {}) do if k.key == pick.kind then kind = k end end
-          if kind then
-            db.raid_choice[kind.key] = (r.option ~= (kind.standard or 0)) and r.option or nil
-            db.raid_off[kind.key] = nil
-          end
-          pick.kind = false
-        elseif r.extra then
-          -- a kind the standard character does not use: ticking opens its options, unticking empties it
-          if self:GetChecked() then pick.kind = r.key else db.raid_choice[r.key] = nil end
-        elseif r.key then
-          db.raid_off[r.key] = not self:GetChecked() or nil
-          if r.kind and db.raid_choice[r.key] == 0 then db.raid_choice[r.key] = nil end
-        end
-        Refresh()
-      end)
-      box.change = CreateFrame("Button", nil, pick, "UIPanelButtonTemplate")
-      box.change:SetSize(70, 18)
-      box.change:SetText("Change")
-      box.change:SetScript("OnClick", function()
-        if type(box.row) == "table" and box.row.kind then
-          pick.kind = box.row.key
-          Refresh()
-        end
-      end)
-      box.change:Hide()
-      pick.rows[i] = box
-    end
-    pick.all = CreateFrame("Button", nil, pick, "UIPanelButtonTemplate")
-    pick.all:SetSize(110, 20)
-    pick.all:SetText("Tick all")
-    pick.all:SetScript("OnClick", function()
-      if pick.kind then
-        pick.kind = false
-        Refresh()
-        return
-      end
-      local b = CurrentBuild()
-      for _, m in ipairs(b and NS.Raid.Members(b.id, pick.group) or {}) do db.raid_off[m.key] = nil end
-      Refresh()
-    end)
-    pick.none = CreateFrame("Button", nil, pick, "UIPanelButtonTemplate")
-    pick.none:SetSize(110, 20)
-    pick.none:SetText("Untick all")
-    pick.none:SetScript("OnClick", function()
-      local b = CurrentBuild()
-      for _, m in ipairs(b and NS.Raid.Members(b.id, pick.group) or {}) do db.raid_off[m.key] = true end
-      Refresh()
-    end)
-    pick_ui = pick
-  end
-  if pick.group ~= group then pick.kind = false end
-  pick.group = group
-  local label = group
-  for _, g in ipairs(NS.Raid.Groups) do if g.id == group then label = g.label end end
-  -- rows: the members of the group; for consumables each kind names what is used, and a kind the
-  -- standard character leaves empty is listed too
+-- The lists in the panel -------------------------------------------------------------------
+-- One group's buffs, each with a tick box: unticked ones are left out of the fight. For the
+-- consumables each kind names what is used, and Change lists the others of that kind.
+local function PickRows(group, build)
   local rows = {}
-  local kinds, kind_of = {}, {}
-  local named = {}
+  local members = build and NS.Raid.Members(build.id, group) or {}
+  local kinds, named, kind_of = {}, {}, {}
   if group == "consumables" and build then
     kinds, named = NS.Raid.Kinds(build.id)
     for _, k in ipairs(kinds) do kind_of[k.key] = k end
   end
   local choice = db.raid_choice
-  local wide = group == "consumables"
+  local title, hint
   if pick.kind and kind_of[pick.kind] then
-    -- the options of one kind
     local kind = kind_of[pick.kind]
-    label = kind.label
+    title, hint = kind.label, "Click the one to use in the fight."
     local now = choice[kind.key] or kind.standard or 0
     rows[#rows + 1] = { text = "None", option = 0, on = now == 0 }
     for _, o in ipairs(kind.options) do
-      local extra = (o.note and o.note ~= "") and ("  |cff9a9a9a" .. o.note .. "|r") or ""
-      rows[#rows + 1] = { text = o.name .. (o.id == kind.standard and " |cffffd040(standard)|r" or "") .. extra, option = o.id, on = now == o.id }
+      rows[#rows + 1] = { text = o.name, note = (o.id == kind.standard and "standard" or "")
+        .. ((o.id == kind.standard and o.note and o.note ~= "") and "  ·  " or "") .. (o.note or ""), option = o.id, on = now == o.id }
     end
-    pick.hint:SetText("Click the one to use in the fight.")
   else
     pick.kind = false
     local seen = {}
     for _, m in ipairs(members) do
       seen[m.key] = true
       local kind = kind_of[m.key]
-      local text = m.label
+      local row = { text = m.label, key = m.key, kind = kind, on = not db.raid_off[m.key] and not (kind and choice[m.key] == 0) }
       if kind then
-        local name = NS.Raid.ChoiceName(build.id, m.key, choice)
-        text = kind.label .. ": |cffffffff" .. (name or "none") .. "|r"
+        row.text, row.note = NS.Raid.ChoiceName(build.id, m.key, choice) or "None", kind.label
+        row.changed = choice[m.key] ~= nil
       elseif named and named[m.key] then
-        text = m.label .. ": |cffffffff" .. named[m.key] .. "|r"
+        row.text, row.note = named[m.key], m.label
       end
-      rows[#rows + 1] = { text = text, key = m.key, kind = kind, on = not db.raid_off[m.key] and not (kind and choice[m.key] == 0) }
+      rows[#rows + 1] = row
     end
     for _, kind in ipairs(kinds) do
       if not seen[kind.key] then
         local name = (choice[kind.key] or 0) ~= 0 and NS.Raid.ChoiceName(build.id, kind.key, choice) or nil
-        rows[#rows + 1] = { text = kind.label .. ": |cffffffff" .. (name or "none") .. "|r", key = kind.key, kind = kind, extra = true, on = name ~= nil }
+        rows[#rows + 1] = { text = name or "None", note = kind.label, key = kind.key, kind = kind, extra = true, on = name ~= nil, changed = name ~= nil }
       end
     end
-    pick.hint:SetText(wide and "Ticked ones count in the fight. Change picks which flask, food or potion it is." or "Ticked ones count in the fight. Untick one to leave it out.")
+    for _, g in ipairs(NS.Raid.Groups) do if g.id == group then title = g.label end end
+    hint = group == "consumables" and "Ticked ones count in the fight. Change picks which flask, food, elixir or potion it is."
+      or "Ticked ones count in the fight. Untick one to leave it out."
   end
-  pick.title:SetText(label)
-  local shown = math.min(#rows, PICK_ROWS)
-  local width = wide and 400 or 260
-  for i, box in ipairs(pick.rows) do
-    local r = rows[i]
-    box.row = r
-    if r then
-      box.label:SetText(r.text)
-      box.label:SetWidth(width - (r.kind and 118 or 46))
-      box:SetChecked(r.on and true or false)
-      if r.kind then
-        box.change:ClearAllPoints()
-        box.change:SetPoint("LEFT", box, "LEFT", width - 84, 0)
-        box.change:Show()
-      else
-        box.change:Hide()
-      end
-      box:Show()
-    else
-      box.change:Hide()
-      box:Hide()
-    end
-  end
-  pick.hint:SetWidth(width - 24)
-  pick:SetSize(width, 52 + shown * 20 + 36)
-  pick:ClearAllPoints()
-  pick:SetPoint("TOPLEFT", ui, "TOPLEFT", LEFT + LEFT_W + 6, -80)
-  pick.all:ClearAllPoints()
-  pick.all:SetPoint("BOTTOMLEFT", 12, 10)
-  pick.none:ClearAllPoints()
-  pick.none:SetPoint("LEFT", pick.all, "RIGHT", 8, 0)
-  if pick.kind then
-    pick.all:SetText("Back")
-    pick.none:Hide()
-  else
-    pick.all:SetText("Tick all")
-    pick.none:Show()
-  end
-  pick:Show()
+  return rows, title or "", hint or ""
 end
 
-local function Check(label, title, body, on_click)
-  local box = CreateFrame("CheckButton", nil, ui, "UICheckButtonTemplate")
-  box:SetSize(24, 24)
-  box.label = Text(box, "GameFontHighlightSmall")
-  box.label:SetPoint("LEFT", box, "RIGHT", 2, 0)
-  box.label:SetText(label)
-  box:SetScript("OnClick", function(self)
-    on_click(self:GetChecked() and true or false)
+function ShowPick(group)
+  local p = ui.drawer.pick
+  local build = CurrentBuild()
+  if pick.group ~= group then pick.kind = false end
+  pick.group = group
+  local rows, title, hint = PickRows(group, build)
+  ui.drawer.title:SetText(title)
+  p.hint:SetText(hint)
+  for i, line in ipairs(p.rows) do
+    local r = rows[i]
+    line.row = r or false
+    if r then
+      line.check:SetLabel(r.text)
+      line.check:SetOn(r.on)
+      line.note:SetText(r.note or "")
+      line.note:SetTextColor(unpack(r.changed and C.accent or C.sub))
+      line.change:SetShown(r.kind ~= nil)
+      line:Show()
+    else
+      line:Hide()
+    end
+  end
+  p.back:SetShown(pick.kind and true or false)
+  p.all:SetShown(not pick.kind)
+  p.none:SetShown(not pick.kind)
+  p.standard:SetShown(not pick.kind and group == "consumables" and next(db.raid_choice) ~= nil)
+end
+NS.ShowPick = function(group) OpenDrawer("pick", group) return ui.drawer.pick end
+
+local function PickClicked(line)
+  local r = line.row
+  if not r then return end
+  local on = line.check.on
+  if r.option then
+    -- one of a kind's options: it becomes the choice, and the list of kinds comes back
+    local build = CurrentBuild()
+    for _, k in ipairs(build and NS.Raid.Kinds(build.id) or {}) do
+      if k.key == pick.kind then
+        db.raid_choice[k.key] = (r.option ~= (k.standard or 0)) and r.option or nil
+        db.raid_off[k.key] = nil
+      end
+    end
+    pick.kind = false
+  elseif r.extra then
+    -- a kind the standard set leaves empty: ticking opens its options, unticking empties it
+    if on then pick.kind = r.key else db.raid_choice[r.key] = nil end
+  elseif r.key then
+    db.raid_off[r.key] = not on or nil
+    if r.kind and db.raid_choice[r.key] == 0 then db.raid_choice[r.key] = nil end
+  end
+  Refresh()
+end
+
+local function BuildPick(parent, width)
+  local p = CreateFrame("Frame", nil, parent)
+  p:SetAllPoints()
+  p.hint = W.Text(p, 11, C.sub)
+  p.hint:SetPoint("TOPLEFT", 0, -50)
+  p.hint:SetWidth(width)
+  p.rows = {}
+  for i = 1, PICK_ROWS do
+    local line = CreateFrame("Frame", nil, p)
+    line:SetSize(width, PICK_H)
+    line:SetPoint("TOPLEFT", 0, -84 - (i - 1) * PICK_H)
+    line.check = W.Check(line, "", 250, function() PickClicked(line) end)
+    line.check:SetPoint("LEFT")
+    line.note = W.Text(line, 11, C.sub)
+    line.note:SetPoint("LEFT", 256, 0)
+    line.note:SetWidth(width - 256 - 70)
+    line.note:SetWordWrap(false)
+    line.change = W.Button(line, "Change", 62, "plain", function()
+      if line.row and line.row.kind then
+        pick.kind = line.row.key
+        Refresh()
+      end
+    end)
+    line.change:SetHeight(20)
+    line.change:SetPoint("RIGHT")
+    W.SetFont(line.change.label, 11, true)
+    line:Hide()
+    p.rows[i] = line
+  end
+  local function all(off)
+    local b = CurrentBuild()
+    for _, m in ipairs(b and NS.Raid.Members(b.id, pick.group) or {}) do db.raid_off[m.key] = off end
+    Refresh()
+  end
+  p.all = W.Button(p, "Tick all", 100, "plain", function() all(nil) end)
+  p.all:SetPoint("BOTTOMLEFT", 0, 0)
+  p.none = W.Button(p, "Untick all", 100, "plain", function() all(true) end)
+  p.none:SetPoint("LEFT", p.all, "RIGHT", 6, 0)
+  p.standard = W.Button(p, "Back to the standard ones", 190, "quiet", function()
+    for k in pairs(db.raid_choice) do db.raid_choice[k] = nil end
     Refresh()
   end)
-  Tip(box, title, body)
-  return box
+  p.standard:SetPoint("BOTTOMRIGHT", 0, 0)
+  p.back = W.Button(p, "Back", 100, "plain", function()
+    pick.kind = false
+    Refresh()
+  end)
+  p.back:SetPoint("BOTTOMLEFT", 0, 0)
+  return p
 end
 
-local function Build()
-  ui = CreateFrame("Frame", "SpecSimFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-  ui:SetSize(WIDTH, 540)
-  ui:SetPoint("CENTER")
-  ui:SetFrameStrata("DIALOG")
-  ui:SetMovable(true)
-  ui:EnableMouse(true)
-  ui:RegisterForDrag("LeftButton")
-  ui:SetScript("OnDragStart", ui.StartMoving)
-  ui:SetScript("OnDragStop", ui.StopMovingOrSizing)
-  ui:SetClampedToScreen(true)
-  if ui.SetBackdrop then
-    ui:SetBackdrop({
-      bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-      edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 },
-    })
-    ui:SetBackdropColor(0.05, 0.05, 0.07, 0.95)
-    ui:SetBackdropBorderColor(0.6, 0.5, 0.25, 1)
+-- The panel that slides out of the right edge ------------------------------------------------
+-- mode: "gear" or "pick" (with the group); the same call again closes it.
+function OpenDrawer(mode, group)
+  local d = ui.drawer
+  local same = d.mode == mode and (mode ~= "pick" or pick.group == group)
+  if same and d.target == 1 then mode = nil end
+  if mode then
+    d.mode, d.target = mode, 1
+    d.gear:SetShown(mode == "gear")
+    d.pick:SetShown(mode == "pick")
+    if mode == "pick" then
+      pick.kind = pick.group == group and pick.kind or false
+      pick.group = group
+    else
+      d.title:SetText("Gear")
+    end
+    -- room on the screen: the window moves left by what the panel would stick out
+    local right, screen = ui:GetRight(), UIParent:GetWidth()
+    if right and screen and right + DRAWER_W - TUCK > screen then
+      local left, top = ui:GetLeft(), ui:GetTop()
+      ui:ClearAllPoints()
+      ui:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", math.max(0, left - (right + DRAWER_W - TUCK - screen)), top)
+    end
+    d:Show()
   else
-    Fill(ui, 0.05, 0.05, 0.07, 0.95)
+    d.target = 0
   end
-  tinsert(UISpecialFrames, "SpecSimFrame")
+  d:SetScript("OnUpdate", d.Slide)
+  Refresh()
+end
+NS.OpenDrawer = function(mode, group) OpenDrawer(mode, group) end
+NS.DrawerMode = function() return ui and ui.drawer.target == 1 and ui.drawer.mode or nil end
 
-  local title = Text(ui, "GameFontNormalLarge", GOLD)
-  title:SetPoint("TOPLEFT", 16, -14)
-  title:SetText("SpecSim")
-  local version = Text(ui, "GameFontDisableSmall")
-  version:SetPoint("LEFT", title, "RIGHT", 8, -1)
+local function BuildDrawer()
+  local d = CreateFrame("Frame", nil, ui)
+  d:SetSize(DRAWER_W, WIN_H - 24)
+  d:SetFrameLevel(math.max(1, ui.main:GetFrameLevel() - 8))
+  d:EnableMouse(true)
+  W.Shape(d, "Shadow", { 0, 0, 0 }, 0.5, 32, "BACKGROUND", 16)
+  W.Shape(d, "Round", C.side, 1, 14, "BORDER")
+  d.at, d.target, d.mode = 0, 0, false
+  d.inner = CreateFrame("Frame", nil, d)
+  d.inner:SetPoint("TOPLEFT", TUCK + 18, -18)
+  d.inner:SetPoint("BOTTOMRIGHT", -18, 18)
+  d.title = W.Text(d.inner, 17, C.text, true)
+  d.title:SetPoint("TOPLEFT", 0, -2)
+  d.close = W.IconButton(d.inner, "Close", 26, "Close this panel", function() OpenDrawer(d.mode, pick.group) end)
+  d.close:SetPoint("TOPRIGHT", 4, 4)
+  local width = DRAWER_W - TUCK - 36
+  d.pick = BuildPick(d.inner, width)
+  d.gear = NS.Armory.Build(d.inner, width, WIN_H - 24 - 36)
+  -- it comes out from under the window, quickly at first and then slowing
+  local function place(self)
+    local e = 1 - (1 - self.at) * (1 - self.at)
+    self:ClearAllPoints()
+    self:SetPoint("LEFT", ui, "RIGHT", -DRAWER_W + (DRAWER_W - TUCK) * e, 0)
+    self.inner:SetAlpha(math.max(0, self.at * 1.6 - 0.6))
+  end
+  function d.Slide(self, elapsed)
+    local step = (elapsed or 0.016) / 0.22
+    if self.target > self.at then self.at = math.min(1, self.at + step) else self.at = math.max(0, self.at - step) end
+    place(self)
+    if self.at == self.target then
+      self:SetScript("OnUpdate", nil)
+      if self.target == 0 then
+        self:Hide()
+        self.mode = false
+        Refresh()
+      end
+    end
+  end
+  place(d)
+  d:Hide()
+  return d
+end
+
+-- The window -----------------------------------------------------------------------------
+local function Header(parent, text)
+  local t = W.Text(parent, 10, C.sub, true)
+  t:SetText(text)
+  return t
+end
+
+local function BuildSide(side)
+  local brand = W.Text(side, 17, C.text, true)
+  brand:SetPoint("TOPLEFT", 16, -18)
+  brand:SetText("SpecSim")
+  local version = W.Text(side, 10, C.sub)
+  version:SetPoint("BOTTOMLEFT", brand, "BOTTOMRIGHT", 8, 2)
   local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
   version:SetText(meta and meta(ADDON, "Version") or "")
-  local close = CreateFrame("Button", nil, ui, "UIPanelCloseButton")
-  close:SetPoint("TOPRIGHT", -2, -2)
-  local divider = ui:CreateTexture(nil, "ARTWORK")
-  divider:SetColorTexture(0.6, 0.5, 0.25, 0.35)
-  divider:SetWidth(1)
-  divider:SetPoint("TOPLEFT", RIGHT - 9, -40)
-  divider:SetPoint("BOTTOMLEFT", RIGHT - 9, 12)
 
-  -- left column: what to simulate ---------------------------------------------------------
+  -- your spec: its name alone, or a button per build where there is more than one
+  ui.spec = W.Text(side, 14, C.accent, true)
+  ui.spec:SetPoint("TOPLEFT", 16, -50)
+  ui.class = W.Text(side, 11, C.sub)
+  ui.class:SetPoint("BOTTOMLEFT", ui.spec, "BOTTOMRIGHT", 6, 1)
   ui.builds = {}
   for i, build in ipairs(NS.Builds) do
-    local b = CreateFrame("Button", nil, ui)
-    b:SetSize(96, 22)
-    b.fill = Fill(b, 1, 0.82, 0.25, 0.08)
-    b.label = Text(b, "GameFontHighlightSmall")
-    b.label:SetPoint("CENTER")
-    b.label:SetWidth(94)
-    b.label:SetJustifyH("CENTER")
-    b.label:SetWordWrap(false)
-    b.label:SetText(build.name)
-    b.build = build
-    b:SetScript("OnClick", function()
+    local b = W.Button(side, build.name, 96, "plain", function()
       if NS.Runner.Job() then return end
       db.build = build.id
       view = "result"
       Refresh("")
       if NS.SheetRefresh then NS.SheetRefresh() end
     end)
-    Tip(b, build.name .. " " .. (NS.ClassNames[build.class] or build.class), function()
+    b.build = build
+    W.SetFont(b.label, 11, true)
+    local paint = b.Paint
+    function b:Paint()
+      paint(self)
+      if self.chosen then
+        self.shape:SetColor(C.hover)
+        self.label:SetTextColor(unpack(C.accent))
+      end
+    end
+    W.Tip(b, build.name .. " " .. (NS.ClassNames[build.class] or build.class), function()
       return (build.note and (build.note .. " ") or "")
-        .. "Matches the reference engine to within " .. build.checked .. "% on the same character."
+        .. string.format("Checked against the reference engine: %+.1f%%.", build.accuracy or 0)
     end)
+    b:Hide()
     ui.builds[i] = b
   end
-  ui.mine = Check("Use my character: stats, weapons and gear", "Use my character",
-    "On: the fights use the attack power or spell power, crit, hit, Intellect, Spirit and mana on your character sheet right now, "
-    .. "the damage and speed of the weapons you hold, and the procs, on-use effects, enchants and set bonuses of what you wear. "
-    .. "Off: a standard level 60 character in raid gear.",
-    function(on) db.my_stats = on end)
-  ui.talents = Check("Use my talents", "Use my talents",
-    "On: every talent of yours that differs from the build's standard talents is counted. The rotation stays the build's own, "
-    .. "so pick the build closest to how you play. Off: the build's standard talents.",
-    function(on) db.my_talents = on end)
+
+  -- everything below the spec moves as one block
+  local setup = CreateFrame("Frame", nil, side)
+  setup:SetSize(SIDE_W, 10)
+  ui.setup = setup
+  local head = Header(setup, "FIGHT SETUP")
+  head:SetPoint("TOPLEFT", 16, -8)
   ui.raid = {}
-  for _, g in ipairs(NS.Raid.Groups) do
-    local box = Check(g.label, g.label, g.tip, function(on) db.raid[g.id] = on end)
-    box.plain_label = g.label
-    box.choose = CreateFrame("Button", nil, box, "UIPanelButtonTemplate")
-    box.choose:SetSize(70, 20)
-    box.choose:SetPoint("LEFT", box, "LEFT", LEFT_W - 74, 0)
-    box.choose:SetText("Choose")
-    box.choose:SetScript("OnClick", function()
-      if pick_ui and pick_ui:IsShown() and pick_ui.group == g.id then pick_ui:Hide() else ShowPick(g.id) end
+  for i, g in ipairs(NS.Raid.Groups) do
+    local row = CreateFrame("Frame", nil, setup)
+    row:SetSize(SIDE_IN, 32)
+    row:SetPoint("TOPLEFT", 16, -28 - (i - 1) * 34)
+    row.check = W.Check(row, g.label, 130, function(on)
+      db.raid[g.id] = on
+      Refresh()
     end)
-    Tip(box.choose, g.label, "Opens the list of this group, to leave single ones out of the fight.")
-    ui.raid[g.id] = box
+    row.check:SetPoint("TOPLEFT", 0, 0)
+    W.Tip(row.check, g.label, g.tip)
+    row.sub = W.Text(row, 10, C.accent)
+    row.sub:SetPoint("TOPLEFT", 26, -21)
+    row.choose = W.Button(row, "Choose", 66, "quiet", function() OpenDrawer("pick", g.id) end)
+    row.choose:SetHeight(24)
+    row.choose:SetPoint("TOPRIGHT", 0, 0)
+    W.SetFont(row.choose.label, 11, true)
+    W.Tip(row.choose, g.label, "Opens the list of this group, to leave single ones out"
+      .. (g.id == "consumables" and " or to pick another flask, food, elixir or potion." or "."))
+    ui.raid[g.id] = row
   end
-  ui.run = CreateFrame("Button", nil, ui, "UIPanelButtonTemplate")
-  ui.run:SetSize(76, 24)
-  ui.run:SetText("Run")
-  ui.run:SetScript("OnClick", Run)
-  ui.rank = CreateFrame("Button", nil, ui, "UIPanelButtonTemplate")
-  ui.rank:SetSize(124, 24)
-  ui.rank:SetText("Rank my builds")
-  ui.rank:SetScript("OnClick", Rank)
-  Tip(ui.rank, "Rank my builds",
+  local y = -28 - #NS.Raid.Groups * 34 - 10
+  ui.run = W.Button(setup, "Run", SIDE_IN, "main", function() NS.Run() end)
+  ui.run:SetHeight(34)
+  ui.run:SetPoint("TOPLEFT", 16, y)
+  W.SetFont(ui.run.label, 13, true)
+  y = y - 40
+  local half = (SIDE_IN - 6) / 2
+  ui.gear = W.Button(setup, "Gear", half, "plain", function() OpenDrawer("gear") end)
+  ui.gear:SetPoint("TOPLEFT", 16, y)
+  W.Tip(ui.gear, "Gear",
+    "Slides out what you wear. Pick other items in as many slots as you like and simulate them together.")
+  ui.rank = W.Button(setup, "Rank builds", half, "plain", function() NS.Rank() end)
+  ui.rank:SetPoint("LEFT", ui.gear, "RIGHT", 6, 0)
+  W.Tip(ui.rank, "Rank my builds",
     "Simulates every damage build of your class on your stats and gear, each with its own standard talents and rotation, and lists them by DPS.")
-  ui.gear = CreateFrame("Button", nil, ui, "UIPanelButtonTemplate")
-  ui.gear:SetSize(84, 24)
-  ui.gear:SetText("Gear")
-  ui.gear:SetScript("OnClick", function() NS.Armory.Toggle() end)
-  Tip(ui.gear, "Gear",
-    "Opens a window with what you wear. Pick a slot, then an item from the list of everything your class can wear there, and it is simulated in place of your own.")
-  ui.progress = CreateFrame("StatusBar", nil, ui)
-  ui.progress:SetSize(LEFT_W, 6)
-  ui.progress:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
-  ui.progress:SetStatusBarColor(1, 0.82, 0.25, 0.9)
-  ui.progress:SetMinMaxValues(0, 1)
-  Fill(ui.progress, 1, 1, 1, 0.08)
-  ui.status = Text(ui, "GameFontHighlightSmall", GREY)
-  ui.status:SetWidth(LEFT_W)
+  y = y - 42
+  -- progress: a thin track that fills
+  local track = CreateFrame("Frame", nil, setup)
+  track:SetSize(SIDE_IN, 4)
+  track:SetPoint("TOPLEFT", 16, y)
+  W.Shape(track, "Round", C.field, 1, 2)
+  ui.bar = CreateFrame("Frame", nil, track)
+  ui.bar:SetSize(4, 4)
+  ui.bar:SetPoint("LEFT")
+  W.Shape(ui.bar, "Round", C.accent, 1, 2)
+  ui.bar:Hide()
+  ui.status = W.Text(setup, 11, C.sub)
+  ui.status:SetPoint("TOPLEFT", 16, y - 10)
+  ui.status:SetWidth(SIDE_IN)
   ui.status:SetWordWrap(false)
-  ui.sheet = Text(ui, "GameFontDisableSmall")
-  ui.sheet:SetWidth(LEFT_W)
-  ui.sheet:SetHeight(88)
-  ui.sheet:SetJustifyV("TOP")
-  ui.hint = Text(ui, "GameFontDisableSmall")
-  ui.hint:SetWidth(LEFT_W)
-  ui.hint:SetJustifyV("TOP")
-  ui.hint:SetText("Gear opens a list of items to try in each slot. Shift + right-click any item to simulate it in place of what you wear.")
+  y = y - 40
+  local head2 = Header(setup, "YOUR CHARACTER")
+  head2:SetPoint("TOPLEFT", 16, y)
+  ui.sheet = W.Text(setup, 11, C.sub)
+  ui.sheet:SetPoint("TOPLEFT", 16, y - 16)
+  ui.sheet:SetWidth(SIDE_IN)
+  ui.sheet:SetSpacing(2)
 
-  -- right column: the result ----------------------------------------------------------------
-  local y = -42
-  ui.dps = Text(ui, "GameFontNormalHuge", GOLD)
-  ui.dps:SetPoint("TOPLEFT", RIGHT, y)
-  y = y - 28
-  ui.detail = Text(ui, "GameFontHighlightSmall", GREY)
-  ui.detail:SetPoint("TOPLEFT", RIGHT, y)
-  ui.detail:SetWidth(RIGHT_W)
-  ui.detail:SetHeight(26)
-  ui.detail:SetJustifyV("TOP")
-  y = y - 30
-  ui.notes = Text(ui, "GameFontDisableSmall")
-  ui.notes:SetPoint("TOPLEFT", RIGHT, y)
-  ui.notes:SetWidth(RIGHT_W)
-  ui.notes:SetHeight(48)
-  ui.notes:SetJustifyV("TOP")
-  y = y - 52
+  ui.hint = W.Text(side, 10, C.sub)
+  ui.hint:SetPoint("BOTTOMLEFT", 16, 16)
+  ui.hint:SetWidth(SIDE_IN)
+  ui.hint:SetText("Shift + right-click any item to simulate it in place of what you wear.")
+end
 
-  ui.head = Text(ui, "GameFontNormal", GOLD)
-  ui.head:SetPoint("TOPLEFT", RIGHT, y)
-  ui.head:SetText("Damage by spell")
-  y = y - 18
+local function BuildMain(main)
+  local x = SIDE_W + PAD
+  ui.dps = W.Text(main, 32, C.text, true)
+  ui.dps:SetPoint("TOPLEFT", x, -20)
+  ui.unit = W.Text(main, 14, C.accent, true)
+  ui.unit:SetPoint("BOTTOMLEFT", ui.dps, "BOTTOMRIGHT", 8, 5)
+  ui.detail = W.Text(main, 11, C.sub)
+  ui.detail:SetPoint("TOPLEFT", x, -64)
+  ui.detail:SetWidth(MAIN_W)
+  ui.notes = W.Text(main, 11, C.sub)
+  ui.notes:SetPoint("TOPLEFT", ui.detail, "BOTTOMLEFT", 0, -8)
+  ui.notes:SetWidth(MAIN_W)
+  ui.notes:SetSpacing(2)
+  local close = W.IconButton(main, "Close", 28, "Close", function() ui:Hide() end)
+  close:SetPoint("TOPRIGHT", -12, -12)
+
+  ui.card1 = W.Card(main)
+  -- under the notes, however many lines those take
+  ui.card1:SetPoint("TOPLEFT", ui.notes, "BOTTOMLEFT", 0, -14)
+  ui.card1:SetSize(MAIN_W, 42 + SPELL_ROWS * SPELL_H)
+  ui.head = W.Text(ui.card1, 12, C.text, true)
+  ui.head:SetPoint("TOPLEFT", 14, -12)
+  ui.empty = W.Text(ui.card1, 11, C.sub)
+  ui.empty:SetPoint("TOPLEFT", 14, -38)
+  ui.empty:SetText("Where the damage comes from shows here after a run.")
+  local inner = MAIN_W - 28
   ui.spells = {}
   for i = 1, SPELL_ROWS do
-    local row = CreateFrame("Frame", nil, ui)
-    row:SetSize(RIGHT_W, 18)
-    row:SetPoint("TOPLEFT", RIGHT, y - (i - 1) * 19)
-    row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(16, 16)
+    local row = CreateFrame("Frame", nil, ui.card1)
+    row:SetSize(inner, SPELL_H)
+    row:SetPoint("TOPLEFT", 14, -34 - (i - 1) * SPELL_H)
+    row.icon = W.GameIcon(row, 16)
     row.icon:SetPoint("LEFT")
-    row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    row.name = Text(row, "GameFontHighlightSmall")
-    row.name:SetPoint("LEFT", 22, 0)
+    row.name = W.Text(row, 12)
+    row.name:SetPoint("LEFT", 24, 0)
     row.name:SetWidth(150)
     row.name:SetWordWrap(false)
-    row.bar = row:CreateTexture(nil, "ARTWORK")
-    row.bar:SetColorTexture(1, 0.82, 0.25, 0.55)
-    row.bar:SetHeight(10)
-    row.bar:SetPoint("LEFT", 178, 0)
-    row.value = Text(row, "GameFontHighlightSmall")
+    row.track_w = inner - 180 - 56
+    local track = CreateFrame("Frame", nil, row)
+    track:SetSize(row.track_w, 6)
+    track:SetPoint("LEFT", 180, 0)
+    W.Shape(track, "Round", C.field, 1, 3)
+    row.bar = CreateFrame("Frame", nil, track)
+    row.bar:SetSize(6, 6)
+    row.bar:SetPoint("LEFT")
+    W.Shape(row.bar, "Round", C.accent, 1, 3)
+    row.value = W.Text(row, 12, C.text, true)
     row.value:SetPoint("RIGHT")
+    row.value:SetJustifyH("RIGHT")
     row:Hide()
     ui.spells[i] = row
   end
-  y = y - SPELL_ROWS * 19 - 8
 
-  ui.head2 = Text(ui, "GameFontNormal", GOLD)
-  ui.head2:SetPoint("TOPLEFT", RIGHT, y)
-  ui.head2:SetText("What each stat is worth")
-  ui.stats_x, ui.stats_y = RIGHT, y
-  y = y - 18
+  ui.card2 = W.Card(main)
+  ui.card2:SetPoint("TOPLEFT", ui.card1, "BOTTOMLEFT", 0, -CARD_GAP)
+  ui.card2:SetSize(MAIN_W, 42 + 6 * STAT_H)
+  ui.head2 = W.Text(ui.card2, 12, C.text, true)
+  ui.head2:SetPoint("TOPLEFT", 14, -12)
+  ui.empty2 = W.Text(ui.card2, 11, C.sub)
+  ui.empty2:SetPoint("TOPLEFT", 14, -38)
+  ui.empty2:SetText("What a point of each stat adds shows here after a run.")
   ui.stats = {}
   for i = 1, STAT_ROWS do
-    local row = CreateFrame("Frame", nil, ui)
-    row:SetSize(RIGHT_W, 16)
-    row:SetPoint("TOPLEFT", RIGHT, y - (i - 1) * 17)
-    row.name = Text(row, "GameFontHighlightSmall")
+    local row = CreateFrame("Frame", nil, ui.card2)
+    row:SetSize(inner, STAT_H)
+    row:SetPoint("TOPLEFT", 14, -34 - (i - 1) * STAT_H)
+    row.name = W.Text(row, 12)
     row.name:SetPoint("LEFT")
-    row.value = Text(row, "GameFontHighlightSmall")
-    row.value:SetPoint("LEFT", 120, 0)
-    row.ratio = Text(row, "GameFontDisableSmall")
+    row.value = W.Text(row, 12, C.sub, true)
+    row.value:SetPoint("LEFT", 124, 0)
+    row.ratio = W.Text(row, 11, C.sub)
     row.ratio:SetPoint("RIGHT")
+    row.ratio:SetJustifyH("RIGHT")
     row:Hide()
     ui.stats[i] = row
   end
+end
+
+local function Build()
+  W.UseClassColor()
+  ui = CreateFrame("Frame", "SpecSimFrame", UIParent)
   ui:Hide()
+  ui:SetSize(WIN_W, WIN_H)
+  ui:SetPoint("CENTER", -120, 0)
+  ui:SetFrameStrata("HIGH")
+  ui:SetToplevel(true)
+  ui:SetMovable(true)
+  ui:SetClampedToScreen(true)
+  ui:EnableMouse(true)
+  ui:RegisterForDrag("LeftButton")
+  ui:SetScript("OnDragStart", ui.StartMoving)
+  ui:SetScript("OnDragStop", ui.StopMovingOrSizing)
+  table.insert(UISpecialFrames, "SpecSimFrame")
+
+  -- the window itself sits above the panel that slides out from under it
+  local main = CreateFrame("Frame", nil, ui)
+  main:SetAllPoints()
+  main:SetFrameLevel(ui:GetFrameLevel() + 12)
+  main:EnableMouse(true)
+  ui.main = main
+  W.Shape(main, "Shadow", { 0, 0, 0 }, 0.7, 32, "BACKGROUND", 22)
+  W.Shape(main, "Round", C.window, 1, 12, "BORDER")
+  local side = CreateFrame("Frame", nil, main)
+  side:SetPoint("TOPLEFT")
+  side:SetPoint("BOTTOMLEFT")
+  side:SetWidth(SIDE_W)
+  W.Shape(side, "Round", C.side, 1, 12)
+  -- square off the right-hand corners where the sidebar meets the page
+  local join = side:CreateTexture(nil, "BACKGROUND")
+  join:SetColorTexture(unpack(C.side))
+  join:SetPoint("TOPRIGHT")
+  join:SetPoint("BOTTOMRIGHT")
+  join:SetWidth(12)
+
+  BuildSide(side)
+  BuildMain(main)
+  ui.drawer = BuildDrawer()
+
   ui:SetScript("OnShow", function() ForgetSpec() Refresh() end)
   -- talents changed: these events have had several names, so each is tried
   local watcher = CreateFrame("Frame")
@@ -908,6 +969,7 @@ local function Build()
     if ui:IsShown() then Refresh() end
   end)
 end
+NS.Window = function() if not ui then Build() end return ui end
 
 local function Toggle()
   if not ui then Build() end
@@ -948,7 +1010,9 @@ SlashCmdList.SPECSIM = function(msg)
     Flip("sheet_values", "the item values on your character sheet are")
     if NS.SheetRefresh then NS.SheetRefresh() end
   elseif cmd == "gear" then
-    NS.Armory.Toggle()
+    if not ui then Build() end
+    ui:Show()
+    OpenDrawer("gear")
   elseif cmd == "debug" then
     Print("build " .. tostring(db.build) .. ", class " .. tostring(NS.player_class))
     for _, line in ipairs(NS.Talents.Debug(db.build)) do Print(line) end

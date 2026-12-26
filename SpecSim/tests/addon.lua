@@ -7,33 +7,8 @@ local want_build = arg[2]
 local fights = tonumber(arg[3]) or 100
 local budget = tonumber(arg[4]) or 4
 
-local frames = {}
-local function widget()
-  local w = { scripts = {}, shown = true, text = '' }
-  return setmetatable(w, { __index = function(t, k)
-    local f
-    if k == "SetScript" or k == "HookScript" then f = function(self, name, fn) self.scripts[name] = fn end
-    elseif k == "GetScript" then f = function(self, name) return self.scripts[name] end
-    elseif k == "HasScript" then f = function() return true end
-    elseif k == "SetText" then f = function(self, text) self.text = text end
-    elseif k == "GetText" then f = function(self) return self.text end
-    elseif k == "Show" then f = function(self) self.shown = true; if self.scripts.OnShow then self.scripts.OnShow(self) end end
-    elseif k == "Hide" then f = function(self) self.shown = false end
-    elseif k == "IsShown" then f = function(self) return self.shown end
-    elseif k == "SetChecked" then f = function(self, v) self.checked = v end
-    elseif k == "GetChecked" then f = function(self) return self.checked end
-    elseif k == "CreateTexture" or k == "CreateFontString" then f = function() return widget() end
-    elseif k == "RegisterEvent" then f = function(self, ev) local e = rawget(self, 'events') or {}; rawset(self, 'events', e); e[ev] = true end
-    else f = function() end end
-    rawset(t, k, f)
-    return f
-  end })
-end
-function CreateFrame() local f = widget(); frames[#frames + 1] = f; return f end
-UIParent, GameTooltip, DEFAULT_CHAT_FRAME = widget(), widget(), widget()
-DEFAULT_CHAT_FRAME.AddMessage = function(_, msg) print("CHAT " .. msg) end
-UISpecialFrames, SlashCmdList = {}, {}
-tinsert = table.insert
+local M = dofile(root .. "/tests/frames.lua")
+local frames = M.frames
 function debugprofilestop() return os.clock() * 1000 end
 function UnitClass() return class, class end
 function UnitAffectingCombat() return false end
@@ -188,20 +163,23 @@ for line in io.lines(root .. "/SpecSim.toc") do
   end
 end
 for _, f in ipairs(frames) do
-  if rawget(f, 'events') and f.events.ADDON_LOADED then f.scripts.OnEvent(f, "ADDON_LOADED", "SpecSim") end
+  if f.events.ADDON_LOADED then f.scripts.OnEvent(f, "ADDON_LOADED", "SpecSim") end
 end
 for _, f in ipairs(frames) do
-  if rawget(f, 'events') and f.events.PLAYER_LOGIN then f.scripts.OnEvent(f, "PLAYER_LOGIN") end
+  if f.events.PLAYER_LOGIN then f.scripts.OnEvent(f, "PLAYER_LOGIN") end
 end
 if want_build then SpecSimDB.build = want_build end
 -- OFF="battleShout,flaskId": single buffs left out, as unticked in the window's lists
 for key in (os.getenv("OFF") or ""):gmatch("[^,]+") do SpecSimDB.raid_off[key] = true end
 SlashCmdList.SPECSIM("fights " .. fights)
 SlashCmdList.SPECSIM("speed " .. budget)
+if os.getenv("SHOT_EMPTY") then
+  NS.Window():Show()
+  M.Dump(os.getenv("SHOT_EMPTY"), "SpecSimFrame")
+end
 SlashCmdList.SPECSIM("run")
 local job = assert(NS.Runner.Job(), "no job started")
-local driver
-for _, f in ipairs(frames) do if f.scripts.OnUpdate then driver = f end end
+local driver = { scripts = { OnUpdate = function(_, elapsed) M.Tick(elapsed) end } }
 local slices, worst, t0 = 0, 0, os.clock()
 while NS.Runner.Job() do
   local s = os.clock()
@@ -240,28 +218,29 @@ end
 if os.getenv("PICK") then
   local group = os.getenv("PICK")
   local pick = NS.ShowPick(group)
-  local function rows() local n = 0 for _, row in ipairs(pick.rows) do if type(row.row) == "table" then n = n + 1 end end return n end
+  for i = 1, 30 do M.Tick(0.016) end
+  local function rows() local n = 0 for _, line in ipairs(pick.rows) do if line.row then n = n + 1 end end return n end
+  local function click(button) button:GetScript("OnClick")(button) end
   local first = pick.rows[1]
-  first:SetChecked(false)
-  first:GetScript("OnClick")(first)
+  click(first.check)
   print("PICK", group, rows(), "rows; unticked", first.row.key, SpecSimDB.raid_off[first.row.key])
-  pick.all:GetScript("OnClick")(pick.all)
+  click(pick.all)
   print("PICK after tick all", SpecSimDB.raid_off[first.row.key])
   if group == "consumables" then
-    for _, row in ipairs(pick.rows) do
-      if type(row.row) == "table" then print("  ROW", (row.row.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))) end
+    for _, line in ipairs(pick.rows) do
+      if line.row then print("  ROW", line.row.text, "|", line.row.note or "") end
     end
-    for _, row in ipairs(pick.rows) do
-      if type(row.row) == "table" and row.row.key == "foodId" then row.change:GetScript("OnClick")(row.change) break end
+    for _, line in ipairs(pick.rows) do
+      if line.row and line.row.key == "foodId" then click(line.change) break end
     end
-    print("PICK options", rows(), (pick.rows[3].row.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")))
-    local third = pick.rows[3]
-    third:GetScript("OnClick")(third)
+    print("PICK options", rows(), pick.rows[3].row.text)
+    if os.getenv("SHOT_OPTIONS") then M.Dump(os.getenv("SHOT_OPTIONS"), "SpecSimFrame") end
+    click(pick.rows[3].check)
     print("PICK chose foodId", SpecSimDB.raid_choice.foodId, "rows back", rows())
     SlashCmdList.SPECSIM("run")
     while NS.Runner.Job() do driver.scripts.OnUpdate(driver, 0.016) end
     local r = SpecSimDB.results[SpecSimDB.build]
-    print("PICK run", r and string.format("%.1f", r.dps or r.value or 0), r and r.raid_text or "")
+    print("PICK run", r and string.format("%.1f", r.dps or r.value or 0), r and r.raid or "")
   end
 end
 -- ARMORY=16: the gear window's list for that slot, then its best three simulated
@@ -299,8 +278,10 @@ if os.getenv("ARMORY") then
   local r = NS.Armory.set_result
   print(string.format("  SET %s + %s: %s", three[1][2], l2[1].item[2], r and string.format("%+.1f +/- %.1f (%d picks)", r.value, r.err * 2, r.count) or "none"))
   NS.Armory.Refresh()
-  NS.Armory.Pick(l2[1].item)
-  NS.Armory.Refresh()
+  if not os.getenv("SHOT") then
+    NS.Armory.Pick(l2[1].item)
+    NS.Armory.Refresh()
+  end
 end
 if os.getenv("RANK") then
   SlashCmdList.SPECSIM("rank")
@@ -316,3 +297,41 @@ if NS.SheetValues then
 end
 print("SHEET " .. NS.Stats.Describe(NS.Stats.Read(), NS.FindBuild(SpecSimDB.build)))
 print("STATUS " .. tostring(SpecSimFrame == nil and "window ok" or "window global set"))
+-- SHOT=/tmp/x.txt: what the window shows now, for tools/paint.py to draw
+if os.getenv("SHOT") then
+  for i = 1, 40 do M.Tick(0.016) end
+  M.Dump(os.getenv("SHOT"), "SpecSimFrame")
+end
+-- UITEST=1: press everything in the window once, as a player would, so that a misspelt call
+-- in a click handler fails here.
+if os.getenv("UITEST") then
+  local pressed = 0
+  local function press_all(round)
+    for i = 1, #M.frames do
+      local f = M.frames[i]
+      if f.ftype == "Button" and M.Visible(f) and f.scripts.OnClick and f.enabled ~= false then
+        local top = f
+        while top.parent and top.parent ~= UIParent do top = top.parent end
+        if top.name == "SpecSimFrame" then
+          if f.scripts.OnEnter then f.scripts.OnEnter(f) end
+          f.scripts.OnClick(f, "LeftButton")
+          if f.scripts.OnLeave then f.scripts.OnLeave(f) end
+          pressed = pressed + 1
+          for _ = 1, 20 do M.Tick(0.016) end
+          while NS.Runner.Job() do M.Tick(0.016) end
+          NS.Window():Show()
+        end
+      end
+    end
+  end
+  NS.Window():Show()
+  for round = 1, 3 do press_all(round) end
+  SlashCmdList.SPECSIM("gear")
+  for _ = 1, 20 do M.Tick(0.016) end
+  for i = 1, #M.frames do
+    local f = M.frames[i]
+    if f.ftype == "EditBox" and M.Visible(f) then f:SetText("of the") f:SetText("") end
+    if f.scripts.OnMouseWheel and M.Visible(f) then f.scripts.OnMouseWheel(f, -1) f.scripts.OnMouseWheel(f, 1) end
+  end
+  print("UITEST pressed " .. pressed .. " buttons without an error")
+end
