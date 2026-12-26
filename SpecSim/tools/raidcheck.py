@@ -80,6 +80,21 @@ if os.environ.get("CHOICES"):
             print("%-20s %-52s FAILED" % (BUILD, label)); continue
         print("%-20s %-52s ref %8.1f  mine %8.1f  %+.2f%%" % (BUILD, label, v, mine[tag], (mine[tag] / v - 1) * 100))
     sys.exit(0)
+if os.environ.get("EXTRAS"):
+    # a buff or debuff outside the standard set switched on, against the reference
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from extralist import EXTRAS, put
+    for tag in mine:
+        key = tag.split(":", 1)[1]
+        r = copy.deepcopy(request)
+        for group, where, k, value, label in EXTRAS:
+            if k == key or (key == "all" and ("extra:" + k) in mine):
+                put(r, where, k, value)
+        v = ref("x", r)
+        if v is None:
+            print("%-20s %-40s FAILED" % (BUILD, tag)); continue
+        print("%-20s %-40s ref %8.1f  mine %8.1f  %+.2f%%" % (BUILD, tag, v, mine[tag], (mine[tag] / v - 1) * 100))
+    sys.exit(0)
 if os.environ.get("SINGLES"):
     # one buff, consumable or debuff left out at a time (and two pairs), against the reference
     for tag in mine:

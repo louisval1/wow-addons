@@ -27,11 +27,56 @@ end
 
 W.GOOD, W.BAD = { 0.49, 0.86, 0.55 }, { 0.961, 0.478, 0.404 }
 
+local made = setmetatable({}, { __mode = "k" })   -- every text: its size and weight
 local LOCALE_FONT = { zhCN = true, zhTW = true, koKR = true } -- Inter has no letters for these
 function W.SetFont(text, size, bold, flags)
     local file = "Interface\\AddOns\\SpecSim\\Fonts\\Inter-" .. (bold and "SemiBold" or "Regular") .. ".ttf"
     if LOCALE_FONT[GetLocale and GetLocale() or ""] or not text:SetFont(file, size, flags or "") then
         text:SetFont(STANDARD_TEXT_FONT, size, flags or "")
+    end
+    made[text] = { size, bold }
+end
+
+-- Every text made here is remembered. The first time the game uses a font file in a session it
+-- can leave text that was set at that moment undrawn, so W.Retouch sets font and text once more.
+function W.Retouch()
+    for t, f in pairs(made) do
+        local ok, s = pcall(t.GetText, t)
+        if ok and type(s) == "string" and s ~= "" then
+            W.SetFont(t, f[1], f[2])
+            t:SetText("")
+            t:SetText(s)
+            -- still nothing to draw: the game's own font instead
+            local w = t.GetStringWidth and t:GetStringWidth() or 1
+            if type(w) == "number" and w <= 0 and STANDARD_TEXT_FONT then
+                t:SetFont(STANDARD_TEXT_FONT, f[1], "")
+                t:SetText(s)
+            end
+        end
+    end
+end
+
+-- Called when a window opens: now, and again a few times while the font files come in.
+local retouched = 0
+function W.RetouchSoon()
+    W.Retouch()
+    if retouched >= 8 or not (C_Timer and C_Timer.After) then return end
+    retouched = retouched + 1
+    for _, delay in ipairs({ 0.1, 0.5, 2 }) do C_Timer.After(delay, W.Retouch) end
+end
+
+-- Both font files are asked for as the addon loads, long before the window is first built.
+do
+    local holder = CreateFrame and CreateFrame("Frame")
+    if holder and holder.CreateFontString then
+        for _, bold in ipairs({ false, true }) do
+            for _, size in ipairs({ 10, 11, 12, 17 }) do
+                local t = holder:CreateFontString(nil, "OVERLAY")
+                W.SetFont(t, size, bold)
+                t:SetText("SpecSim 0123456789")
+            end
+        end
+        holder:Hide()
     end
 end
 

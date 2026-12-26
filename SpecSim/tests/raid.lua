@@ -39,6 +39,20 @@ if os.getenv("SINGLES") then
     end
   end
 end
+-- EXTRAS=1: every buff and debuff outside the standard set switched on by itself, then all of them
+if os.getenv("EXTRAS") then
+  choices = {}
+  local all = {}
+  for _, g in ipairs(NS.Raid.Groups) do
+    for _, m in ipairs(NS.Raid.Members(build_id, g.id)) do
+      if m.extra then
+        choices[#choices + 1] = { "extra:" .. m.key, { extra = { [m.key] = true } } }
+        all[m.key] = true
+      end
+    end
+  end
+  choices[#choices + 1] = { "extra:all", { extra = all } }
+end
 -- CHOICES=1: every other flask, food, elixir and potion in place of the standard one, and none
 if os.getenv("CHOICES") then
   choices = {}

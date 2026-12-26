@@ -168,9 +168,9 @@ local function read_weapon(slot, other_link)
   if not low or not high or not speed or speed <= 0 or high < low then return nil end
   local w = { min = low, max = high, speed = speed, normalized = 2.4 }
   local equip, class_id, subclass_id
-  if type(GetItemInfoInstant) == "function" then
-    local ok, _, _, _, loc, _, class, subclass = pcall(GetItemInfoInstant, link)
-    if ok then equip, class_id, subclass_id = loc, class, subclass end
+  do
+    local _, _, _, loc, _, class, subclass = NS.ItemInfoInstant(link)
+    equip, class_id, subclass_id = loc, class, subclass
   end
   if slot == 18 then
     w.normalized = 2.8

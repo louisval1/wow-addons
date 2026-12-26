@@ -49,3 +49,21 @@ function NS.FindBuild(id)
     if b.id == id then return b end
   end
 end
+
+-- Item calls. Forever is built on a modern client, where these live in C_Item and the old global
+-- names may be gone, so every file asks through here and a missing call gives nil, not an error.
+local function item_call(name, ...)
+  local fn = (C_Item and C_Item[name]) or _G[name]
+  if type(fn) ~= "function" then return nil end
+  local r = { pcall(fn, ...) }
+  if not r[1] then return nil end
+  return unpack(r, 2, 12)
+end
+function NS.ItemInfo(item) return item_call("GetItemInfo", item) end
+function NS.ItemInfoInstant(item) return item_call("GetItemInfoInstant", item) end
+function NS.ItemQualityColor(quality)
+  local r, g, b = item_call("GetItemQualityColor", quality)
+  if r then return r, g, b end
+  local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+  if c then return c.r, c.g, c.b end
+end

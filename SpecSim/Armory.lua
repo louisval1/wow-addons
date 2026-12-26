@@ -392,10 +392,10 @@ local function icon_of(id)
 end
 
 local function quality_color(id)
-  if type(GetItemInfo) == "function" then
-    local ok, _, _, quality = pcall(GetItemInfo, id)
-    if ok and type(quality) == "number" and type(GetItemQualityColor) == "function" then
-      local r, g, b = GetItemQualityColor(quality)
+  do
+    local _, _, quality = NS.ItemInfo(id)
+    if type(quality) == "number" then
+      local r, g, b = NS.ItemQualityColor(quality)
       if r then return r, g, b end
     end
   end

@@ -56,10 +56,10 @@ end
 
 NS.ItemStats, NS.ItemStatMap = item_stats, MAP
 function NS.SlotsOf(link)
-  local _, _, _, _, _, _, _, _, equip = GetItemInfo(link)
-  if (not equip or equip == "") and type(GetItemInfoInstant) == "function" then
-    local ok, _, _, _, loc = pcall(GetItemInfoInstant, link)
-    if ok then equip = loc end
+  local _, _, _, _, _, _, _, _, equip = NS.ItemInfo(link)
+  if not equip or equip == "" then
+    local _, _, _, loc = NS.ItemInfoInstant(link)
+    if loc then equip = loc end
   end
   return equip and SLOTS[equip] or nil, equip
 end
@@ -71,7 +71,7 @@ local function item_value(link, weights, sheet, weapon_slot)
   -- a weapon's own damage counts only for the weapon the build hits with
   local is_main_weapon = false
   if weapon_slot then
-    local _, _, _, _, _, _, _, _, equip = GetItemInfo(link)
+    local _, _, _, _, _, _, _, _, equip = NS.ItemInfo(link)
     local slots = equip and SLOTS[equip]
     is_main_weapon = slots ~= nil and slots[1] == weapon_slot
   end
@@ -112,9 +112,17 @@ local function on_item(tip)
   if not result or not result.weights or #result.weights == 0 then return end
   local build = NS.FindBuild(db.build)
   if not build or build.class ~= NS.player_class then return end
-  local _, link = tip:GetItem()
+  local link
+  if type(tip.GetItem) == "function" then
+    local ok, _, l = pcall(tip.GetItem, tip)
+    if ok then link = l end
+  end
+  if not link and TooltipUtil and TooltipUtil.GetDisplayedItem then
+    local ok, _, l = pcall(TooltipUtil.GetDisplayedItem, tip)
+    if ok then link = l end
+  end
   if not link then return end
-  local _, _, _, _, _, _, _, _, equip = GetItemInfo(link)
+  local _, _, _, _, _, _, _, _, equip = NS.ItemInfo(link)
   local slots = equip and SLOTS[equip]
   if not slots then return end
   local weights = {}

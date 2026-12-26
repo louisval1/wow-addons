@@ -154,6 +154,15 @@ function GetMouseButtonClicked() return "RightButton" end
 function HandleModifiedItemClick() end
 function hooksecurefunc(name, fn) local old = _G[name]; _G[name] = function(...) old(...) fn(...) end end
 
+-- MODERN=1: a client that keeps the item calls in C_Item only, as modern ones do
+if os.getenv("MODERN") then
+  C_Item = C_Item or {}
+  for _, name in ipairs({ "GetItemInfo", "GetItemInfoInstant", "GetItemQualityColor", "GetItemIcon", "GetItemStats" }) do
+    C_Item[name] = C_Item[name] or _G[name]
+    _G[name] = nil
+  end
+  GetSpellInfo = nil
+end
 local NS = {}
 -- FINAL=1: the character after each step (standard, sheet, talents, raid, gear)
 if os.getenv("FINAL") then

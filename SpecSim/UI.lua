@@ -53,7 +53,7 @@ local function SpellLabel(row)
     end
     if name then return name, icon end
   elseif kind == "i" and number then
-    local name, _, _, _, _, _, _, _, _, icon = GetItemInfo(number)
+    local name, _, _, _, _, _, _, _, _, icon = NS.ItemInfo(number)
     if name then return name, icon end
   elseif kind == "o" then
     if id == "OtherActionAttack" then return "Auto attack", nil end
@@ -393,6 +393,18 @@ function Refresh(status)
   if NS.Armory then NS.Armory.Refresh() end
   if ui.drawer.mode == "history" then NS.History.Refresh() end
 end
+-- An error while the window is drawn would leave it half drawn with nothing said (the game hides
+-- addon errors unless asked): it is caught and shown in the chat window, once per message.
+local raw_refresh, told = Refresh, {}
+Refresh = function(status)
+  local ok, err = xpcall(function() return raw_refresh(status) end, function(e)
+    return tostring(e) .. " | " .. tostring(debugstack and debugstack(2, 3, 0) or ""):gsub("\n", " / ")
+  end)
+  if not ok and not told[err] then
+    told[err] = true
+    Print("the window hit an error while drawing. Please send me this line: " .. tostring(err):sub(1, 400))
+  end
+end
 NS.Refresh = Refresh
 
 local function Done(job)
@@ -665,6 +677,7 @@ function OpenDrawer(mode, group)
   if same and d.target == 1 then mode = nil end
   if mode then
     d.mode, d.target = mode, 1
+    W.RetouchSoon()
     d.gear:SetShown(mode == "gear")
     d.pick:SetShown(mode == "pick")
     d.history:SetShown(mode == "history")
@@ -978,7 +991,7 @@ local function Build()
   BuildMain(main)
   ui.drawer = BuildDrawer()
 
-  ui:SetScript("OnShow", function() ForgetSpec() Refresh() end)
+  ui:SetScript("OnShow", function() ForgetSpec() Refresh() W.RetouchSoon() end)
   -- talents changed: these events have had several names, so each is tried
   local watcher = CreateFrame("Frame")
   for _, event in ipairs({ "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED", "CHARACTER_POINTS_CHANGED" }) do

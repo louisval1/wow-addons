@@ -27,7 +27,20 @@ local function members_of(build_id)
   return cache[build_id] or nil
 end
 
--- The single buffs of a group for a build, for the window: { { key =, label = }, ... }
+-- Buffs and debuffs outside the build's standard set (Leader of the Pack, Curse of the Elements):
+-- off until ticked (opts.extra[key]).
+local extras_cache = {}
+local function extras_of(build_id)
+  if extras_cache[build_id] == nil then
+    local make = NS.Extras and NS.Extras[build_id]
+    extras_cache = {}
+    extras_cache[build_id] = make and make() or false
+  end
+  return extras_cache[build_id] or {}
+end
+
+-- The single buffs of a group for a build, for the window: { { key =, label =, extra = }, ... }.
+-- The ones with extra = true are not part of the standard set and come after it.
 function Raid.Members(build_id, group)
   local all = members_of(build_id)
   local out = {}
@@ -35,6 +48,12 @@ function Raid.Members(build_id, group)
     if m.group == group then out[#out + 1] = { key = m.key, label = m.label } end
   end
   table.sort(out, function(a, b) return a.label < b.label end)
+  local more = {}
+  for _, m in ipairs(extras_of(build_id)) do
+    if m.group == group then more[#more + 1] = { key = m.key, label = m.label, extra = true } end
+  end
+  table.sort(more, function(a, b) return a.label < b.label end)
+  for _, m in ipairs(more) do out[#out + 1] = m end
   return out
 end
 
@@ -131,7 +150,8 @@ local function bump(root, path, amount)
   if type(at) == "table" and type(at[last]) == "number" then at[last] = at[last] + amount end
 end
 
--- opts: { buffs = bool, consumables = bool, debuffs = bool, off = { [member key] = true } }
+-- opts: { buffs = bool, consumables = bool, debuffs = bool, off = { [member key] = true },
+--         extra = { [key outside the standard set] = true }, choice = { [kind] = id } }
 -- (nil means on).
 -- mine: Raid.Mine() when the character's own stats are in use, nil for the standard character.
 -- Returns { added = n, removed = n, off = { group = true } } for the window.
@@ -286,6 +306,27 @@ function Raid.Apply(data, build, opts, mine)
       report.chosen = (report.chosen or 0) + 1
     end
   end
+  -- buffs and debuffs outside the standard set that were ticked
+  for _, x in ipairs(extras_of(build.id)) do
+    if opts.extra and opts.extra[x.key] and group_on[x.group] then
+      -- what is on you is in your sheet already; what it does in the fight is not
+      if not (mine and on_me(x, mine)) then shift_stats(x, 1) end
+      for path, d in pairs(x.effects or {}) do bump(data.effects, path, d) end
+      for path, v in pairs(x.effect_sets or {}) do
+        local t, last = data.effects, nil
+        for key in path:gmatch("[^.]+") do
+          if last ~= nil then t = t and t[last] end
+          last = tonumber(key) or key
+        end
+        if type(t) == "table" then t[last] = v end
+      end
+      if data.target then
+        for path, d in pairs(x.target or {}) do bump(data.target, path, d) end
+      end
+      if x.bundle then later[#later + 1] = x.bundle end
+      report.extra = (report.extra or 0) + 1
+    end
+  end
   if next(gone) then
     local kept = {}
     for _, c in ipairs(P.major_cooldowns or {}) do
@@ -310,6 +351,7 @@ function Raid.Describe(report, mine)
   end
   if #off > 0 then parts[#parts + 1] = "without " .. table.concat(off, ", ") end
   if (report.single or 0) > 0 then parts[#parts + 1] = report.single .. " left out one by one" end
+  if (report.extra or 0) > 0 then parts[#parts + 1] = report.extra .. " more of your choice added" end
   if (report.chosen or 0) > 0 then parts[#parts + 1] = report.chosen .. " consumable" .. (report.chosen == 1 and "" or "s") .. " of your choice" end
   if mine and report.added > 0 then
     parts[#parts + 1] = report.added .. " buff" .. (report.added == 1 and "" or "s") .. " and consumables you do not have on were added"
