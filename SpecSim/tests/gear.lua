@@ -5,7 +5,7 @@ local root = arg[0]:match("^(.*)/tests/[^/]*$") or "."
 local NS = {}
 _G.SpecSimNS = NS
 local build_id, fights = arg[1], tonumber(arg[2]) or 300
-for _, f in ipairs({ "Engine/Core.lua", "Engine/APL.lua", "Engine/Common.lua", "Engine/Melee.lua", "Engine/Pets.lua", "Engine/Items.lua",
+for _, f in ipairs({ "Engine/Core.lua", "Engine/APL.lua", "Engine/Common.lua", "Engine/Melee.lua", "Engine/Pets.lua", "Engine/Items.lua", "Engine/Tank.lua", "Engine/Heal.lua",
   "Classes/Mage.lua", "Classes/Priest.lua", "Classes/Warlock.lua", "Classes/Druid.lua", "Classes/Shaman.lua",
   "Classes/Rogue.lua", "Classes/Warrior.lua", "Classes/Hunter.lua", "Classes/Paladin.lua",
   "Data/" .. build_id .. ".lua", "Gear/" .. build_id .. ".lua", "Builds.lua", "Convert.lua", "Stats.lua", "Gear.lua" }) do

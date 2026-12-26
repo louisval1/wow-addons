@@ -27,6 +27,10 @@ local function points(link, build, sheet)
         key, amount = spell and "SpellCritPercent" or "PhysicalCritPercent", amount / crit_per
       elseif key == "hit_rating" then
         key, amount = spell and "SpellHitPercent" or "PhysicalHitPercent", amount / hit_per
+      elseif NS.ItemRatings[key] then
+        key, amount = NS.ItemRatings[key][1], amount / NS.ItemRatings[key][2]
+      elseif key == "SpellDamage" and build.role == "healer" and name:find("SPELL_POWER") then
+        out.HealingPower = (out.HealingPower or 0) + amount   -- plain spell power heals as well
       end
       -- a weapon's own damage is not a stat here: the weapon itself is swapped
       if key ~= "WeaponDPS" then out[key] = (out[key] or 0) + amount end
@@ -96,11 +100,15 @@ local function done(job)
         value = best.value, err = best.err, slot = best.variant.slot, against = best.variant.against,
       }
     end
+    local taken = ""
+    if build.role == "tank" and best.other and best.other.dtps then
+      taken = string.format(" Damage taken: %+.1f per second.", best.other.dtps)
+    end
     local where = SLOT_NAMES[best.variant.slot] or "that slot"
     local verdict = "about the same as"
     if best.value > best.err * 2 then verdict = "better than" elseif best.value < -best.err * 2 then verdict = "worse than" end
-    NS.Print(string.format("%s is %s what you wear in your %s: %+.1f %s (give or take %.1f) for %s.",
-      job.compare_link or "That item", verdict, where, best.value, NS.Unit(build), best.err * 2, build.name))
+    NS.Print(string.format("%s is %s what you wear in your %s: %+.1f %s (give or take %.1f) for %s.%s",
+      job.compare_link or "That item", verdict, where, best.value, NS.Unit(build), best.err * 2, build.name, taken))
   end
   NS.Refresh("Item compared.")
 end

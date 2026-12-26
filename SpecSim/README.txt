@@ -73,43 +73,84 @@ matches the live game.
 
 What it simulates
 -----------------
-Fights of about two minutes against one level 63 raid boss, with the usual raid buffs on
-you and debuffs on the boss. Each build uses a standard set of talents, a standard
-rotation and standard gear.
-With "Use my character's stats" ticked it takes these from your character sheet as it is
-at that moment (so your current buffs count, and raid buffs you do not have are missing):
+Fights of about two minutes (three for healers) against one level 63 raid boss. Each build
+has a standard character: talents, rotation, gear, raid buffs, consumables and the debuffs
+a raid keeps on the boss. The tick boxes replace parts of it with your own.
+
+Your stats (Use my character)
+  Taken from your character sheet as it is when you press Run.
   casters: spell power, crit, hit, Intellect, Spirit, mana and mana regeneration
   weapon and shot builds: attack power (ranged for Hunters), crit and hit, and the damage
     and speed of the weapons you hold, read from their tooltips
-  Retribution and Enhancement: both lists
-The line under the tick box shows what was read, so you can compare it with your character
-sheet and your weapons. If you hold one weapon where the build is simulated with two, or
-the other way round, the build's standard weapons are used and the line says so. Feral
-Druids fight with paws, so their weapon is not read; they should be in cat form when they
+  Retribution, Enhancement and Protection Paladin: both lists
+  healers: healing power, spell crit, Intellect, Spirit, mana and mana regeneration
+  tanks: attack power, crit, hit and weapon. Armor, defense, dodge, parry and block are the
+    standard character's, not yours. The window still says what one more point of each is
+    worth in damage taken.
+The line under the tick boxes shows what was read, so you can compare it with your
+character sheet and your weapons. If you hold one weapon where the build is simulated with
+two, or the other way round, the build's standard weapons are used and the line says so.
+Feral Druids fight with paws, so their weapon is not read; be in cat or bear form when you
 press Run.
-Weapon builds also get a "Weapon damage" value: what one more damage per second on the
-main weapon (the ranged one for Beast Mastery and Marksmanship) is worth. Item tooltips
-count it for weapons that go in that slot.
-Your gear's special effects
----------------------------
-With "Use my character's stats" ticked, the standard character's procs, on-use effects,
-weapon enchants and set bonuses are taken out and the ones of the gear you wear are put in:
-trinkets, weapon procs, enchants such as Crusader, and set bonuses by the number of pieces
-you wear. The "Your gear" line under the DPS says how many were counted, and names any
-effect the addon knows about but cannot simulate yet. On-use items are used when ready,
-the way the reference engine does it.
-Each run also measures what the effect of each such item you wear is worth, by fighting
-again without it. Item tooltips add that to the item's stats. For an item you do not wear,
-the tooltip says when it has an effect that is not counted, and /specsim try measures it.
-A proc is a matter of luck, so these values wobble more than stat values; use more fights
-for a steadier number.
-Limits: a set bonus is part of your DPS but is not added to the tooltip of single pieces.
-Effects that only matter when you are hit, or only heal, are left out. A few items that
-call a pet or guardian are not simulated yet.
+With the raid boxes ticked, buffs and consumables you do not have on you at that moment
+are added to what was read, so you get a raid number while standing in town.
 
-Not read from your character yet: your talents. Those are the standard build's.
+Your gear's special effects (Use my character)
+  The standard character's procs, on-use effects, weapon enchants and set bonuses are taken
+  out and the ones of the gear you wear are put in. The "Gear" line under the result says
+  how many were counted, and names any effect the addon knows about but cannot simulate.
+  Each run also measures what the effect of each such item is worth, by fighting again
+  without it. A proc is a matter of luck, so these values wobble more than stat values.
+
+Your talents (Use my talents)
+  Your talent points are read and every talent that differs from the standard build is
+  changed. The "Talents" line says how many differ and names any the addon cannot follow.
+  The rotation stays the standard one for the build, so pick the build closest to how you
+  play: a build that lacks the main talent of its rotation gives a poor number.
+
+Items
+-----
+Tooltip line          from the stat values of your last run: quick, and without the item's
+                      special effect unless it was measured
+Shift + right-click   fights again with the item in place of what you wear, stats, effect
+                      and weapon together. This is the number to trust. The result is
+                      printed in chat and then shown on that item's tooltip.
+Character sheet       after a run with your character, each worn item shows what it is worth
+Tanks get two numbers: threat, and damage taken per second.
+
+Rank my builds
+--------------
+Runs every damage build of your class on your stats and gear, each with its own standard
+talents and rotation, and lists them. Tank and healer builds are not ranked: their numbers
+are not comparable with damage.
+
+Limits
+------
+- A set bonus is part of your result but is not added to the tooltip of single pieces.
+- Gear effects that only matter when you are hit, or only heal, are left out. A few items
+  that call a pet or guardian are not simulated.
+- Healers heal one target that always needs healing. Heals that would land on a full health
+  bar are cut by a fixed share per spell, the same one the reference engine uses. Mana
+  matters over the three minutes. Discipline Priest is not built.
+- Tanks: see above for what is read. Protection Paladin deals 2% too much damage, and
+  Restoration Druid heals 2.5% too little, against the reference.
+- Talents the addon reads but cannot follow yet are named in the window when you have them.
+- Fire Mage is 0.3% low, Survival Hunter is up to 3% high with raid buffs off.
+
+Please check in the game (nothing here has run in the real client)
+-------------------------------------------------------------------
+1. The window opens with /specsim and fits your screen.
+2. The line with what was read matches your character sheet and your weapons.
+3. The "Talents" line: the number of differing talents looks right for your build.
+4. The "Raid" line: it names buffs as missing only when you really do not have them.
+5. Shift + right-click on an item in your bags starts a comparison (if not, use
+   /specsim compare and tell me).
+6. Values appear beside the slots of your character sheet after a run.
+7. The game stays smooth during a run. If not, /specsim speed 2.
 
 Credits
 -------
 The combat rules follow the MythicSim Forever engine, which is derived from wowsims.
 Both are MIT licensed; see LICENSE-THIRD-PARTY.txt. The Lua code is new.
+The idea of an in-game simulator comes from Xn's Warlock Sim; none of its code, data or art
+is used.

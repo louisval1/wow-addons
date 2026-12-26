@@ -17,7 +17,19 @@ local MAP = {
   ITEM_MOD_CRIT_MELEE_RATING_SHORT = "crit_rating", ITEM_MOD_CRIT_RANGED_RATING_SHORT = "crit_rating",
   ITEM_MOD_HIT_MELEE_RATING_SHORT = "hit_rating", ITEM_MOD_HIT_RANGED_RATING_SHORT = "hit_rating",
   ITEM_MOD_DAMAGE_PER_SECOND_SHORT = "WeaponDPS",
+  -- healers
+  ITEM_MOD_SPELL_HEALING_DONE_SHORT = "HealingPower", ITEM_MOD_SPELL_HEALING_DONE = "HealingPower",
+  -- tanks
+  RESISTANCE0_NAME = "Armor", ITEM_MOD_EXTRA_ARMOR_SHORT = "Armor",
+  ITEM_MOD_DEFENSE_SKILL_RATING_SHORT = "Defense",
+  ITEM_MOD_DODGE_RATING_SHORT = "dodge_rating", ITEM_MOD_PARRY_RATING_SHORT = "parry_rating",
+  ITEM_MOD_BLOCK_RATING_SHORT = "block_rating", ITEM_MOD_BLOCK_VALUE_SHORT = "BlockValue",
 }
+-- rating on an item -> the percent the simulation changes, at the reference engine's rates
+local RATINGS = {
+  dodge_rating = { "DodgePercent", 12 }, parry_rating = { "ParryPercent", 15 }, block_rating = { "BlockPercent", 5 },
+}
+NS.ItemRatings = RATINGS
 
 local SLOTS = {
   INVTYPE_HEAD = { 1 }, INVTYPE_NECK = { 2 }, INVTYPE_SHOULDER = { 3 }, INVTYPE_CHEST = { 5 },
@@ -76,6 +88,13 @@ local function item_value(link, weights, sheet, weapon_slot)
         if w then total = total + w * amount / hit_per; counted = true end
       elseif key == "WeaponDPS" then
         if is_main_weapon and weights.WeaponDPS then total = total + weights.WeaponDPS * amount; counted = true end
+      elseif RATINGS[key] then
+        local w = weights[RATINGS[key][1]]
+        if w then total = total + w * amount / RATINGS[key][2]; counted = true end
+      elseif key == "SpellDamage" and not weights.SpellDamage and weights.HealingPower and name:find("SPELL_POWER") then
+        -- plain spell power heals as well
+        total = total + weights.HealingPower * amount
+        counted = true
       elseif weights[key] then
         total = total + weights[key] * amount
         counted = true
@@ -142,6 +161,22 @@ local function on_item(tip)
   local r, g, b = 0.62, 0.62, 0.62
   if change > 0.05 then r, g, b = 0.5, 0.83, 0.36 elseif change < -0.05 then r, g, b = 1, 0.42, 0.35 end
   tip:AddLine(string.format("SpecSim: about %+.1f %s against what you wear (%s)", change, NS.Unit(build), build.name), r, g, b)
+  if build.role == "tank" then
+    -- the same sum with what each stat does to the damage the boss deals
+    local taken = {}
+    for _, w in ipairs(result.weights) do taken[w.key] = w.dtps end
+    local mine = item_value(link, taken, result.sheet, weapon_slot) or 0
+    local theirs
+    for _, slot in ipairs(slots) do
+      local current = GetInventoryItemLink("player", slot)
+      local v = current and item_value(current, taken, result.sheet, weapon_slot) or 0
+      if not theirs or v > theirs then theirs = v end
+    end
+    local d = mine - (theirs or 0)
+    local r2, g2, b2 = 0.62, 0.62, 0.62
+    if d < -0.05 then r2, g2, b2 = 0.5, 0.83, 0.36 elseif d > 0.05 then r2, g2, b2 = 1, 0.42, 0.35 end
+    tip:AddLine(string.format("SpecSim: about %+.1f damage taken per second", d), r2, g2, b2)
+  end
   if not known then
     tip:AddLine("SpecSim: its special effect is not in that number. Shift + right-click the item to simulate it.", 0.62, 0.62, 0.62)
   end
