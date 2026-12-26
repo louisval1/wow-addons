@@ -1,7 +1,7 @@
 -- SpecSim: the window (/specsim), the slash command and the saved settings.
 local ADDON, NS = ...
 
-local WIDTH, HEIGHT = 464, 716
+local WIDTH, HEIGHT = 464, 744
 local GOLD, GREY, GREEN, RED = { 1, 0.82, 0.25 }, { 0.62, 0.62, 0.62 }, { 0.5, 0.83, 0.36 }, { 1, 0.42, 0.35 }
 local SPELL_ROWS, STAT_ROWS = 9, 6
 local ui, db
@@ -282,7 +282,7 @@ local function Build()
   end)
   Tip(ui.mine, "Use my character's stats",
     "On: the fights use the attack power or spell power, crit, hit, Intellect, Spirit and mana on your character sheet right now, buffs included. "
-    .. "Talents, rotation, weapons and special gear effects are the standard ones for the build. Off: a standard raid-buffed level 60 character.")
+    .. "Weapon and shot builds also use the damage and speed of the weapons you hold. Talents, rotation and special gear effects are the standard ones for the build. Off: a standard raid-buffed level 60 character.")
 
   ui.run = CreateFrame("Button", nil, ui, "UIPanelButtonTemplate")
   ui.run:SetSize(90, 24)
@@ -294,9 +294,9 @@ local function Build()
   ui.sheet = Text(ui, "GameFontDisableSmall")
   ui.sheet:SetPoint("TOPLEFT", 16, y)
   ui.sheet:SetWidth(WIDTH - 32)
-  ui.sheet:SetHeight(24)
+  ui.sheet:SetHeight(36)
   ui.sheet:SetJustifyV("TOP")
-  y = y - 28
+  y = y - 40
 
   ui.progress = CreateFrame("StatusBar", nil, ui)
   ui.progress:SetSize(WIDTH - 32, 6)

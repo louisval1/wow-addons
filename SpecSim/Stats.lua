@@ -42,17 +42,159 @@ Stats.Hybrid = {
   { key = "Intellect", label = "Intellect", step = 100, unit = "point" },
 }
 
-function Stats.List(build)
-  if build and build.kind == "physical" then return Stats.Physical end
-  if build and build.kind == "hybrid" then return Stats.Hybrid end
-  return Stats.Caster
-end
-
 local function try(fn, ...)
   if type(fn) ~= "function" then return nil end
   local ok, a, b, c = pcall(fn, ...)
   if ok then return a, b, c end
 end
+
+-- One damage per second on the weapon the build hits with (the ranged one for shot builds).
+local WEAPON = { key = "WeaponDPS", label = "Weapon damage", step = 10, unit = "1 DPS" }
+local with_weapon = {}
+
+function Stats.List(build)
+  local kind = build and build.kind or "caster"
+  if kind == "caster" then return Stats.Caster end
+  local list = kind == "hybrid" and Stats.Hybrid or Stats.Physical
+  if build.no_weapon then return list end
+  if not with_weapon[list] then
+    local t = { WEAPON }
+    for _, row in ipairs(list) do t[#t + 1] = row end
+    with_weapon[list] = t
+  end
+  return with_weapon[list]
+end
+
+-- Weapons ------------------------------------------------------------------------------
+-- The damage and speed printed on a weapon's tooltip are what the fights need: the damage
+-- before attack power, and the speed before haste. The line reads "104 - 186 Damage" on the
+-- left and "Speed 2.90" on the right in every language, so only the numbers are looked for.
+local scan_tip
+local layout_of
+local function tooltip_lines(slot)
+  local lines = {}
+  if C_TooltipInfo and C_TooltipInfo.GetInventoryItem then
+    local ok, info = pcall(C_TooltipInfo.GetInventoryItem, "player", slot)
+    if ok and type(info) == "table" and type(info.lines) == "table" then
+      for _, line in ipairs(info.lines) do
+        lines[#lines + 1] = { line.leftText, line.rightText }
+      end
+      if #lines > 0 then return lines end
+    end
+  end
+  if not CreateFrame or not WorldFrame then return lines end
+  if not scan_tip then
+    local ok, tip = pcall(CreateFrame, "GameTooltip", "SpecSimScanTip", nil, "GameTooltipTemplate")
+    if not ok or not tip then return lines end
+    scan_tip = tip
+  end
+  local ok = pcall(function()
+    scan_tip:SetOwner(WorldFrame, "ANCHOR_NONE")
+    scan_tip:ClearLines()
+    scan_tip:SetInventoryItem("player", slot)
+  end)
+  if not ok then return lines end
+  for i = 1, (scan_tip:NumLines() or 0) do
+    local left, right = _G["SpecSimScanTipTextLeft" .. i], _G["SpecSimScanTipTextRight" .. i]
+    lines[#lines + 1] = { left and left:GetText(), right and right:GetText() }
+  end
+  return lines
+end
+
+local function number(text)
+  return tonumber((tostring(text):gsub(",", ".")))
+end
+
+local function read_weapon(slot)
+  local link = try(GetInventoryItemLink, "player", slot)
+  if not link then return nil end
+  local low, high, speed
+  for _, line in ipairs(tooltip_lines(slot)) do
+    local left, right = line[1], line[2]
+    if type(left) == "string" and type(right) == "string" then
+      local a, b = left:match("^(%d+[%.,]?%d*)%s*%-%s*(%d+[%.,]?%d*)")
+      local sp = right:match("(%d+[%.,]%d+)")
+      if a and b and sp then
+        low, high, speed = number(a), number(b), number(sp)
+        break
+      end
+    end
+  end
+  if not low or not high or not speed or speed <= 0 or high < low then return nil end
+  local w = { min = low, max = high, speed = speed, normalized = 2.4 }
+  local equip, class_id, subclass_id
+  if type(GetItemInfoInstant) == "function" then
+    local ok, _, _, _, loc, _, class, subclass = pcall(GetItemInfoInstant, link)
+    if ok then equip, class_id, subclass_id = loc, class, subclass end
+  end
+  if slot == 18 then
+    w.normalized = 2.8
+  elseif equip == "INVTYPE_2HWEAPON" then
+    w.normalized = 3.3
+  elseif class_id == 2 and subclass_id == 15 then
+    w.normalized = 1.7
+  end
+  w.two_hand = equip == "INVTYPE_2HWEAPON"
+  return w
+end
+
+function Stats.ReadWeapons()
+  return { main = read_weapon(16), off = read_weapon(17), ranged = read_weapon(18) }
+end
+
+local function has_weapon(w) return type(w) == "table" and (w.swing_speed or 0) > 0 end
+
+-- Which of the character's weapons can stand in for the build's. Returns the list to use and,
+-- when they cannot, a reason for the window.
+function Stats.WeaponPlan(data, weapons, build)
+  if not weapons or not build or build.kind == "caster" or build.no_weapon then return nil end
+  local m = data.melee
+  if not m then return nil end
+  local plan = {}
+  if build.ranged then
+    if not weapons.ranged then return nil, "no ranged weapon could be read" end
+    plan.ranged = weapons.ranged
+  end
+  if has_weapon(m.main_hand) then
+    if not weapons.main then
+      if build.ranged then return plan end
+      return nil, "no main hand weapon could be read"
+    end
+    local dual = m.dual_wielding and has_weapon(m.off_hand)
+    if dual and not weapons.off then
+      if build.ranged then return plan end
+      return nil, "this build is simulated with two weapons and you hold one"
+    end
+    if not dual and weapons.off and not build.ranged then
+      return nil, "this build is simulated with one weapon and you hold two"
+    end
+    plan.main = weapons.main
+    if dual then plan.off = weapons.off end
+  end
+  return plan
+end
+
+-- Only which hands a build holds weapons in, kept so the window need not build the data again.
+local layouts = {}
+function layout_of(build)
+  local l = layouts[build.id]
+  if not l then
+    local m = NS.Data[build.id]().melee or {}
+    l = { melee = {
+      dual_wielding = m.dual_wielding,
+      main_hand = { swing_speed = m.main_hand and m.main_hand.swing_speed or 0 },
+      off_hand = { swing_speed = m.off_hand and m.off_hand.swing_speed or 0 },
+    } }
+    layouts[build.id] = l
+  end
+  return l
+end
+
+local function put_weapon(target, w)
+  target.base_damage_min, target.base_damage_max = w.min, w.max
+  target.swing_speed, target.normalized_swing_speed = w.speed, w.normalized
+end
+
 
 -- What the character sheet says right now. Any number the game will not give stays nil, and
 -- the build's standard value is then kept for it.
@@ -98,6 +240,7 @@ function Stats.Read()
   local hit_modifier = try(GetHitModifier)
   if type(hit_modifier) == "number" and (type(melee_hit) ~= "number" or melee_hit == 0) then melee_hit = hit_modifier end
   if type(melee_hit) == "number" then s.PhysicalHitPercent = melee_hit end
+  s.weapons = Stats.ReadWeapons()
   if CR_CRIT_SPELL then
     local rating, bonus = try(GetCombatRating, CR_CRIT_SPELL), try(GetCombatRatingBonus, CR_CRIT_SPELL)
     if type(rating) == "number" and type(bonus) == "number" and rating > 0 and bonus > 0 then
@@ -133,6 +276,18 @@ function Stats.Describe(s, build)
       add("crit", s.PhysicalCritPercent, "%.1f%%")
     end
     add("hit", s.PhysicalHitPercent, "%.1f%%")
+    if not build.no_weapon and NS.Data and NS.Data[build.id] then
+      local plan, why = Stats.WeaponPlan(layout_of(build), s.weapons, build)
+      local function weapon(label, w)
+        if w then parts[#parts + 1] = string.format("%s %.0f-%.0f at %.2f", label, w.min, w.max, w.speed) end
+      end
+      if plan then
+        weapon("ranged weapon", plan.ranged)
+        weapon("main hand", plan.main)
+        weapon("off hand", plan.off)
+      end
+      if why then parts[#parts + 1] = "standard weapons (" .. why .. ")" end
+    end
   end
   if kind ~= "physical" then
     add(kind == "hybrid" and "spell power" or "Spell power", s.SpellDamage)
@@ -183,6 +338,20 @@ function Stats.Apply(data, sheet, delta, build)
         set("PhysicalCritPercent", sheet.PhysicalCritPercent)
       end
       set("PhysicalHitPercent", sheet.PhysicalHitPercent)
+      local plan = Stats.WeaponPlan(data, sheet.weapons, build)
+      if plan then
+        local m = data.melee
+        local old_speed = m.main_hand and m.main_hand.swing_speed
+        if plan.ranged then put_weapon(m.ranged, plan.ranged) end
+        if plan.main then put_weapon(m.main_hand, plan.main) end
+        if plan.off then put_weapon(m.off_hand, plan.off) end
+        -- effects that were worked out from the main hand's speed follow the new one
+        if plan.main and old_speed then
+          for _, e in ipairs(data.effects or {}) do
+            if e.unit ~= "target" and e.swing_speed == old_speed then e.swing_speed = plan.main.speed end
+          end
+        end
+      end
     end
     if kind ~= "physical" then
       set("SpellDamage", sheet.SpellDamage)
@@ -227,6 +396,13 @@ function Stats.Apply(data, sheet, delta, build)
           elseif not path:find("^mana%.") then
             set(path, (st[path] or 0) + per * amount)
           end
+        end
+      elseif key == "WeaponDPS" then
+        local m = data.melee
+        local w = m and (build and build.ranged and m.ranged or m.main_hand)
+        if has_weapon(w) then
+          w.base_damage_min = w.base_damage_min + amount * w.swing_speed
+          w.base_damage_max = w.base_damage_max + amount * w.swing_speed
         end
       elseif key == "AttackPower" then
         -- attack power on gear counts for weapons and shots alike

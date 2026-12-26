@@ -16,7 +16,7 @@ NS.Builds = {
   { id = "demonology-warlock", class = "WARLOCK", name = "Demonology", kind = "caster", checked = 0.2 },
   { id = "destruction-warlock", class = "WARLOCK", name = "Destruction", kind = "caster", checked = 0.1 },
   { id = "balance-druid", class = "DRUID", name = "Balance", kind = "caster", checked = 0.3 },
-  { id = "feral-druid", class = "DRUID", name = "Feral", kind = "physical", checked = 0.1 },
+  { id = "feral-druid", class = "DRUID", name = "Feral", kind = "physical", no_weapon = true, checked = 0.1 },
   { id = "elemental-shaman", class = "SHAMAN", name = "Elemental", kind = "caster", checked = 0.2 },
   { id = "enhancement-shaman", class = "SHAMAN", name = "Enhancement", kind = "hybrid", checked = 0.2 },
   { id = "assassination-rogue", class = "ROGUE", name = "Assassination", kind = "physical", checked = 0.2 },

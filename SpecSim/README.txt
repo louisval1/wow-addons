@@ -1,4 +1,4 @@
-SpecSim 0.1.0-dev2 (test build)
+SpecSim 0.1.0-dev3 (test build)
 ================================
 
 Simulates your damage inside the game, in the background, a few milliseconds per frame.
@@ -43,12 +43,19 @@ rotation and standard gear.
 With "Use my character's stats" ticked it takes these from your character sheet as it is
 at that moment (so your current buffs count, and raid buffs you do not have are missing):
   casters: spell power, crit, hit, Intellect, Spirit, mana and mana regeneration
-  weapon and shot builds: attack power (ranged for Hunters), crit and hit
+  weapon and shot builds: attack power (ranged for Hunters), crit and hit, and the damage
+    and speed of the weapons you hold, read from their tooltips
   Retribution and Enhancement: both lists
-Not read from your character yet: your weapons (their damage and speed), your talents,
-and special effects of your gear (trinkets, set bonuses, procs). For weapon builds the
-weapon matters a lot, so until it is read treat the DPS as a rough figure and the stat
-values as the useful part. Druids should be in the form they fight in when they press Run.
+The line under the tick box shows what was read, so you can compare it with your character
+sheet and your weapons. If you hold one weapon where the build is simulated with two, or
+the other way round, the build's standard weapons are used and the line says so. Feral
+Druids fight with paws, so their weapon is not read; they should be in cat form when they
+press Run.
+Weapon builds also get a "Weapon damage" value: what one more damage per second on the
+main weapon (the ranged one for Beast Mastery and Marksmanship) is worth. Item tooltips
+count it for weapons that go in that slot.
+Not read from your character yet: your talents, and special effects of your gear
+(trinkets, set bonuses, weapon procs and enchants). Those are the standard build's.
 
 Credits
 -------

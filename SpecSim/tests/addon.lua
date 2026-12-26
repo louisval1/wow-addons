@@ -53,6 +53,23 @@ if sheet == "1" then
   function GetCritChance() return 30 end
   function GetRangedCritChance() return 27 end
   function GetHitModifier() return 8 end
+  -- weapons, as the tooltip prints them
+  local held = {
+    [16] = { "Test Blade", "150 - 250 Damage", "Speed 3,40", "INVTYPE_2HWEAPON", 1 },
+    [17] = os.getenv("OFFHAND") and { "Test Dirk", "50 - 90 Damage", "Speed 1.70", "INVTYPE_WEAPON", 15 } or nil,
+    [18] = { "Test Bow", "140 - 200 Damage", "Speed 2.90", "INVTYPE_RANGED", 2 },
+  }
+  if os.getenv("OFFHAND") then held[16][4] = "INVTYPE_WEAPON" end
+  function GetInventoryItemLink(_, slot) return held[slot] and ("link" .. slot) or nil end
+  function GetItemInfoInstant(link)
+    local h = held[tonumber(link:match("%d+"))]
+    return 1, "Weapon", "x", h[4], 1, 2, h[5]
+  end
+  C_TooltipInfo = { GetInventoryItem = function(_, slot)
+    local h = held[slot]
+    return { lines = { { leftText = h[1] }, { leftText = "Two-Hand", rightText = "Sword" }, { leftText = h[2], rightText = h[3] },
+      { leftText = "(58.8 damage per second)" } } }
+  end }
 end
 
 local NS = {}
@@ -94,4 +111,5 @@ end
 for _, w in ipairs(r.weights) do
   print(string.format("  STAT %-16s %+.3f +/- %.3f per %s", w.label, w.value, w.err * 2, w.unit))
 end
+print("SHEET " .. NS.Stats.Describe(NS.Stats.Read(), NS.FindBuild(SpecSimDB.build)))
 print("STATUS " .. tostring(SpecSimFrame == nil and "window ok" or "window global set"))

@@ -16,6 +16,7 @@ local MAP = {
   ITEM_MOD_STRENGTH_SHORT = "Strength", ITEM_MOD_AGILITY_SHORT = "Agility",
   ITEM_MOD_CRIT_MELEE_RATING_SHORT = "crit_rating", ITEM_MOD_CRIT_RANGED_RATING_SHORT = "crit_rating",
   ITEM_MOD_HIT_MELEE_RATING_SHORT = "hit_rating", ITEM_MOD_HIT_RANGED_RATING_SHORT = "hit_rating",
+  ITEM_MOD_DAMAGE_PER_SECOND_SHORT = "WeaponDPS",
 }
 
 local SLOTS = {
@@ -42,9 +43,16 @@ local function item_stats(link)
 end
 
 -- DPS value of an item under the measured stat values.
-local function item_value(link, weights, sheet)
+local function item_value(link, weights, sheet, weapon_slot)
   local raw = item_stats(link)
   if not raw then return nil end
+  -- a weapon's own damage counts only for the weapon the build hits with
+  local is_main_weapon = false
+  if weapon_slot then
+    local _, _, _, _, _, _, _, _, equip = GetItemInfo(link)
+    local slots = equip and SLOTS[equip]
+    is_main_weapon = slots ~= nil and slots[1] == weapon_slot
+  end
   local crit_per, hit_per = NS.Stats.RatingPerPercent(sheet)
   local total, counted = 0, false
   for name, amount in pairs(raw) do
@@ -56,6 +64,8 @@ local function item_value(link, weights, sheet)
       elseif key == "hit_rating" then
         local w = weights.PhysicalHitPercent or weights.SpellHitPercent
         if w then total = total + w * amount / hit_per; counted = true end
+      elseif key == "WeaponDPS" then
+        if is_main_weapon and weights.WeaponDPS then total = total + weights.WeaponDPS * amount; counted = true end
       elseif weights[key] then
         total = total + weights[key] * amount
         counted = true
@@ -80,14 +90,15 @@ local function on_item(tip)
   if not slots then return end
   local weights = {}
   for _, w in ipairs(result.weights) do weights[w.key] = w.value end
-  local value, counted = item_value(link, weights, result.sheet)
+  local weapon_slot = build.kind ~= "caster" and not build.no_weapon and (build.ranged and 18 or 16) or nil
+  local value, counted = item_value(link, weights, result.sheet, weapon_slot)
   if not value then return end
   -- against what is worn now; with two slots, against the weaker of the two
   local worn
   for _, slot in ipairs(slots) do
     local current = GetInventoryItemLink("player", slot)
     if current == link then return end
-    local v = current and item_value(current, weights, result.sheet) or 0
+    local v = current and item_value(current, weights, result.sheet, weapon_slot) or 0
     if v and (not worn or v < worn) then worn = v end
   end
   local change = value - (worn or 0)
