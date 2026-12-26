@@ -163,16 +163,58 @@ function Compare.Start(link)
   NS.Refresh()
 end
 
+-- Shift + right-click on an item. Two ways in, because bag addons and the game's own bags do not
+-- share one path: the game's handler for modified clicks on an item, and the mouse itself with
+-- the item whose tooltip is up at that moment. Whichever comes first within half a second wins.
+Compare.seen = { hook = false, mouse = false, last = "nothing yet" }
+local last_at = 0
+
+local function try(link, from)
+  local db = NS.db
+  Compare.seen.last = from .. ": " .. tostring(link and (link:match("%[(.-)%]") or link) or "no item")
+  if not db or not db.click or type(link) ~= "string" then return end
+  if not NS.SlotsOf(link) then return end
+  local now = GetTime and GetTime() or 0
+  if now - last_at < 0.5 then return end
+  last_at = now
+  Compare.Start(link)
+end
+
+local function tooltip_link()
+  if not GameTooltip or not GameTooltip:IsShown() then return nil end
+  local link
+  if TooltipUtil and TooltipUtil.GetDisplayedItem then
+    local ok, _, l = pcall(TooltipUtil.GetDisplayedItem, GameTooltip)
+    if ok then link = l end
+  end
+  if not link and GameTooltip.GetItem then
+    local ok, _, l = pcall(GameTooltip.GetItem, GameTooltip)
+    if ok then link = l end
+  end
+  return link
+end
+
 local loader = CreateFrame("Frame")
 loader:RegisterEvent("PLAYER_LOGIN")
-loader:SetScript("OnEvent", function()
-  if type(hooksecurefunc) ~= "function" or type(HandleModifiedItemClick) ~= "function" then return end
-  hooksecurefunc("HandleModifiedItemClick", function(link)
-    local db = NS.db
-    if not db or not db.click or type(link) ~= "string" then return end
-    if not (IsShiftKeyDown and IsShiftKeyDown()) then return end
-    if GetMouseButtonClicked and GetMouseButtonClicked() ~= "RightButton" then return end
-    if not NS.SlotsOf(link) then return end
-    Compare.Start(link)
-  end)
+loader:SetScript("OnEvent", function(self, event, button)
+  if event == "GLOBAL_MOUSE_DOWN" then
+    if button == "RightButton" and IsShiftKeyDown and IsShiftKeyDown() then try(tooltip_link(), "mouse") end
+    return
+  end
+  if pcall(self.RegisterEvent, self, "GLOBAL_MOUSE_DOWN") then Compare.seen.mouse = true end
+  if type(hooksecurefunc) == "function" and type(HandleModifiedItemClick) == "function" then
+    Compare.seen.hook = true
+    hooksecurefunc("HandleModifiedItemClick", function(link)
+      if not (IsShiftKeyDown and IsShiftKeyDown()) then return end
+      if GetMouseButtonClicked and GetMouseButtonClicked() ~= "RightButton" then return end
+      try(link, "item click")
+    end)
+  end
 end)
+
+-- For /specsim debug.
+function Compare.Debug()
+  NS.Print("Shift + right-click: item click hook " .. (Compare.seen.hook and "set" or "NOT available") .. ", mouse watch "
+    .. (Compare.seen.mouse and "set" or "NOT available") .. ", switched " .. ((NS.db and NS.db.click) and "on" or "OFF")
+    .. ". Last seen: " .. Compare.seen.last .. ".")
+end

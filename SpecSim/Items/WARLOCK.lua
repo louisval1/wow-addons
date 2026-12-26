@@ -5,7 +5,6 @@ if not NS then return end
 NS.Items = NS.Items or {}
 NS.Items["WARLOCK"] = function() return {
 {208424,"Sun Shades","head",100,{Armor=101}},
-{18584,"Warglaive of Azzinoth (Left)","one",100,{Agility=60,Intellect=40,Stamina=50},{min=85,max=95,speed=1,normalized=2.4}},
 {240144,"Heretic Belt","waist",98,{Armor=82,HealingPower=40,Intellect=13,PhysicalCritPercent=2,PhysicalHitPercent=1,SpellDamage=40,Spirit=18,Stamina=12}},
 {240145,"Heretic Bindings","wrist",98,{Armor=64,HealingPower=26,Intellect=13,PhysicalHitPercent=1,SpellDamage=26,Spirit=13,Stamina=12}},
 {240153,"Heretic Boots","feet",98,{Armor=200,Defense=15,HealingPower=18,Intellect=8,PhysicalCritPercent=1,SpellDamage=18,Spirit=10,Stamina=30}},

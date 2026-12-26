@@ -5,7 +5,6 @@ if not NS then return end
 NS.Items = NS.Items or {}
 NS.Items["MAGE"] = function() return {
 {208424,"Sun Shades","head",100,{Armor=101}},
-{18584,"Warglaive of Azzinoth (Left)","one",100,{Agility=60,Intellect=40,Stamina=50},{min=85,max=95,speed=1,normalized=2.4}},
 {240053,"Fireleaf Belt","waist",98,{Armor=82,HealingPower=46,Intellect=13,PhysicalHitPercent=1,SpellDamage=46,Stamina=14}},
 {240052,"Fireleaf Bindings","wrist",98,{Armor=64,HealingPower=35,Intellect=16,PhysicalCritPercent=1,SpellDamage=35,Stamina=13}},
 {240050,"Fireleaf Boots","feet",98,{Armor=100,HealingPower=43,Intellect=14,PhysicalCritPercent=1,SpellDamage=43,Stamina=12}},

@@ -100,6 +100,8 @@ function NS.RunOptions(build, standard_talents)
   for key, off in pairs(db.raid_off or {}) do
     if off then o.raid.off[key] = true end
   end
+  o.raid.choice = {}
+  for key, id in pairs(db.raid_choice or {}) do o.raid.choice[key] = id end
   if UsesMyStats(build) then
     o.sheet = NS.Stats.Read()
     o.worn = NS.Worn.Read()
@@ -301,8 +303,9 @@ local function Layout()
     y = y - height
   end
   y = y - 4
-  put(ui.mine, 22)
-  put(ui.talents, 22)
+  -- always your own character and talents: no boxes for them
+  ui.mine:Hide()
+  ui.talents:Hide()
   put(ui.raid.buffs, 22)
   put(ui.raid.consumables, 22)
   put(ui.raid.debuffs, 26)
@@ -388,7 +391,7 @@ function Refresh(status)
       ui.status:SetText(string.format("Ranking, build %d of %d: %d of %d fights", #ranking.rows + 1,
         #ranking.rows + #ranking.queue + 1, job.done, job.total))
     else
-      ui.status:SetText(string.format("%s: %d of %d fights", job.stage, job.done, job.total))
+      ui.status:SetText(string.format("Simulating: %d of %d fights", job.done, job.total))
     end
     if view == "rank" then
       ShowRanking()
@@ -545,16 +548,50 @@ function ShowPick(group)
       box:SetPoint("TOPLEFT", 10, -52 - (i - 1) * 20)
       box.label = Text(box, "GameFontHighlightSmall")
       box.label:SetPoint("LEFT", box, "RIGHT", 2, 0)
+      box.label:SetWordWrap(false)
       box:SetScript("OnClick", function(self)
-        if self.key then db.raid_off[self.key] = not self:GetChecked() or nil end
+        local r = self.row
+        if type(r) ~= "table" then return end
+        if r.option then
+          -- one of a kind's options: it becomes the choice, and the list of kinds comes back
+          local build = CurrentBuild()
+          local kind
+          for _, k in ipairs(build and NS.Raid.Kinds(build.id) or {}) do if k.key == pick.kind then kind = k end end
+          if kind then
+            db.raid_choice[kind.key] = (r.option ~= (kind.standard or 0)) and r.option or nil
+            db.raid_off[kind.key] = nil
+          end
+          pick.kind = false
+        elseif r.extra then
+          -- a kind the standard character does not use: ticking opens its options, unticking empties it
+          if self:GetChecked() then pick.kind = r.key else db.raid_choice[r.key] = nil end
+        elseif r.key then
+          db.raid_off[r.key] = not self:GetChecked() or nil
+          if r.kind and db.raid_choice[r.key] == 0 then db.raid_choice[r.key] = nil end
+        end
         Refresh()
       end)
+      box.change = CreateFrame("Button", nil, pick, "UIPanelButtonTemplate")
+      box.change:SetSize(70, 18)
+      box.change:SetText("Change")
+      box.change:SetScript("OnClick", function()
+        if type(box.row) == "table" and box.row.kind then
+          pick.kind = box.row.key
+          Refresh()
+        end
+      end)
+      box.change:Hide()
       pick.rows[i] = box
     end
     pick.all = CreateFrame("Button", nil, pick, "UIPanelButtonTemplate")
     pick.all:SetSize(110, 20)
     pick.all:SetText("Tick all")
     pick.all:SetScript("OnClick", function()
+      if pick.kind then
+        pick.kind = false
+        Refresh()
+        return
+      end
       local b = CurrentBuild()
       for _, m in ipairs(b and NS.Raid.Members(b.id, pick.group) or {}) do db.raid_off[m.key] = nil end
       Refresh()
@@ -569,30 +606,93 @@ function ShowPick(group)
     end)
     pick_ui = pick
   end
+  if pick.group ~= group then pick.kind = false end
   pick.group = group
   local label = group
   for _, g in ipairs(NS.Raid.Groups) do if g.id == group then label = g.label end end
+  -- rows: the members of the group; for consumables each kind names what is used, and a kind the
+  -- standard character leaves empty is listed too
+  local rows = {}
+  local kinds, kind_of = {}, {}
+  local named = {}
+  if group == "consumables" and build then
+    kinds, named = NS.Raid.Kinds(build.id)
+    for _, k in ipairs(kinds) do kind_of[k.key] = k end
+  end
+  local choice = db.raid_choice
+  local wide = group == "consumables"
+  if pick.kind and kind_of[pick.kind] then
+    -- the options of one kind
+    local kind = kind_of[pick.kind]
+    label = kind.label
+    local now = choice[kind.key] or kind.standard or 0
+    rows[#rows + 1] = { text = "None", option = 0, on = now == 0 }
+    for _, o in ipairs(kind.options) do
+      local extra = (o.note and o.note ~= "") and ("  |cff9a9a9a" .. o.note .. "|r") or ""
+      rows[#rows + 1] = { text = o.name .. (o.id == kind.standard and " |cffffd040(standard)|r" or "") .. extra, option = o.id, on = now == o.id }
+    end
+    pick.hint:SetText("Click the one to use in the fight.")
+  else
+    pick.kind = false
+    local seen = {}
+    for _, m in ipairs(members) do
+      seen[m.key] = true
+      local kind = kind_of[m.key]
+      local text = m.label
+      if kind then
+        local name = NS.Raid.ChoiceName(build.id, m.key, choice)
+        text = kind.label .. ": |cffffffff" .. (name or "none") .. "|r"
+      elseif named and named[m.key] then
+        text = m.label .. ": |cffffffff" .. named[m.key] .. "|r"
+      end
+      rows[#rows + 1] = { text = text, key = m.key, kind = kind, on = not db.raid_off[m.key] and not (kind and choice[m.key] == 0) }
+    end
+    for _, kind in ipairs(kinds) do
+      if not seen[kind.key] then
+        local name = (choice[kind.key] or 0) ~= 0 and NS.Raid.ChoiceName(build.id, kind.key, choice) or nil
+        rows[#rows + 1] = { text = kind.label .. ": |cffffffff" .. (name or "none") .. "|r", key = kind.key, kind = kind, extra = true, on = name ~= nil }
+      end
+    end
+    pick.hint:SetText(wide and "Ticked ones count in the fight. Change picks which flask, food or potion it is." or "Ticked ones count in the fight. Untick one to leave it out.")
+  end
   pick.title:SetText(label)
-  local shown = math.min(#members, PICK_ROWS)
+  local shown = math.min(#rows, PICK_ROWS)
+  local width = wide and 400 or 260
   for i, box in ipairs(pick.rows) do
-    local m = members[i]
-    if m then
-      box.key = m.key
-      box.label:SetText(m.label)
-      box:SetChecked(not db.raid_off[m.key])
+    local r = rows[i]
+    box.row = r
+    if r then
+      box.label:SetText(r.text)
+      box.label:SetWidth(width - (r.kind and 118 or 46))
+      box:SetChecked(r.on and true or false)
+      if r.kind then
+        box.change:ClearAllPoints()
+        box.change:SetPoint("LEFT", box, "LEFT", width - 84, 0)
+        box.change:Show()
+      else
+        box.change:Hide()
+      end
       box:Show()
     else
-      box.key = nil
+      box.change:Hide()
       box:Hide()
     end
   end
-  pick:SetSize(260, 52 + shown * 20 + 36)
+  pick.hint:SetWidth(width - 24)
+  pick:SetSize(width, 52 + shown * 20 + 36)
   pick:ClearAllPoints()
   pick:SetPoint("TOPLEFT", ui, "TOPLEFT", LEFT + LEFT_W + 6, -80)
   pick.all:ClearAllPoints()
   pick.all:SetPoint("BOTTOMLEFT", 12, 10)
   pick.none:ClearAllPoints()
   pick.none:SetPoint("LEFT", pick.all, "RIGHT", 8, 0)
+  if pick.kind then
+    pick.all:SetText("Back")
+    pick.none:Hide()
+  else
+    pick.all:SetText("Tick all")
+    pick.none:Show()
+  end
   pick:Show()
 end
 
@@ -852,6 +952,7 @@ SlashCmdList.SPECSIM = function(msg)
   elseif cmd == "debug" then
     Print("build " .. tostring(db.build) .. ", class " .. tostring(NS.player_class))
     for _, line in ipairs(NS.Talents.Debug(db.build)) do Print(line) end
+    if NS.Compare and NS.Compare.Debug then NS.Compare.Debug() end
   elseif cmd == "click" then
     Flip("click", "comparing an item with Shift + right-click is")
   else
@@ -873,7 +974,9 @@ loader:SetScript("OnEvent", function(_, _, name)
     if db[k] == nil then db[k] = v end
   end
   if type(db.raid) ~= "table" then db.raid = {} end
+  db.my_stats, db.my_talents = true, true
   if type(db.raid_off) ~= "table" then db.raid_off = {} end
+  if type(db.raid_choice) ~= "table" then db.raid_choice = {} end
   for _, g in ipairs(NS.Raid.Groups) do
     if db.raid[g.id] == nil then db.raid[g.id] = true end
   end

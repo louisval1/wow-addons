@@ -38,6 +38,31 @@ function Raid.Members(build_id, group)
   return out
 end
 
+-- The kinds of consumables of a build and what each could be: { key, label, standard, options }.
+local kinds_cache, named_cache = {}, {}
+function Raid.Kinds(build_id)
+  if kinds_cache[build_id] == nil then
+    local make = NS.Consumables and NS.Consumables[build_id]
+    local all = make and make() or {}
+    kinds_cache[build_id] = all.kinds or {}
+    named_cache[build_id] = all.named or {}
+  end
+  return kinds_cache[build_id], named_cache[build_id]
+end
+
+-- The name of what a kind is set to: the choice, else the standard one. nil when it is none.
+function Raid.ChoiceName(build_id, key, choice)
+  for _, kind in ipairs(Raid.Kinds(build_id)) do
+    if kind.key == key then
+      local want = choice and choice[key] or kind.standard
+      for _, o in ipairs(kind.options) do
+        if o.id == want then return o.name, o end
+      end
+      return nil
+    end
+  end
+end
+
 -- The buffs on the player now, by spell id and by name.
 function Raid.Mine()
   local ids, names = {}, {}
@@ -234,12 +259,43 @@ function Raid.Apply(data, build, opts, mine)
       if m.off then take_out(m.off) end
     end
   end
+  -- another flask, food, elixir or potion in place of the standard one (opts.choice[kind] = id,
+  -- 0 for none): the standard one goes as if unticked, the chosen one comes in
+  local kinds = Raid.Kinds(build.id)
+  local later = {}
+  for _, kind in ipairs(kinds) do
+    local want = opts.choice and opts.choice[kind.key]
+    local m
+    for _, x in ipairs(all.members or {}) do if x.key == kind.key then m = x end end
+    local on = group_on.consumables and not single[kind.key]
+    local chosen
+    for _, o in ipairs(kind.options) do
+      if o.id == want then chosen = o end
+    end
+    if on and want and want ~= (kind.standard or 0) and (chosen or want == 0) then
+      if m then
+        -- (single[key] is not set here, so the loop above left the standard one in)
+        -- its stats are in by now, from your sheet or added above
+        if m.stats or m.mana then shift_stats(m, -1) end
+        if m.off then take_out(m.off) end
+      end
+      if chosen then
+        if not (mine and on_me(chosen, mine)) then shift_stats(chosen, 1) end
+        if chosen.bundle then later[#later + 1] = chosen.bundle end
+      end
+      report.chosen = (report.chosen or 0) + 1
+    end
+  end
   if next(gone) then
     local kept = {}
     for _, c in ipairs(P.major_cooldowns or {}) do
       if not gone[NS.Engine.key(c.action_id) or ""] then kept[#kept + 1] = c end
     end
     P.major_cooldowns = kept
+  end
+  for _, b in ipairs(later) do
+    local _, missing = NS.Worn.Add(data, b)
+    if missing then report.unknown = missing end
   end
   NS.Stats.Shift(data, diff)
   return report
@@ -254,6 +310,7 @@ function Raid.Describe(report, mine)
   end
   if #off > 0 then parts[#parts + 1] = "without " .. table.concat(off, ", ") end
   if (report.single or 0) > 0 then parts[#parts + 1] = report.single .. " left out one by one" end
+  if (report.chosen or 0) > 0 then parts[#parts + 1] = report.chosen .. " consumable" .. (report.chosen == 1 and "" or "s") .. " of your choice" end
   if mine and report.added > 0 then
     parts[#parts + 1] = report.added .. " buff" .. (report.added == 1 and "" or "s") .. " and consumables you do not have on were added"
   end

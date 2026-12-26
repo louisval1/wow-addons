@@ -293,6 +293,41 @@ function Worn.Apply(data, worn, build, change)
   return report
 end
 
+-- Something that comes with its own spell, effects and cooldown, beyond gear (a potion chosen in
+-- place of the standard one): the same bundle form, added to the fight.
+function Worn.Add(data, b)
+  if not b then return false end
+  local E = NS.Engine
+  b = copy(b)
+  local base = #data.player.spells
+  for _, sp in ipairs(b.spells or {}) do
+    relocate(sp, base)
+    data.player.spells[#data.player.spells + 1] = sp
+  end
+  for _, p in ipairs(b.patches or {}) do patch(data, p, false) end
+  local have_aura, have_target_aura = labels_of(data.player.auras), labels_of(data.target and data.target.auras)
+  for _, a in ipairs(b.auras or {}) do
+    if not have_aura[a.label] then data.player.auras[#data.player.auras + 1] = a end
+  end
+  for _, a in ipairs(b.target_auras or {}) do
+    if data.target and not have_target_aura[a.label] then data.target.auras[#data.target.auras + 1] = a end
+  end
+  local missing
+  for _, e in ipairs(b.effects or {}) do
+    relocate(e, base)
+    if E.effects[e.kind] then data.effects[#data.effects + 1] = e else missing = e.kind end
+  end
+  -- what its buff gives while it is up
+  for label, stats in pairs(b.stats or {}) do
+    data.effects[#data.effects + 1] = { kind = "gear_stat_aura", aura = label, stats = stats }
+  end
+  data.player.major_cooldowns = data.player.major_cooldowns or {}
+  for _, c in ipairs(b.cooldowns or {}) do
+    data.player.major_cooldowns[#data.player.major_cooldowns + 1] = c
+  end
+  return true, missing
+end
+
 -- One line for the window.
 function Worn.Describe(report)
   if not report then return nil end

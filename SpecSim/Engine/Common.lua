@@ -158,6 +158,44 @@ FX.potion_mana = function(F, e)
   end
 end
 
+E.mana_deficit_after = deficit_after
+
+-- Forever's damage potions: the potion casts a spell of its own at the target, which leaves a
+-- damage over time on it when it lands.
+local function potion_dot(F, e, on_cast, on_tick)
+  local item = F.spell_by_key["i" .. e.item_id]
+  local sp = F.spells[e.spell + 1]
+  if not item or not sp or not sp.dot then return end
+  item.apply = function(F2, _, target) F2:cast(sp, target) end
+  sp.apply = function(F2, s, target)
+    local res = on_cast(F2, s, target)
+    if E.landed(res) then F2:apply_dot(s.dot) end
+    F2:deal_damage(s, res, false)
+  end
+  sp.dot.on_tick = on_tick
+end
+
+FX.dragonfire_potion = function(F, e)
+  potion_dot(F, e,
+    function(F2, s, target) return F2:calc_damage(s, target, e.direct_damage, "hitcrit") end,
+    function(F2, dot) F2:periodic_tick(dot, e.tick_damage, "tick") end)
+end
+
+FX.caustic_smog_potion = function(F, e)
+  potion_dot(F, e,
+    function(F2, s, target) return F2:calc_outcome(s, target, "hitnocount") end,
+    function(F2, dot)
+      F2:periodic_tick(dot, e.tick_damage * (1 + (e.tick_variance or 0) * (2 * random() - 1)), "tick")
+    end)
+end
+
+-- Only counts against elementals, which the raid boss of these fights is not.
+FX.elemental_purging_potion = function(F, e)
+  local item = F.spell_by_key["i" .. e.item_id]
+  local aura = e.aura and F.P.auras[e.aura]
+  if item and aura then item.apply = function(F2) F2:activate(aura) end end
+end
+
 FX.conjured_mana = function(F, e)
   local sp = F.spell_by_key["i" .. e.item_id]
   if not sp then return end

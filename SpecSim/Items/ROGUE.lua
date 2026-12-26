@@ -5,7 +5,6 @@ if not NS then return end
 NS.Items = NS.Items or {}
 NS.Items["ROGUE"] = function() return {
 {208424,"Sun Shades","head",100,{Armor=101}},
-{18584,"Warglaive of Azzinoth (Left)","one",100,{Agility=60,Intellect=40,Stamina=50},{min=85,max=95,speed=1,normalized=2.4}},
 {239554,"Duskwraith Belt","waist",98,{Agility=20,Armor=155,Defense=14,PhysicalHitPercent=1,Stamina=32}},
 {239555,"Duskwraith Bracers","wrist",98,{Agility=25,Armor=120,PhysicalHitPercent=1,Stamina=12,Strength=7}},
 {239562,"Duskwraith Breastplate","chest",98,{Agility=49,Armor=275,PhysicalCritPercent=1,PhysicalHitPercent=1,Stamina=17,Strength=32}},

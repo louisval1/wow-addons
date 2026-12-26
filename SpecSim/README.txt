@@ -1,4 +1,4 @@
-SpecSim 0.1.0-dev11 (test build)
+SpecSim 0.1.0-dev12 (test build)
 ================================
 
 Simulates your character inside the game, in the background, a few milliseconds per frame.
@@ -34,18 +34,20 @@ Use
 Press Run and wait for the bar. The run pauses while you are in combat.
 The window shows the spec your talent points are in, and follows it when you respec.
 
-The tick boxes
---------------
-Use my character      your stats, weapons and the special effects of your gear, in place of
-                      the build's standard character
-Use my talents        your own talent points, in place of the build's standard ones
+The choices
+-----------
+The fights always use your own character: the stats on your character sheet, your weapons,
+the special effects of your gear and your talent points.
 Raid buffs, Consumables, Boss debuffs
                       ticked: the fight has the full usual set, whatever you have on you at
                       the moment. Not ticked: that group is left out.
 Choose                beside each of those three: the list of what is in the group. Untick
-                      single buffs, consumables or debuffs to leave only those out. The
-                      choice is kept between sessions; the group's label says how many are
-                      left out.
+                      single buffs, consumables or debuffs to leave only those out.
+                      In the Consumables list every kind names what is used (which flask,
+                      which food, which potion, each elixir). "Change" lists the others of
+                      that kind with what they give; click one to use it, or None. Kinds the
+                      standard set leaves empty are listed as "none" and can be filled.
+                      The choices are kept between sessions.
 
 The gear window (Gear button, or /specsim gear)
 -----------------------------------------------
@@ -54,7 +56,7 @@ Left: what you wear in each slot. Click a slot to list the items your class can 
 box to find one by name. Click an item to pick it for that slot (click it again to take it
 back); the pick shows on the left, marked ">". Pick in as many slots as you like, then press
 "Simulate my picks": one run fights with all of them in place of what you wear, and the
-result is written under the list. "Clear picks" starts over. "Try the 8 best" fights with
+result is written under the list. "Reset to worn" puts every slot back to what you wear. "Try the 8 best" fights with
 each of the top items of the list on its own and writes the real change beside each.
 Grey numbers are estimates from stat values, which leave out special effects (those items
 are marked with *). Your enchant on a slot is kept for the new item. The item list follows
@@ -108,7 +110,7 @@ Fights of about two minutes (three for healers) against one level 63 raid boss. 
 has a standard character: talents, rotation, gear, raid buffs, consumables and the debuffs
 a raid keeps on the boss. The tick boxes replace parts of it with your own.
 
-Your stats (Use my character)
+Your stats
   Taken from your character sheet as it is when you press Run.
   casters: spell power, crit, hit, Intellect, Spirit, mana and mana regeneration
   weapon and shot builds: attack power (ranged for Hunters), crit and hit, and the damage
@@ -126,14 +128,14 @@ press Run.
 With the raid boxes ticked, buffs and consumables you do not have on you at that moment
 are added to what was read, so you get a raid number while standing in town.
 
-Your gear's special effects (Use my character)
+Your gear's special effects
   The standard character's procs, on-use effects, weapon enchants and set bonuses are taken
   out and the ones of the gear you wear are put in. The "Gear" line under the result says
   how many were counted, and names any effect the addon knows about but cannot simulate.
   Each run also measures what the effect of each such item is worth, by fighting again
   without it. A proc is a matter of luck, so these values wobble more than stat values.
 
-Your talents (Use my talents)
+Your talents
   Your talent points are read and every talent that differs from the standard build is
   changed. The "Talents" line says how many differ and names any the addon cannot follow.
   The rotation stays the standard one for the build, so pick the build closest to how you

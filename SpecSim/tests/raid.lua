@@ -39,6 +39,21 @@ if os.getenv("SINGLES") then
     end
   end
 end
+-- CHOICES=1: every other flask, food, elixir and potion in place of the standard one, and none
+if os.getenv("CHOICES") then
+  choices = {}
+  local only = os.getenv("KIND")
+  for _, kind in ipairs(NS.Raid.Kinds(build_id)) do
+    if not only or only == kind.key then
+      if kind.standard then choices[#choices + 1] = { "choice:" .. kind.key .. ":0", { choice = { [kind.key] = 0 } } } end
+      for _, o in ipairs(kind.options) do
+        if o.id ~= kind.standard then
+          choices[#choices + 1] = { "choice:" .. kind.key .. ":" .. o.id, { choice = { [kind.key] = o.id } } }
+        end
+      end
+    end
+  end
+end
 for _, c in ipairs(choices) do
   local data = NS.Data[build_id]()
   NS.Raid.Apply(data, build, c[2], nil)

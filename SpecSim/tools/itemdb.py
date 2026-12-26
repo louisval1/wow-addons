@@ -81,6 +81,10 @@ def rows_of(name):
 # (forever-live-items), and also knows the game's items its own list lacks (forever-client-items).
 by_id = {}
 for item in rows_of("forever-client-items.jsonl"):
+    # an old id far above the level cap is a leftover in the game's files, not an item to wear
+    # (Warglaive of Azzinoth, 18584, item level 100)
+    if item["id"] < 200000 and item["scaling_options"]["0"].get("ilvl", 0) >= 80:
+        continue
     by_id[item["id"]] = item
 for item in rows_of("items.jsonl"):
     by_id[item["id"]] = item

@@ -688,8 +688,18 @@ FX.potion_resource = function(F, e)
       if g.resource == "ResourceTypeRage" then
         if gain > 0 then F2:add_rage(gain / 10) end
       elseif g.resource == "ResourceTypeMana" then
-        if gain > 0 then F2:add_mana(gain, sp.key) end
+        if gain > 0 and F2.P.has_mana then F2:add_mana(gain, sp.key) end
       end
+    end
+  end
+  -- one that gives mana waits until the mana has room for it
+  local mana = 0
+  for _, g in ipairs(e.gains or {}) do
+    if g.resource == "ResourceTypeMana" then mana = mana + (g.min + g.spread) * (e.stone_multiplier or 1) end
+  end
+  if mana > 0 then
+    sp.should_activate = function(F2)
+      return not F2.P.has_mana or E.mana_deficit_after(F2, e.regen_window_seconds or 5) >= mana
     end
   end
 end

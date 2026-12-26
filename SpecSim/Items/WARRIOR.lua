@@ -5,7 +5,6 @@ if not NS then return end
 NS.Items = NS.Items or {}
 NS.Items["WARRIOR"] = function() return {
 {208424,"Sun Shades","head",100,{Armor=101}},
-{18584,"Warglaive of Azzinoth (Left)","one",100,{Agility=60,Intellect=40,Stamina=50},{min=85,max=95,speed=1,normalized=2.4}},
 {239513,"Lightbreaker Belt","waist",98,{Agility=10,Armor=613,PhysicalCritPercent=1,Stamina=18,Strength=36}},
 {239520,"Lightbreaker Bracers","wrist",98,{Armor=477,BlockValue=7,Defense=11,Stamina=23,Strength=14}},
 {239527,"Lightbreaker Breastplate","chest",98,{Agility=8,Armor=1090,BlockValue=15,Defense=21,Stamina=47,Strength=26}},

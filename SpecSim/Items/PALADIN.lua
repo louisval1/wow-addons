@@ -5,7 +5,6 @@ if not NS then return end
 NS.Items = NS.Items or {}
 NS.Items["PALADIN"] = function() return {
 {208424,"Sun Shades","head",100,{Armor=101}},
-{18584,"Warglaive of Azzinoth (Left)","one",100,{Agility=60,Intellect=40,Stamina=50},{min=85,max=95,speed=1,normalized=2.4}},
 {246056,"Inquisition Armbraces","wrist",98,{Armor=477,Intellect=29,PhysicalHitPercent=3,Stamina=13}},
 {240024,"Inquisition Belt","waist",98,{Armor=613,PhysicalCritPercent=2,Stamina=18,Strength=36}},
 {240022,"Inquisition Boots","feet",98,{Armor=749,HealingPower=68,Intellect=15,PhysicalCritPercent=1,SpellDamage=23,Stamina=13}},

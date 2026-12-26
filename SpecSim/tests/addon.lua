@@ -235,17 +235,34 @@ if os.getenv("TRY") then
     print(string.format("  COMPARED %d %+.1f +/- %.1f in slot %d against %d", id, e.value, e.err * 2, e.slot, e.against))
   end
 end
--- PICK=buffs: open that group's list, untick its first entry as a click would, tick all again
+-- PICK=buffs: open that group's list, untick its first entry as a click would, tick all again.
+-- For consumables also: open the options of the food, choose the second one, and run.
 if os.getenv("PICK") then
-  local pick = NS.ShowPick(os.getenv("PICK"))
-  local n = 0
-  for _, row in ipairs(pick.rows) do if type(row.key) == "string" then n = n + 1 end end
+  local group = os.getenv("PICK")
+  local pick = NS.ShowPick(group)
+  local function rows() local n = 0 for _, row in ipairs(pick.rows) do if type(row.row) == "table" then n = n + 1 end end return n end
   local first = pick.rows[1]
   first:SetChecked(false)
   first:GetScript("OnClick")(first)
-  print("PICK", os.getenv("PICK"), n, "rows; unticked", first.key, SpecSimDB.raid_off[first.key])
+  print("PICK", group, rows(), "rows; unticked", first.row.key, SpecSimDB.raid_off[first.row.key])
   pick.all:GetScript("OnClick")(pick.all)
-  print("PICK after tick all", SpecSimDB.raid_off[first.key])
+  print("PICK after tick all", SpecSimDB.raid_off[first.row.key])
+  if group == "consumables" then
+    for _, row in ipairs(pick.rows) do
+      if type(row.row) == "table" then print("  ROW", (row.row.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))) end
+    end
+    for _, row in ipairs(pick.rows) do
+      if type(row.row) == "table" and row.row.key == "foodId" then row.change:GetScript("OnClick")(row.change) break end
+    end
+    print("PICK options", rows(), (pick.rows[3].row.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")))
+    local third = pick.rows[3]
+    third:GetScript("OnClick")(third)
+    print("PICK chose foodId", SpecSimDB.raid_choice.foodId, "rows back", rows())
+    SlashCmdList.SPECSIM("run")
+    while NS.Runner.Job() do driver.scripts.OnUpdate(driver, 0.016) end
+    local r = SpecSimDB.results[SpecSimDB.build]
+    print("PICK run", r and string.format("%.1f", r.dps or r.value or 0), r and r.raid_text or "")
+  end
 end
 -- ARMORY=16: the gear window's list for that slot, then its best three simulated
 if os.getenv("ARMORY") then

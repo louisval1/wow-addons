@@ -63,6 +63,23 @@ for line in p.stdout.splitlines():
         mine[x[1]] = float(x[2])
 if not mine:
     print(BUILD, "FAILED", (p.stderr or p.stdout)[-400:]); sys.exit(1)
+if os.environ.get("CHOICES"):
+    # another consumable of a kind in place of the standard one, against the reference
+    names = {json.loads(l)["id"]: json.loads(l)["name"] for l in open(os.path.join(ENGINE, "data/consumables.jsonl")) if l.strip()}
+    for tag in mine:
+        _, key, cid = tag.split(":")
+        r = without_keys([key])
+        if int(cid):
+            c = r["raid"]["parties"][0]["players"][0].setdefault("consumables", {})
+            c[key] = int(cid)
+            if key == "potId":
+                c["potions"] = [int(cid)]
+        v = ref("c", r)
+        label = key + ": " + (names.get(int(cid), "none"))
+        if v is None:
+            print("%-20s %-52s FAILED" % (BUILD, label)); continue
+        print("%-20s %-52s ref %8.1f  mine %8.1f  %+.2f%%" % (BUILD, label, v, mine[tag], (mine[tag] / v - 1) * 100))
+    sys.exit(0)
 if os.environ.get("SINGLES"):
     # one buff, consumable or debuff left out at a time (and two pairs), against the reference
     for tag in mine:
