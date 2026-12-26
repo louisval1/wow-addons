@@ -4,7 +4,8 @@ local ADDON, NS = ...
 local WIDTH = 772
 local LEFT, LEFT_W, RIGHT, RIGHT_W = 16, 300, 334, 422
 local GOLD, GREY, GREEN, RED = { 1, 0.82, 0.25 }, { 0.62, 0.62, 0.62 }, { 0.5, 0.83, 0.36 }, { 1, 0.42, 0.35 }
-local SPELL_ROWS, STAT_ROWS = 9, 9
+local SPELL_ROWS, STAT_ROWS = 9, 13
+local TANK_SPELL_ROWS = 5   -- tanks have more stats to show, so fewer spells
 local ui, db
 local player_class
 local view = "result"   -- or "rank": the ranking of your builds takes the place of the damage table
@@ -135,6 +136,17 @@ local function ShowRows(list, header)
   end
 end
 
+-- Where the stat list starts: `fewer` spell rows higher than usual.
+local function PlaceStats(fewer)
+  local y = ui.stats_y + (fewer or 0) * 19
+  ui.head2:ClearAllPoints()
+  ui.head2:SetPoint("TOPLEFT", ui.stats_x, y)
+  for i, row in ipairs(ui.stats) do
+    row:ClearAllPoints()
+    row:SetPoint("TOPLEFT", ui.stats_x, y - 18 - (i - 1) * 17)
+  end
+end
+
 local function ShowRanking()
   local r = ranking or db.ranking
   local rows, top = {}, 0
@@ -185,10 +197,16 @@ local function ShowResult(result)
     local name, icon = SpellLabel(s)
     rows[i] = { name = name, icon = icon, share = s.share / math.max(first.share, 0.0001), value = string.format("%.1f%%", s.share * 100) }
   end
+  local tank = build and build.role == "tank"
+  if tank then
+    for i = #rows, TANK_SPELL_ROWS + 1, -1 do rows[i] = nil end
+  end
+  PlaceStats(tank and SPELL_ROWS - TANK_SPELL_ROWS or 0)
   ShowRows(rows, build and build.role == "healer" and "Healing by spell" or "Damage by spell")
+  local listed = NS.Stats.List(build)
   local top, top_name = 0, nil
   for _, w in ipairs(result.weights or {}) do
-    if w.key == "SpellDamage" or w.key == "Healing" then top, top_name = w.value, w.label:lower() end
+    if w.key == "SpellDamage" or w.key == "HealingPower" then top, top_name = w.value, w.label:lower() end
   end
   if top == 0 then
     for _, w in ipairs(result.weights or {}) do
@@ -202,7 +220,14 @@ local function ShowResult(result)
       local color = w.value > w.err * 2 and GREEN or GREY
       row.value:SetTextColor(color[1], color[2], color[3])
       row.value:SetText(string.format("%+.2f %s per %s", w.value, unit, w.unit))
-      if build and build.role == "tank" and w.dtps then
+      if tank and w.dtps and listed[i] and listed[i].key == w.key and listed[i].defense then
+        -- a defensive stat: what counts is the damage it takes off the boss's swings
+        local better = w.dtps < 0
+        local c = better and GREEN or GREY
+        row.value:SetTextColor(c[1], c[2], c[3])
+        row.value:SetText(string.format("%+.2f damage taken per %s", w.dtps, w.unit))
+        row.ratio:SetText("")
+      elseif tank and w.dtps then
         row.ratio:SetText(string.format("%+.2f damage taken", w.dtps))
       elseif top > 0 and w.label:lower() ~= top_name then
         row.ratio:SetText(string.format(w.unit == "point" and "= %.2f %s" or "= %.0f %s", w.value / top, top_name))
@@ -593,6 +618,7 @@ local function Build()
   ui.head2 = Text(ui, "GameFontNormal", GOLD)
   ui.head2:SetPoint("TOPLEFT", RIGHT, y)
   ui.head2:SetText("What each stat is worth")
+  ui.stats_x, ui.stats_y = RIGHT, y
   y = y - 18
   ui.stats = {}
   for i = 1, STAT_ROWS do

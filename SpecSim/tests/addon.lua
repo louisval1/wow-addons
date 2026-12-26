@@ -43,6 +43,7 @@ function GetItemInfo(id) return "Item#" .. tostring(id) end
 local sheet = os.getenv("SHEET")
 if sheet == "1" then
   function GetSpellBonusDamage() return 400 end
+  function GetSpellBonusHealing() return 700 end
   function GetSpellCritChance() return 12 end
   function GetSpellHitModifier() return 3 end
   function UnitStat(_, i) return 0, i == 4 and 300 or 250 end
@@ -157,7 +158,8 @@ for i = 1, math.min(5, #r.spells) do
   print(string.format("  SPELL %s %.1f%%", r.spells[i].id, r.spells[i].share * 100))
 end
 for _, w in ipairs(r.weights) do
-  print(string.format("  STAT %-16s %+.3f +/- %.3f per %s", w.label, w.value, w.err * 2, w.unit))
+  print(string.format("  STAT %-16s %+.3f +/- %.3f per %s%s", w.label, w.value, w.err * 2, w.unit,
+    w.dtps and string.format("   damage taken %+.3f", w.dtps) or ""))
 end
 print("GEAR " .. tostring(r.gear))
 for id, e in pairs(r.effects or {}) do print(string.format("  ITEM %d effect %+.1f +/- %.1f DPS", id, e.value, e.err * 2)) end

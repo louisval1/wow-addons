@@ -21,7 +21,9 @@ local function spell_table(F, fights)
   local by_id, list, total = {}, {}, 0
   for _, sp in ipairs(F.spells) do
     local m = sp.metrics
-    if m.damage > 0 then
+    -- a healer's list is by healing done (overhealing left out) and shields
+    local amount = F.healer and ((m.healing or 0) + (m.shielding or 0)) or m.damage
+    if amount > 0 then
       local id = sp.key:match("^([^:]+)")
       local row = by_id[id]
       if not row then
@@ -29,11 +31,11 @@ local function spell_table(F, fights)
         by_id[id] = row
         list[#list + 1] = row
       end
-      row.damage = row.damage + m.damage / fights
+      row.damage = row.damage + amount / fights
       row.casts = row.casts + m.casts / fights
       row.hits = row.hits + (m.hits + m.ticks) / fights
       row.crits = row.crits + (m.crits + m.crit_ticks) / fights
-      total = total + m.damage / fights
+      total = total + amount / fights
     end
   end
   -- a pet or guardian is one line, with all it does added up

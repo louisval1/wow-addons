@@ -42,6 +42,31 @@ Stats.Hybrid = {
   { key = "Intellect", label = "Intellect", step = 100, unit = "point" },
 }
 
+-- Healers: what a stat adds to healing per second.
+Stats.Healer = {
+  { key = "HealingPower", label = "Healing power", step = 80, unit = "point" },
+  { key = "SpellCritPercent", label = "Spell crit", step = 3, unit = "1%" },
+  { key = "Intellect", label = "Intellect", step = 100, unit = "point" },
+  { key = "Spirit", label = "Spirit", step = 100, unit = "point" },
+  { key = "MP5", label = "Mana per 5 sec", step = 50, unit = "point" },
+}
+-- Tanks: the first rows move threat, the rest move the damage the boss does to you.
+Stats.TankThreat = {
+  { key = "AttackPower", label = "Attack power", step = 100, unit = "point" },
+  { key = "PhysicalCritPercent", label = "Crit", step = 3, unit = "1%" },
+  { key = "PhysicalHitPercent", label = "Hit", step = 2, unit = "1%" },
+  { key = "Strength", label = "Strength", step = 100, unit = "point" },
+  { key = "Agility", label = "Agility", step = 100, unit = "point" },
+}
+Stats.TankDefense = {
+  { key = "Armor", label = "Armor", step = 600, unit = "point", defense = true },
+  { key = "Defense", label = "Defense skill", step = 15, unit = "point", defense = true },
+  { key = "DodgePercent", label = "Dodge", step = 3, unit = "1%", defense = true },
+  { key = "ParryPercent", label = "Parry", step = 3, unit = "1%", defense = true, shield = true },
+  { key = "BlockPercent", label = "Block chance", step = 5, unit = "1%", defense = true, shield = true },
+  { key = "BlockValue", label = "Block value", step = 40, unit = "point", defense = true, shield = true },
+}
+
 local function try(fn, ...)
   if type(fn) ~= "function" then return nil end
   local ok, a, b, c = pcall(fn, ...)
@@ -52,8 +77,23 @@ end
 local WEAPON = { key = "WeaponDPS", label = "Weapon damage", step = 10, unit = "1 DPS" }
 local with_weapon = {}
 
+local tank_lists = {}
 function Stats.List(build)
   local kind = build and build.kind or "caster"
+  if build and build.role == "healer" then return Stats.Healer end
+  if build and build.role == "tank" then
+    if not tank_lists[build.id] then
+      local t = {}
+      if not build.no_weapon then t[1] = WEAPON end
+      for _, row in ipairs(Stats.TankThreat) do t[#t + 1] = row end
+      if kind == "hybrid" then t[#t + 1] = Stats.Caster[1] end
+      for _, row in ipairs(Stats.TankDefense) do
+        if not (row.shield and build.no_shield) then t[#t + 1] = row end
+      end
+      tank_lists[build.id] = t
+    end
+    return tank_lists[build.id]
+  end
   if kind == "caster" then return Stats.Caster end
   local list = kind == "hybrid" and Stats.Hybrid or Stats.Physical
   if build.no_weapon then return list end
@@ -223,6 +263,8 @@ function Stats.Read()
     end
   end
   s.SpellDamage = low
+  local healing = try(GetSpellBonusHealing)
+  if type(healing) == "number" then s.HealingPower = healing end
   local crit
   for index in pairs(SCHOOLS) do
     local v = try(GetSpellCritChance, index)
@@ -303,7 +345,13 @@ function Stats.Describe(s, build)
       if why then parts[#parts + 1] = "standard weapons (" .. why .. ")" end
     end
   end
-  if kind ~= "physical" then
+  if build and build.role == "healer" then
+    add("Healing power", s.HealingPower)
+    add("spell crit", s.SpellCritPercent, "%.1f%%")
+    add("Intellect", s.Intellect)
+    add("Spirit", s.Spirit)
+    add("mana", s.Mana)
+  elseif kind ~= "physical" then
     add(kind == "hybrid" and "spell power" or "Spell power", s.SpellDamage)
     add("spell crit", s.SpellCritPercent, "%.1f%%")
     add("spell hit", s.SpellHitPercent, "%.1f%%")
@@ -341,6 +389,45 @@ function Stats.Shift(data, diff)
       end
     end
   end
+end
+
+-- Tanks: the boss's swing tables were worked out for the standard character. A change of armor,
+-- dodge, parry, block or defense skill is laid over every table. Tables with none of a kind
+-- of avoidance (the tank cannot dodge while stunned, a Druid never parries) keep none.
+local ARMOR_K = 400 + 85 * 63   -- a level 63 attacker
+local function defend_rows(rows, diff)
+  local skill = (diff.Defense or 0) * 0.0004
+  local dodge = (diff.DodgePercent or 0) / 100 + skill
+  local parry = (diff.ParryPercent or 0) / 100 + skill
+  local block = (diff.BlockPercent or 0) / 100 + skill
+  local function clamp(x) return x < 0 and 0 or (x > 1 and 1 or x) end
+  for _, r in ipairs(rows) do
+    if (r.dodge_chance or 0) > 0 then r.dodge_chance = clamp(r.dodge_chance + dodge) end
+    if (r.parry_chance or 0) > 0 then r.parry_chance = clamp(r.parry_chance + parry) end
+    if (r.block_chance or 0) > 0 then r.block_chance = clamp(r.block_chance + block) end
+    if skill ~= 0 then
+      r.miss_chance = clamp((r.miss_chance or 0) + skill)
+      r.crit_chance = clamp((r.crit_chance or 0) - skill)
+    end
+    if diff.BlockValue and (r.block_reduction or 0) > 0 then
+      local v = r.block_reduction + diff.BlockValue * (r.block_value_multiplier or 1)
+      r.block_reduction = v < 0 and 0 or v
+      if r.block_value then r.block_value = r.block_value + diff.BlockValue end
+    end
+    local m = r.armor_multiplier
+    if diff.Armor and m and m > 0 and m < 1 then
+      local armor = ARMOR_K * (1 - m) / m + diff.Armor
+      if armor < 0 then armor = 0 end
+      m = ARMOR_K / (armor + ARMOR_K)
+      r.armor_multiplier = m < 0.25 and 0.25 or m
+    end
+  end
+end
+function Stats.Defend(enemy, diff)
+  if not (diff.Defense or diff.DodgePercent or diff.ParryPercent or diff.BlockPercent
+    or diff.BlockValue or diff.Armor) then return end
+  if enemy.rolls then defend_rows(enemy.rolls, diff) end
+  if enemy.reduced_avoidance_rolls then defend_rows(enemy.reduced_avoidance_rolls, diff) end
 end
 
 -- Lay the sheet (may be nil) and then a test change (may be nil) over a build's data.
@@ -386,6 +473,10 @@ function Stats.Apply(data, sheet, delta, build)
     if kind ~= "caster" then
       follow("AttackPower", sheet.AttackPower)
       if build.ranged then follow("RangedAttackPower", sheet.RangedAttackPower) end
+    end
+    if build and build.role == "healer" then
+      follow("HealingPower", sheet.HealingPower)
+      set("HealingPower", sheet.HealingPower)
     end
     if kind ~= "physical" then
       follow("SpellDamage", sheet.SpellDamage)
@@ -471,6 +562,8 @@ function Stats.Apply(data, sheet, delta, build)
         if not gear_points("RangedAttackPower", amount) then
           set("RangedAttackPower", (st.RangedAttackPower or 0) + amount)
         end
+      elseif key == "Defense" then
+        diff.Defense = (diff.Defense or 0) + amount
       elseif gear_points(key, amount) then
         -- done
       elseif key == "WeaponDPS" then
@@ -485,6 +578,7 @@ function Stats.Apply(data, sheet, delta, build)
       end
     end
   end
+  if data.enemy then Stats.Defend(data.enemy, diff) end
   Stats.Shift(data, diff)
   return data
 end
