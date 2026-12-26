@@ -1,7 +1,7 @@
 -- SpecSim: the window (/specsim), the slash command and the saved settings.
 local ADDON, NS = ...
 
-local WIDTH, HEIGHT = 464, 744
+local WIDTH, HEIGHT = 464, 772
 local GOLD, GREY, GREEN, RED = { 1, 0.82, 0.25 }, { 0.62, 0.62, 0.62 }, { 0.5, 0.83, 0.36 }, { 1, 0.42, 0.35 }
 local SPELL_ROWS, STAT_ROWS = 9, 6
 local ui, db
@@ -81,6 +81,7 @@ local function ShowResult(result)
   if not result then
     ui.dps:SetText("")
     ui.detail:SetText("Press Run to simulate this build.")
+    ui.gear:SetText("")
     for _, row in ipairs(ui.spells) do row:Hide() end
     for _, row in ipairs(ui.stats) do row:Hide() end
     return
@@ -88,6 +89,13 @@ local function ShowResult(result)
   ui.dps:SetText(string.format("%.0f DPS", result.dps))
   ui.detail:SetText(string.format("Give or take %.1f, from %d fights of about two minutes on one raid boss%s.",
     (result.err or 0) * 2, result.fights or 0, result.mine and ", with your stats" or ", standard character"))
+  if result.gear then
+    ui.gear:SetText("Your gear: " .. result.gear .. ".")
+  elseif result.mine then
+    ui.gear:SetText("Your gear's special effects are not known for this build, so the standard ones were used.")
+  else
+    ui.gear:SetText("")
+  end
   for i, row in ipairs(ui.spells) do
     local s = result.spells and result.spells[i]
     if s then
@@ -172,14 +180,61 @@ local function Done(job)
     Refresh()
     return
   end
+  if job.try_item then
+    -- a single item was tried on top of the last run: keep that run, add this item's value
+    local e = job.effects and job.effects[job.try_item]
+    local result = db.results[job.build]
+    if e and result then
+      result.tried = result.tried or {}
+      result.tried[job.try_item] = e
+      Print(string.format("%s's special effect is worth %+.1f DPS (give or take %.1f) for %s. Its tooltip now counts it.",
+        job.try_link or "that item", e.value, e.err * 2, (NS.FindBuild(job.build) or {}).name or job.build))
+    end
+    Refresh()
+    ui.status:SetText("Item tried.")
+    return
+  end
   local weights = {}
   for _, w in ipairs(job.weights) do weights[#weights + 1] = w end
   db.results[job.build] = {
     dps = job.dps, err = job.err, fights = job.fights, spells = job.spells, weights = weights,
     mine = job.sheet ~= nil, sheet = job.sheet, seconds = job.elapsed, cpu = job.cpu,
+    gear = job.gear and NS.Worn.Describe(job.gear) or nil, effects = job.effects or {},
   }
   Refresh()
   ui.status:SetText(string.format("Done in %.0f seconds (%.1f ms per fight).", job.elapsed, job.cpu / math.max(1, job.done)))
+end
+
+-- Measure the special effect of one item you do not wear, on top of your gear.
+local function Try(link)
+  local id = tonumber((link or ""):match("item:(%d+)"))
+  local build = CurrentBuild()
+  if not id then
+    Print("type /specsim try, then shift-click an item so its link lands in the chat line, and press Enter.")
+    return
+  end
+  if not build or build.class ~= player_class or not db.results[build.id] then
+    Print("run the simulation for one of your own builds first.")
+    return
+  end
+  if not NS.Worn.Has(build.id, id) then
+    Print("that item has no special effect that changes damage for " .. build.name .. ". Its stats are all that count.")
+    return
+  end
+  if NS.Runner.Job() then
+    Print("a run is going. Try the item when it is done.")
+    return
+  end
+  local sheet = UsesMyStats(build) and NS.Stats.Read() or nil
+  local job, problem = NS.Runner.Start({
+    build = build.id, fights = db.fights, budget = db.budget, sheet = sheet, weights = false,
+    worn = sheet and NS.Worn.Read() or NS.Worn.Standard(build.id), try_item = id,
+    on_update = Refresh, on_done = Done,
+  })
+  if not job then Print(problem) return end
+  job.try_link = link:match("(|c.-|r)") or link
+  Print("trying " .. job.try_link .. " in " .. db.fights * 2 .. " fights.")
+  if ui then Refresh() end
 end
 
 local function Run()
@@ -194,6 +249,7 @@ local function Run()
   local sheet = UsesMyStats(build) and NS.Stats.Read() or nil
   local job, problem = NS.Runner.Start({
     build = build.id, fights = db.fights, budget = db.budget, sheet = sheet, weights = true,
+    worn = sheet and NS.Worn.Read() or nil, measure_gear = true,
     on_update = Refresh, on_done = Done,
   })
   if not job then
@@ -317,6 +373,13 @@ local function Build()
   ui.detail:SetPoint("TOPLEFT", 16, y)
   ui.detail:SetWidth(WIDTH - 32)
   y = y - 22
+  ui.gear = Text(ui, "GameFontDisableSmall")
+  ui.gear:SetPoint("TOPLEFT", 16, y)
+  ui.gear:SetWidth(WIDTH - 32)
+  ui.gear:SetHeight(24)
+  ui.gear:SetJustifyV("TOP")
+  ui.gear:SetJustifyH("LEFT")
+  y = y - 28
 
   local head = Text(ui, "GameFontNormal", GOLD)
   head:SetPoint("TOPLEFT", 16, y)
@@ -389,12 +452,15 @@ SlashCmdList.SPECSIM = function(msg)
   elseif cmd == "speed" and tonumber(arg) then
     db.budget = math.max(1, math.min(12, tonumber(arg)))
     Print("the simulation may now use " .. db.budget .. " ms of each frame.")
+  elseif cmd == "try" then
+    if not ui then Build() end
+    Try((msg or ""):match("^%S+%s+(.+)$"))
   elseif cmd == "tooltip" then
     db.tooltip = not db.tooltip
     Print("the DPS line on item tooltips is now " .. (db.tooltip and "on." or "off."))
   else
     Print("/specsim opens the window. /specsim run starts a run. /specsim fights 300 sets the fights per measurement "
-      .. "(more is steadier and slower). /specsim speed 4 sets the milliseconds used per frame. /specsim tooltip turns the item line on or off.")
+      .. "(more is steadier and slower). /specsim speed 4 sets the milliseconds used per frame. /specsim tooltip turns the item line on or off. /specsim try [item link] measures the special effect of an item you do not wear.")
   end
 end
 

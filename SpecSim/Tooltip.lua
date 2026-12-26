@@ -93,19 +93,33 @@ local function on_item(tip)
   local weapon_slot = build.kind ~= "caster" and not build.no_weapon and (build.ranged and 18 or 16) or nil
   local value, counted = item_value(link, weights, result.sheet, weapon_slot)
   if not value then return end
+  -- procs, on-use effects and the like, where the last run or /specsim try measured them
+  local function effect_of(item_link)
+    local id = tonumber((item_link or ""):match("item:(%d+)"))
+    if not id then return 0, true end
+    local e = (result.effects and result.effects[id]) or (result.tried and result.tried[id])
+    if e then return e.value, true end
+    return 0, not (NS.Worn and NS.Worn.Has(build.id, id))
+  end
+  local effect, known = effect_of(link)
+  if effect ~= 0 then value, counted = value + effect, true end
   -- against what is worn now; with two slots, against the weaker of the two
   local worn
   for _, slot in ipairs(slots) do
     local current = GetInventoryItemLink("player", slot)
     if current == link then return end
     local v = current and item_value(current, weights, result.sheet, weapon_slot) or 0
+    if current and v then v = v + effect_of(current) end
     if v and (not worn or v < worn) then worn = v end
   end
   local change = value - (worn or 0)
-  if not counted and change == 0 then return end
+  if not counted and change == 0 and known then return end
   local r, g, b = 0.62, 0.62, 0.62
   if change > 0.05 then r, g, b = 0.5, 0.83, 0.36 elseif change < -0.05 then r, g, b = 1, 0.42, 0.35 end
   tip:AddLine(string.format("SpecSim: %+.1f DPS against what you wear (%s)", change, build.name), r, g, b)
+  if not known then
+    tip:AddLine("SpecSim: its special effect is not counted yet. Type /specsim try and shift-click it.", 0.62, 0.62, 0.62)
+  end
   tip:Show()
 end
 

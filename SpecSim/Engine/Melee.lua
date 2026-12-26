@@ -681,12 +681,29 @@ end
 -- A chance on a landed melee hit to swing the main hand again at once.
 FX.extra_attack_proc = function(F, e)
   local aura = F.P.auras[e.trigger_aura]
+  -- a weapon's own proc lists a chance per spell (from its procs per minute)
+  local chances
+  if e.chances and #e.chances > 0 then
+    chances = {}
+    for _, c in ipairs(e.chances) do
+      local sp = F.spells[c.spell + 1]
+      if sp then chances[sp] = c.chance end
+    end
+  end
   F:hook("spell_hit", function(F2, sp, res)
-    if sp.unit ~= F2.P or sp.flags.SpellFlagProc or not landed(res) then return end
-    local pm = sp.proc_mask
-    if not (pm.ProcMaskMeleeMHAuto or pm.ProcMaskMeleeOHAuto or pm.ProcMaskMeleeMHSpecial or pm.ProcMaskMeleeOHSpecial) then return end
+    if sp.unit ~= F2.P or not landed(res) then return end
+    local c = e.proc_chance
+    if chances then
+      c = chances[sp]
+      if not c then return end
+      c = c * (e.proc_chance or 1)
+    else
+      if sp.flags.SpellFlagProc then return end
+      local pm = sp.proc_mask
+      if not (pm.ProcMaskMeleeMHAuto or pm.ProcMaskMeleeOHAuto or pm.ProcMaskMeleeMHSpecial or pm.ProcMaskMeleeOHSpecial) then return end
+    end
     if aura and not F2:icd_ready(aura) then return end
-    if e.proc_chance ~= 1 and random() > e.proc_chance then return end
+    if c ~= 1 and random() > c then return end
     if aura then F2:icd_use(aura) end
     F2:extra_mh_attacks(e.attacks)
   end)

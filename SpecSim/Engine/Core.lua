@@ -286,7 +286,9 @@ end
 ---------------------------------------------------------------------------
 -- spell modifiers (talent and buff effects on groups of spells)
 ---------------------------------------------------------------------------
-local mod_apply = {
+local mod_apply = {}
+E.mod_apply = mod_apply
+for k, v in pairs({
   bonus_crit_percent = function(sp, v, s) sp.bonus_crit_percent = sp.bonus_crit_percent + s * v end,
   power_cost_percent_add = function(sp, v, s) if sp.cost then sp.cost.additive = sp.cost.additive + s * v end end,
   power_cost_flat = function(sp, v, s) if sp.cost then sp.cost.flat = sp.cost.flat + s * v end end,
@@ -312,7 +314,7 @@ local mod_apply = {
   global_cooldown_flat = function(sp, v, s) sp.gcd = sp.gcd + s * v end,
   cooldown_flat = function(sp, v, s) if sp.cd then sp.cd_duration = sp.cd_duration + s * v end end,
   dot_tick_length_flat = function(sp, v, s) if sp.dot then sp.dot.base_tick_length = sp.dot.base_tick_length + s * v end end,
-}
+}) do mod_apply[k] = v end
 
 function Fight:register_mod(kind, value, spells)
   local m = { fn = mod_apply[kind], value = value, active = false, spells = spells }
@@ -835,7 +837,10 @@ dot_tick = function(self, dot, ev)
   if dot.tick_ev ~= ev then return end
   dot.remaining_ticks = dot.remaining_ticks - 1
   dot.ticks_done = dot.ticks_done + 1
+  -- a buff that one tick of a channel uses up (decided before the tick, taken off after it)
+  local spend = dot.channeled and self.channel_tick_spends and self.channel_tick_spends(self, dot)
   self:tick_once(dot)
+  if spend then spend(self) end
   if dot.channeled then
     if dot.remaining_ticks == 0 and self.P.gcd <= self.now then
       self:wait_until(self.now + self.channel_clip_delay)

@@ -60,9 +60,20 @@ if sheet == "1" then
     [18] = { "Test Bow", "140 - 200 Damage", "Speed 2.90", "INVTYPE_RANGED", 2 },
   }
   if os.getenv("OFFHAND") then held[16][4] = "INVTYPE_WEAPON" end
-  function GetInventoryItemLink(_, slot) return held[slot] and ("link" .. slot) or nil end
+  -- WORN="16=11684:1900 17=18484:1900 13=11815": real item ids (and enchants) in slots
+  local worn_ids = {}
+  for slot, id, en in (os.getenv("WORN") or ""):gmatch("(%d+)=(%d+):?(%d*)") do
+    worn_ids[tonumber(slot)] = "|cffa335ee|Hitem:" .. id .. ":" .. en .. ":0:0|h[Item " .. id .. "]|h|r"
+  end
+  local slot_of = {}
+  function GetInventoryItemLink(_, slot)
+    local link = worn_ids[slot] or (held[slot] and ("link" .. slot)) or nil
+    if link then slot_of[link] = slot end
+    return link
+  end
   function GetItemInfoInstant(link)
-    local h = held[tonumber(link:match("%d+"))]
+    local h = held[slot_of[link] or tonumber(link:match("%d+"))]
+    if not h then return 1, "Armor", "x", "INVTYPE_TRINKET", 1, 4, 0 end
     return 1, "Weapon", "x", h[4], 1, 2, h[5]
   end
   C_TooltipInfo = { GetInventoryItem = function(_, slot)
@@ -73,6 +84,18 @@ if sheet == "1" then
 end
 
 local NS = {}
+-- the load-on-demand gear addons: here, the Gear/ files of that class
+function LoadAddOn(name)
+  local cls = name:match("^SpecSimGear_(%u+)$")
+  for _, b in ipairs(NS.Builds or {}) do
+    if b.class == cls then
+      local f = loadfile(root .. "/Gear/" .. b.id .. ".lua")
+      if f then f(name, {}) end
+    end
+  end
+  print("LOADED " .. name)
+  return true
+end
 for line in io.lines(root .. "/SpecSim.toc") do
   local path = line:match("^([%w_\\%-]+%.lua)%s*$")
   if path then
@@ -110,6 +133,13 @@ for i = 1, math.min(5, #r.spells) do
 end
 for _, w in ipairs(r.weights) do
   print(string.format("  STAT %-16s %+.3f +/- %.3f per %s", w.label, w.value, w.err * 2, w.unit))
+end
+print("GEAR " .. tostring(r.gear))
+for id, e in pairs(r.effects or {}) do print(string.format("  ITEM %d effect %+.1f +/- %.1f DPS", id, e.value, e.err * 2)) end
+if os.getenv("TRY") then
+  SlashCmdList.SPECSIM("try |cffa335ee|Hitem:" .. os.getenv("TRY") .. ":0:0:0|h[Tried]|h|r")
+  while NS.Runner.Job() do driver.scripts.OnUpdate(driver, 0.016) end
+  for id, e in pairs(SpecSimDB.results[SpecSimDB.build].tried or {}) do print(string.format("  TRIED %d %+.1f +/- %.1f DPS", id, e.value, e.err * 2)) end
 end
 print("SHEET " .. NS.Stats.Describe(NS.Stats.Read(), NS.FindBuild(SpecSimDB.build)))
 print("STATUS " .. tostring(SpecSimFrame == nil and "window ok" or "window global set"))

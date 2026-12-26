@@ -7,7 +7,7 @@ local function load(path)
   local f = assert(loadfile(root .. "/" .. path))
   f("SpecSim", NS)
 end
-for _, f in ipairs({ "Engine/Core.lua", "Engine/APL.lua", "Engine/Common.lua", "Engine/Melee.lua", "Engine/Pets.lua", "Classes/Mage.lua",
+for _, f in ipairs({ "Engine/Core.lua", "Engine/APL.lua", "Engine/Common.lua", "Engine/Melee.lua", "Engine/Pets.lua", "Engine/Items.lua", "Classes/Mage.lua",
   "Classes/Warlock.lua", "Classes/Priest.lua", "Classes/Druid.lua", "Classes/Shaman.lua", "Classes/Rogue.lua",
   "Classes/Warrior.lua", "Classes/Hunter.lua", "Classes/Paladin.lua" }) do
   local fh = io.open(root .. "/" .. f)

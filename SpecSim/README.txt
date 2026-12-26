@@ -1,4 +1,4 @@
-SpecSim 0.1.0-dev3 (test build)
+SpecSim 0.1.0-dev4 (test build)
 ================================
 
 Simulates your damage inside the game, in the background, a few milliseconds per frame.
@@ -7,7 +7,9 @@ tooltips how much DPS an item would gain or cost you.
 
 Install
 -------
-Put the SpecSim folder in World of Warcraft\_forever_\Interface\AddOns and restart the game.
+Put every folder from the zip in World of Warcraft\_forever_\Interface\AddOns and restart
+the game: SpecSim itself, and the SpecSimGear_... folders. Those hold the item, enchant and
+set effects of one class each, and only your own class's is loaded, when it is first needed.
 
 Use
 ---
@@ -16,6 +18,8 @@ Use
 /specsim fights N  fights per measurement (default 400; more is steadier and slower)
 /specsim speed N   milliseconds of each frame the simulation may use (default 4)
 /specsim tooltip   turn the line on item tooltips on or off
+/specsim try LINK  measure the special effect of an item you do not wear (type
+                   "/specsim try ", shift-click the item, press Enter)
 
 Pick a build, press Run, wait for the bar. The run pauses while you are in combat.
 
@@ -54,8 +58,24 @@ press Run.
 Weapon builds also get a "Weapon damage" value: what one more damage per second on the
 main weapon (the ranged one for Beast Mastery and Marksmanship) is worth. Item tooltips
 count it for weapons that go in that slot.
-Not read from your character yet: your talents, and special effects of your gear
-(trinkets, set bonuses, weapon procs and enchants). Those are the standard build's.
+Your gear's special effects
+---------------------------
+With "Use my character's stats" ticked, the standard character's procs, on-use effects,
+weapon enchants and set bonuses are taken out and the ones of the gear you wear are put in:
+trinkets, weapon procs, enchants such as Crusader, and set bonuses by the number of pieces
+you wear. The "Your gear" line under the DPS says how many were counted, and names any
+effect the addon knows about but cannot simulate yet. On-use items are used when ready,
+the way the reference engine does it.
+Each run also measures what the effect of each such item you wear is worth, by fighting
+again without it. Item tooltips add that to the item's stats. For an item you do not wear,
+the tooltip says when it has an effect that is not counted, and /specsim try measures it.
+A proc is a matter of luck, so these values wobble more than stat values; use more fights
+for a steadier number.
+Limits: a set bonus is part of your DPS but is not added to the tooltip of single pieces.
+Effects that only matter when you are hit, or only heal, are left out. A few items that
+call a pet or guardian are not simulated yet.
+
+Not read from your character yet: your talents. Those are the standard build's.
 
 Credits
 -------

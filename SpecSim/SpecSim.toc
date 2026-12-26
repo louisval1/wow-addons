@@ -2,7 +2,7 @@
 ## Title: SpecSim
 ## Notes: Simulates your damage in the background: DPS, damage by spell, what each stat is worth and what an item would gain or cost. Type /specsim.
 ## Author: Tsuda
-## Version: 0.1.0-dev3
+## Version: 0.1.0-dev4
 ## IconTexture: Interface\Icons\INV_Misc_Dice_01
 ## SavedVariablesPerCharacter: SpecSimDB
 
@@ -11,6 +11,7 @@ Engine\APL.lua
 Engine\Common.lua
 Engine\Melee.lua
 Engine\Pets.lua
+Engine\Items.lua
 Classes\Mage.lua
 Classes\Priest.lua
 Classes\Warlock.lua
@@ -44,6 +45,7 @@ Data\ret-paladin.lua
 Builds.lua
 Convert.lua
 Stats.lua
+Gear.lua
 Runner.lua
 UI.lua
 Tooltip.lua

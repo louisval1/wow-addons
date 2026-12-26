@@ -94,6 +94,42 @@ FX.stat_auras = function(F, e)
   end
 end
 
+-- Gear that was put in over the standard character: nothing to do for what was taken out,
+-- and a stat buff from a worn item adds its numbers on top of whatever else is up.
+FX.removed = E.noop or function() end
+
+FX.gear_stat_aura = function(F, e)
+  local aura = F.P.auras[e.aura]
+  if not aura then return end
+  local applied = 0
+  local function shift(F2, stacks, quiet)
+    local d = stacks - applied
+    if d == 0 then return end
+    applied = stacks
+    local base = F2.data.player.stats
+    local combos = F2.stat_combos
+    for k, v in pairs(e.stats) do
+      if type(v) == "number" then
+        base[k] = (base[k] or 0) + v * d
+        if combos then
+          for i = 1, #combos do
+            local r = rawget(combos[i], k)
+            if r then rawset(combos[i], k, r + v * d) end
+          end
+        end
+      end
+    end
+    if not quiet and F2.on_stats_changed then F2:on_stats_changed() end
+  end
+  if e.stats.per_stack then
+    F:aura_hook(aura, "on_stacks", function(F2, a, old, new) shift(F2, new) end)
+  else
+    F:aura_hook(aura, "on_gain", function(F2) shift(F2, 1) end)
+  end
+  F:aura_hook(aura, "on_expire", function(F2) shift(F2, 0) end)
+  F:hook("reset", function(F2) shift(F2, 0, true) end)
+end
+
 ---------------------------------------------------------------------------
 -- mana consumables
 ---------------------------------------------------------------------------
