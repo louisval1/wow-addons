@@ -1,0 +1,794 @@
+-- SpecSim: weapon swings, physical hit tables, armor, energy and combo points, and the
+-- weapon procs every melee build shares.
+local _, NS = ...
+NS = NS or _G.SpecSimNS
+local E = NS.Engine
+local Fight, FX = E.Fight, E.effects
+local US, INF = E.US, E.INF
+local random, landed = E.random, E.landed
+local floor, max, min = math.floor, math.max, math.min
+local OUT_MISS, OUT_HIT, OUT_CRIT, OUT_DODGE, OUT_PARRY, OUT_GLANCE, OUT_BLOCK =
+  E.OUT_MISS, E.OUT_HIT, E.OUT_CRIT, E.OUT_DODGE, E.OUT_PARRY, E.OUT_GLANCE, E.OUT_BLOCK
+local PRI_DOT = E.PRI_DOT
+
+---------------------------------------------------------------------------
+-- target armor
+---------------------------------------------------------------------------
+local function update_armor(F)
+  local T = F.T
+  local by_stacks = F.armor_by_stacks
+  local armor = T.armor0
+  if by_stacks then
+    local aura = F.armor_stack_aura
+    armor = by_stacks[(aura and aura.active and aura.stacks or 0) + 1] or armor
+  end
+  T.armor = max(0, armor + T.armor_delta)
+end
+
+function Fight:add_target_armor(delta)
+  local T = self.T
+  T.armor_delta = (T.armor_delta or 0) + delta
+  update_armor(self)
+end
+
+function Fight:armor_modifier(U)
+  local m = U.melee
+  if not m or m.ignore_armor then return 1 end
+  local ignore = m.armor_ignore_factor or 0
+  if ignore < 0 then ignore = 0 elseif ignore > 1 then ignore = 1 end
+  local armor = self.T.armor * (1 - ignore) - (U.stats.ArmorPenetration or 0)
+  if armor < 0 then armor = 0 end
+  local v = 1 - armor / (armor + 400 + 85 * U.level)
+  return v > 0.25 and v or 0.25
+end
+
+---------------------------------------------------------------------------
+-- hit tables
+---------------------------------------------------------------------------
+function Fight:physical_crit_chance(sp)
+  local U = sp.unit
+  local st = U.stats
+  local crit = st.PhysicalCritPercent + sp.bonus_crit_percent - self.T.reduced_crit_taken
+  if sp.ranged then crit = crit + (st.RangedCritPercent or 0) end
+  crit = crit / 100 - U.melee.melee_crit_suppression
+  return crit > 0 and crit or 0
+end
+
+local function miss_chance(sp, m, white)
+  local st = sp.unit.stats
+  local hit = st.PhysicalHitPercent + sp.bonus_hit_percent - m.defender_reduced_physical_hit_taken
+  if sp.ranged then hit = hit + (st.RangedHitPercent or 0) end
+  hit = hit / 100 - m.hit_suppression
+  if hit < 0 then hit = 0 end
+  local miss = m.base_miss_chance - hit
+  if white and m.dual_wielding and not m.disable_dw_miss_penalty then miss = miss + 0.19 end
+  return miss > 0 and miss or 0
+end
+
+local function avoid_suppression(sp)
+  return ((sp.unit.stats.ExpertisePercent or 0) + sp.bonus_expertise_percent) / 100
+end
+
+local function dodge_chance(sp, m)
+  if sp.flags.SpellFlagCannotBeDodged then return 0 end
+  local d = m.defender_dodge - avoid_suppression(sp) - m.dodge_reduction
+  return d > 0 and d or 0
+end
+
+local function parry_chance(sp, m)
+  local p = m.defender_parry - avoid_suppression(sp)
+  return p > 0 and p or 0
+end
+
+local function set_miss(res, met) res.outcome = OUT_MISS; res.damage = 0; met.misses = met.misses + 1 end
+local function set_dodge(res, met) res.outcome = OUT_DODGE; res.damage = 0; met.dodges = met.dodges + 1 end
+local function set_parry(res, met) res.outcome = OUT_PARRY; res.damage = 0; met.parries = met.parries + 1 end
+local function set_hit(res, met) res.outcome = OUT_HIT; met.hits = met.hits + 1 end
+
+local function set_crit(F, sp, res, met)
+  res.outcome = OUT_CRIT
+  res.damage = res.damage * F:crit_multiplier(sp)
+  met.crits = met.crits + 1
+end
+
+local function set_block(sp, res, met, m)
+  if res.outcome == OUT_CRIT then
+    met.crits = met.crits - 1
+  else
+    res.outcome = OUT_BLOCK
+  end
+  met.blocks = met.blocks + 1
+  local d = sp.flags.SpellFlagBinary and 0 or (res.damage - m.defender_block_reduction)
+  res.damage = d > 0 and d or 0
+end
+
+local function roll_crit(F, sp, res, met)
+  if random() < F:physical_crit_chance(sp) then
+    set_crit(F, sp, res, met)
+    return true
+  end
+  return false
+end
+
+-- kind: white, special_hit, special, weapon_special, special_block_crit, special_no_avoid,
+-- special_no_crit, crit_only, ranged_hit, ranged.
+local function special(F, sp, res, met, m, front)
+  local roll = random()
+  local chance = miss_chance(sp, m, false)
+  if roll < chance then return set_miss(res, met) end
+  chance = chance + dodge_chance(sp, m)
+  if roll < chance then return set_dodge(res, met) end
+  if front then
+    chance = chance + parry_chance(sp, m)
+    if roll < chance then return set_parry(res, met) end
+    if roll_crit(F, sp, res, met) then
+      if roll < chance + m.defender_block then set_block(sp, res, met, m) end
+    elseif roll < chance + m.defender_block then
+      set_block(sp, res, met, m)
+    else
+      set_hit(res, met)
+    end
+  elseif not roll_crit(F, sp, res, met) then
+    set_hit(res, met)
+  end
+end
+
+function Fight:physical_outcome(sp, res, kind)
+  local m = sp.unit.melee
+  local met = sp.metrics
+  local front = m.in_front_of_target
+  if kind == "white" then
+    local roll = random()
+    local chance = miss_chance(sp, m, true)
+    if roll < chance then return set_miss(res, met) end
+    chance = chance + dodge_chance(sp, m)
+    if roll < chance then return set_dodge(res, met) end
+    if front then
+      chance = chance + parry_chance(sp, m)
+      if roll < chance then return set_parry(res, met) end
+    end
+    chance = chance + m.base_glance_chance
+    if roll < chance then
+      res.outcome = OUT_GLANCE
+      res.damage = res.damage * (m.glance_multiplier + m.glance_spread * (2 * random() - 1))
+      met.glances = met.glances + 1
+      return
+    end
+    if front then
+      chance = chance + m.defender_block
+      if roll < chance then return set_block(sp, res, met, m) end
+    end
+    chance = chance + self:physical_crit_chance(sp)
+    if roll < chance then return set_crit(self, sp, res, met) end
+    return set_hit(res, met)
+  elseif kind == "special" or (kind == "weapon_special" and not front) then
+    return special(self, sp, res, met, m, front)
+  elseif kind == "weapon_special" then
+    local roll = random()
+    local chance = miss_chance(sp, m, false)
+    if roll < chance then return set_miss(res, met) end
+    chance = chance + dodge_chance(sp, m)
+    if roll < chance then return set_dodge(res, met) end
+    chance = chance + parry_chance(sp, m)
+    if roll < chance then return set_parry(res, met) end
+    chance = chance + m.defender_block
+    if roll < chance then return set_block(sp, res, met, m) end
+    if not roll_crit(self, sp, res, met) then set_hit(res, met) end
+  elseif kind == "special_hit" or kind == "special_hit_quiet" then
+    local roll = random()
+    local quiet = (kind == "special_hit_quiet") and { misses = 0, dodges = 0, parries = 0, hits = 0 } or met
+    local chance = miss_chance(sp, m, false)
+    if roll < chance then return set_miss(res, quiet) end
+    chance = chance + dodge_chance(sp, m)
+    if roll < chance then return set_dodge(res, quiet) end
+    if front then
+      chance = chance + parry_chance(sp, m)
+      if roll < chance then return set_parry(res, quiet) end
+    end
+    return set_hit(res, quiet)
+  elseif kind == "special_block_crit" then
+    if front then
+      local roll = random()
+      if roll < m.defender_block then
+        roll_crit(self, sp, res, met)
+        return set_block(sp, res, met, m)
+      end
+    end
+    if not roll_crit(self, sp, res, met) then set_hit(res, met) end
+  elseif kind == "special_no_avoid" or kind == "ranged" then
+    if random() < miss_chance(sp, m, false) then return set_miss(res, met) end
+    if not roll_crit(self, sp, res, met) then set_hit(res, met) end
+  elseif kind == "special_no_crit" or kind == "ranged_hit" then
+    if random() < miss_chance(sp, m, false) then return set_miss(res, met) end
+    return set_hit(res, met)
+  elseif kind == "crit_only" then
+    if not roll_crit(self, sp, res, met) then set_hit(res, met) end
+  else
+    error("unknown outcome table " .. tostring(kind))
+  end
+end
+
+---------------------------------------------------------------------------
+-- weapon damage
+---------------------------------------------------------------------------
+function Fight:melee_attack_power(U)
+  U = U or self.P
+  return U.stats.AttackPower + (U.melee.defender_bonus_attack_power or 0) + (U.mob_type_attack_power or 0)
+end
+function Fight:dot_attack_power(dot) return self:melee_attack_power(dot.sp.unit) end
+
+function Fight:ranged_attack_power()
+  local P = self.P
+  return (P.stats.RangedAttackPower or 0) + (P.melee.defender_bonus_ranged_attack_power or 0) + (P.mob_type_attack_power or 0)
+end
+
+local function weapon_damage(w, ap)
+  return w.base_damage_min + (w.base_damage_max - w.base_damage_min) * random() + w.swing_speed * ap / w.attack_power_per_dps
+end
+local function normalized_damage(w, ap)
+  return w.base_damage_min + (w.base_damage_max - w.base_damage_min) * random()
+    + w.normalized_swing_speed * ap / w.attack_power_per_dps
+end
+E.weapon_damage, E.normalized_damage = weapon_damage, normalized_damage
+
+function Fight:mh_weapon_damage(ap) return weapon_damage(self.P.melee.main_hand, ap or self:melee_attack_power()) end
+function Fight:oh_weapon_damage(ap) return 0.5 * weapon_damage(self.P.melee.off_hand, ap or self:melee_attack_power()) end
+function Fight:mh_normalized_damage(ap) return normalized_damage(self.P.melee.main_hand, ap or self:melee_attack_power()) end
+function Fight:oh_normalized_damage(ap) return 0.5 * normalized_damage(self.P.melee.off_hand, ap or self:melee_attack_power()) end
+function Fight:ranged_weapon_damage(ap) return weapon_damage(self.P.melee.ranged, ap or self:ranged_attack_power()) end
+function Fight:ranged_normalized_damage(ap) return normalized_damage(self.P.melee.ranged, ap or self:ranged_attack_power()) end
+
+-- A whole-number roll around an average, as physical abilities roll their base damage.
+function Fight:whole_roll(average, variance)
+  if not variance or variance == 0 then return average end
+  local side = math.abs(average) * variance / 2
+  return floor(self:roll(average - side, average + side) + 0.5)
+end
+
+-- Damage of a weapon ability: the physical bonus, armor and the given hit table.
+function Fight:calc_physical(sp, target, base, kind)
+  if not sp.physical then return self:calc_damage(sp, target, base, kind) end
+  local bonus = sp.bonus_base_damage + (sp.unit.stats.PhysicalDamage or 0)
+  local coef = sp.bonus_coefficient
+  if coef > 0 then base = base + coef * bonus else base = base + bonus end
+  return self:calc_internal(sp, target, base, self:attacker_multiplier(sp, false), kind)
+end
+
+function Fight:physical_hit(sp, target, base, kind)
+  local res = self:calc_physical(sp, target, base, kind)
+  self:deal_damage(sp, res, false)
+  return res
+end
+
+---------------------------------------------------------------------------
+-- auto attacks
+---------------------------------------------------------------------------
+local function melee_haste(F, U)
+  return U.attack_speed * U.melee_speed * (1 + U.haste_rating / 1000)
+end
+function Fight:ranged_haste()
+  local P = self.P
+  return P.attack_speed * P.ranged_speed * (1 + P.haste_rating / 1000)
+end
+
+local function set_speed(a, speed)
+  a.speed = speed
+  a.duration = floor(US * a.weapon.swing_speed / speed)
+end
+
+local function recompute_min(A)
+  local t = INF
+  local list = A.active
+  for i = 1, #list do
+    local s = list[i].swing_at
+    if s < t then t = s end
+  end
+  A.owner.auto_min = t
+end
+
+function Fight:update_swing_timers()
+  local A = self.autos
+  if not A or #A.active == 0 then return end
+  local now = self.now
+  if A.ranged and A.ranged.enabled then set_speed(A.ranged, self:ranged_haste()) end
+  local mh = A.mh
+  if mh and mh.enabled then
+    local haste = melee_haste(self, self.P)
+    local old = mh.speed
+    set_speed(mh, haste)
+    local factor = old / mh.speed
+    local remaining = mh.swing_at - now
+    if remaining > 0 then mh.swing_at = now + floor(remaining * factor) end
+    local oh = A.oh
+    if oh and oh.enabled then
+      set_speed(oh, haste)
+      remaining = oh.swing_at - now
+      if remaining > 0 then oh.swing_at = now + floor(remaining * factor) end
+    end
+  end
+  recompute_min(A)
+end
+
+function Fight:multiply_melee_speed(amount)
+  local P = self.P
+  P.melee_speed = P.melee_speed * amount
+  if self.pet_melee_speed then self:pet_melee_speed(amount) end
+  self:update_swing_timers()
+end
+
+function Fight:multiply_attack_speed(amount)
+  local P = self.P
+  P.attack_speed = P.attack_speed * amount
+  if self.pet_melee_speed then self:pet_melee_speed(amount) end
+  self:update_swing_timers()
+end
+
+function Fight:multiply_ranged_speed(amount)
+  local P = self.P
+  P.ranged_speed = P.ranged_speed * amount
+  self:update_swing_timers()
+end
+
+function Fight:melee_stats_changed() end
+
+function Fight:reset_melee()
+  local P, T = self.P, self.T
+  T.armor_delta = 0
+  update_armor(self)
+  self.auto_min = INF
+  local m = P.melee
+  if not m then return end
+  P.attack_speed = m.attack_speed_multiplier or 1
+  P.melee_speed = m.melee_speed_multiplier or 1
+  P.ranged_speed = m.ranged_speed_multiplier or 1
+  P.haste_rating = self.data.player.stats.MeleeHasteRating or 0
+  local A = self.autos
+  A.active = {}
+  for _, a in ipairs(A.all) do
+    a.enabled = false
+    a.previous_swing = -INF
+    a.swing_at = INF
+    a.extra_attacks = 0
+    a.cast_reset_at = 0
+    a.natural_ready_at = 0
+  end
+  local haste = melee_haste(self, P)
+  if A.mh then
+    set_speed(A.mh, haste)
+    A.mh.previous_swing = -A.mh.duration
+    A.mh.swing_at = 0
+    if A.oh then
+      set_speed(A.oh, haste)
+      A.oh.previous_swing = -A.oh.duration
+      A.oh.swing_at = floor(US * A.oh.weapon.swing_speed / 2)
+    end
+  end
+  if A.ranged then
+    set_speed(A.ranged, self:ranged_haste())
+    A.ranged.previous_swing = -A.ranged.duration
+    A.ranged.swing_at = 0
+  end
+  -- energy
+  if P.has_energy then
+    local en = self.data.player.energy
+    P.max_energy = max(en.max_energy, 10)
+    P.energy = P.max_energy
+    P.combo_points = 0
+    P.energy_per_tick = en.energy_per_tick
+    local start = 0
+    local rot = self.rotation
+    if rot and rot.prepull and rot.prepull[1] then start = rot.prepull[1].at end
+    self.energy_next = start + floor(random() * en.tick_duration)
+  end
+end
+
+local function weapon_in_range(w, d)
+  if w.min_range and w.min_range ~= 0 and d < w.min_range then return false end
+  if w.max_range and w.max_range ~= 0 and d > w.max_range then return false end
+  return true
+end
+
+-- Encounter start: the weapons start swinging, a little late like a real player.
+function Fight:start_melee()
+  local A = self.autos
+  if not A then return end
+  local P = self.P
+  if #A.active > 0 then return end
+  local d = P.distance
+  for _, a in ipairs({ A.oh or false, A.mh or false }) do
+    if a and weapon_in_range(a.weapon, d) and a.weapon.swing_speed > 0 then
+      a.enabled = true
+      if a.swing_at == INF then a.swing_at = 0 end
+      A.active[#A.active + 1] = a
+    end
+  end
+  local r = A.ranged
+  if r and weapon_in_range(r.weapon, d) and r.weapon.swing_speed > 0 then
+    r.enabled = true
+    if r.swing_at == INF then r.swing_at = 0 end
+    A.active[#A.active + 1] = r
+  end
+  if A.mh and d <= 5 then
+    local delay = floor(random() * (self.reaction / 1000)) * 1000
+    if delay > 0 then
+      A.mh.swing_at = A.mh.swing_at + delay
+      if A.oh then A.oh.swing_at = A.oh.swing_at + delay end
+    end
+  end
+  recompute_min(A)
+end
+
+-- Runs the rotation after something happened, and wakes it up soon if it was sleeping longer.
+function Fight:react_to_event()
+  self:do_next_action()
+  local P = self.P
+  local at = self.now + self.reaction
+  if P.rotation_timer > at then self:set_rotation_timer(P, at) end
+end
+
+local function try_swing(F, a)
+  local now = F.now
+  if now < a.swing_at then return end
+  local sp = a.sp
+  if a.before then sp = a.before(F, a) or sp end
+  a.previous_swing = a.swing_at
+  a.swing_at = now + a.duration
+  if a.cast_reset_at > now then
+    local t = a.cast_reset_at + a.duration
+    if t > a.swing_at then a.swing_at = t end
+  end
+  if a.extra_attacks > 0 then
+    a.extra_attacks = a.extra_attacks - 1
+    a.swing_at = now
+  end
+  a.natural_ready_at = a.swing_at
+  F:cast(sp, F.T)
+  if a.unit == F.P then F:react_to_event() end
+end
+
+function Fight:advance_autos()
+  local A = self.autos
+  local list = A.active
+  self.auto_min = INF
+  for i = 1, #list do
+    local a = list[i]
+    if a.enabled then try_swing(self, a) end
+  end
+  recompute_min(A)
+end
+
+-- Extra main hand swings right now (Sword Specialization, Hand of Justice and the like).
+function Fight:extra_mh_attacks(n)
+  local mh = self.autos and self.autos.mh
+  if not mh or not mh.enabled then return end
+  mh.extra_attacks = mh.extra_attacks + n - 1
+  mh.swing_at = self.now
+  if self.auto_min > self.now then self.auto_min = self.now end
+end
+
+-- A cast holds the weapons until it ends (shaman spells, Slam).
+function Fight:hold_melee_for_cast(cast_end)
+  local A = self.autos
+  if not A then return end
+  local now = self.now
+  for _, a in ipairs({ A.mh or false, A.oh or false }) do
+    if a then
+      if cast_end > a.cast_reset_at then a.cast_reset_at = cast_end end
+      if a.swing_at > now + 1 then a.swing_at = cast_end + a.duration end
+    end
+  end
+  recompute_min(A)
+end
+
+function Fight:stop_melee()
+  local A = self.autos
+  if not A then return end
+  for _, a in ipairs({ A.mh or false, A.oh or false }) do
+    if a and a.enabled then
+      a.enabled = false
+      for i = #A.active, 1, -1 do if A.active[i] == a then table.remove(A.active, i) end end
+    end
+  end
+  recompute_min(A)
+end
+
+function Fight:resume_melee()
+  local A = self.autos
+  if not A then return end
+  local now = self.now
+  for _, a in ipairs({ A.oh or false, A.mh or false }) do
+    if a and not a.enabled and a.weapon.swing_speed > 0 then
+      a.enabled = true
+      if a.swing_at < now then a.swing_at = now end
+      A.active[#A.active + 1] = a
+    end
+  end
+  recompute_min(A)
+end
+
+local function auto_apply(hand)
+  if hand == "ranged" then
+    return function(F, sp, target)
+      local res = F:calc_physical(sp, target, F:ranged_weapon_damage(), "ranged")
+      F:deal_damage_after_travel(sp, res)
+    end
+  end
+  local off = (hand == "oh")
+  return function(F, sp, target)
+    local U = sp.unit
+    local base = weapon_damage(off and U.melee.off_hand or U.melee.main_hand, F:melee_attack_power(U))
+    if off then base = base * 0.5 end
+    F:deal_damage(sp, F:calc_physical(sp, target, base, "white"), false)
+  end
+end
+
+function E.bind_melee(F)
+  local P, T = F.P, F.T
+  local m = F.data.melee
+  T.armor0 = (m and m.defender_armor) or (T.data.stats and T.data.stats.Armor) or 0
+  T.armor_delta = 0
+  T.armor = T.armor0
+  F.auto_min = INF
+  F.energy_next = INF
+  if not m then return end
+  P.melee = m
+  local A = { all = {}, active = {}, owner = F }
+  F.autos = A
+  local function attack(hand, weapon, key)
+    local sp = F.spell_by_key[key]
+    if not sp or not weapon or (weapon.swing_speed or 0) <= 0 then return nil end
+    local a = { hand = hand, weapon = weapon, sp = sp, unit = P, swing_at = INF, previous_swing = -INF,
+      natural_ready_at = 0, extra_attacks = 0, speed = 1, duration = 0, enabled = false, cast_reset_at = 0 }
+    A.all[#A.all + 1] = a
+    sp.apply = auto_apply(hand)
+    sp.auto = a
+    return a
+  end
+  if m.auto_swing_melee then
+    A.mh = attack("mh", m.main_hand, "oOtherActionAttack:1")
+    if m.dual_wielding then A.oh = attack("oh", m.off_hand, "oOtherActionAttack:2") end
+  end
+  if m.auto_swing_ranged then
+    A.ranged = attack("ranged", m.ranged, "oOtherActionShoot")
+    if A.ranged then A.ranged.sp.ranged = true end
+  end
+  for _, sp in ipairs(F.spells) do
+    if sp.proc_mask.ProcMaskRangedAuto or sp.proc_mask.ProcMaskRangedSpecial then sp.ranged = true end
+  end
+  if F.data.player.energy then
+    P.has_energy = true
+    P.max_combo_points = F.data.player.energy.max_combo_points or 5
+    F.energy_tick = F.data.player.energy.tick_duration
+  end
+end
+
+---------------------------------------------------------------------------
+-- energy and combo points
+---------------------------------------------------------------------------
+-- Energy ticks are counted when the clock moves instead of costing an event each.
+function Fight:sync_energy(t)
+  local nxt = self.energy_next
+  local dur = self.energy_tick
+  local n = floor((t - nxt) / dur) + 1
+  local P = self.P
+  local e = P.energy + n * P.energy_per_tick * (P.energy_regen or 1)
+  P.energy = e < P.max_energy and e or P.max_energy
+  self.energy_next = nxt + n * dur
+end
+
+function Fight:time_to_next_energy_tick()
+  local t = self.energy_next - self.now
+  return t > 0 and t or 0
+end
+
+function Fight:add_energy(amount)
+  local P = self.P
+  if not P.has_energy then return end
+  local e = P.energy + amount
+  P.energy = e < P.max_energy and e or P.max_energy
+end
+
+function Fight:spend_energy(amount)
+  local P = self.P
+  P.energy = P.energy - amount
+end
+
+function Fight:add_combo_points(n)
+  local P = self.P
+  local c = P.combo_points + n
+  P.combo_points = c < P.max_combo_points and c or P.max_combo_points
+end
+
+-- Gives back part of what an ability cost when it missed.
+function Fight:refund(sp)
+  local c = sp.cost
+  if not c or c.refund == 0 then return end
+  local amount = c.refund * sp.cur_cost
+  if c.resource == "energy" then self:add_energy(amount)
+  elseif c.resource == "rage" and self.add_rage then self:add_rage(amount)
+  elseif c.resource == "focus" and self.add_focus then self:add_focus(sp.unit, amount) end
+end
+
+---------------------------------------------------------------------------
+-- shared effects
+---------------------------------------------------------------------------
+local function chance_map(F, list)
+  local map = {}
+  for _, c in ipairs(list or {}) do
+    local sp = F.spells[c.spell + 1]
+    if sp then map[sp] = c.chance end
+  end
+  return map
+end
+
+-- A raid buff that is up for a share of the fight.
+FX.fixed_uptime_aura = function(F, e)
+  local aura = F.P.auras[e.aura] or F.T.auras[e.aura]
+  if not aura then return end
+  F:hook("reset", function(F2)
+    if e.uptime >= 1 or random() < e.uptime then
+      aura.duration = INF
+      F2:activate(aura)
+    end
+  end)
+end
+
+-- The tanks' Sunder Armor going up at the start of the fight.
+FX.sunder_armor_ramp = function(F, e)
+  local aura = F.T.auras[e.aura]
+  if not aura then return end
+  F.armor_by_stacks = e.armor_by_stacks
+  F.armor_stack_aura = aura
+  F:aura_hook(aura, "on_stacks", function(F2) update_armor(F2) end)
+  F:aura_hook(aura, "on_expire", function(F2) update_armor(F2) end)
+  local function tick(F2, left)
+    if not aura.active then F2:activate(aura) end
+    F2:set_stacks(aura, aura.stacks + 1)
+    update_armor(F2)
+    if left > 1 then F2:schedule(F2.now + e.period, PRI_DOT, tick, left - 1) end
+  end
+  F:hook("reset", function(F2)
+    update_armor(F2)
+    F2:schedule(0, PRI_DOT, tick, e.ticks)
+  end)
+end
+
+-- Enchant Weapon - Crusader: a chance on hit for 100 Strength, one buff per hand.
+FX.crusader = function(F, e)
+  local chances = chance_map(F, e.chances)
+  local mh, oh = F.P.auras[e.mh_aura], F.P.auras[e.oh_aura]
+  local function fire(F2, aura) F2:activate(aura) end
+  F:hook("spell_hit", function(F2, sp, res)
+    local c = chances[sp]
+    if not c or not landed(res) then return end
+    if random() >= c then return end
+    local aura = (sp.proc_mask.ProcMaskMeleeOHAuto or sp.proc_mask.ProcMaskMeleeOHSpecial) and oh or mh
+    if aura then F2:schedule(F2.now + E.BATCH, PRI_DOT, fire, aura) end
+  end)
+end
+
+-- A weapon or trinket that sometimes turns on a stat buff when you hit.
+FX.stat_proc = function(F, e)
+  local chances = chance_map(F, e.chances)
+  local aura = F.P.auras[e.aura]
+  local trigger = F.P.auras[e.trigger_aura]
+  if not aura then return end
+  local function fire(F2)
+    F2:activate(aura)
+    if e.add_stack then F2:add_stack(aura) end
+  end
+  F:hook("spell_hit", function(F2, sp, res)
+    local c = chances[sp]
+    if not c or not landed(res) then return end
+    if trigger and not F2:icd_ready(trigger) then return end
+    if random() >= c then return end
+    if trigger then F2:icd_use(trigger) end
+    F2:schedule(F2.now + (e.delay or E.BATCH), PRI_DOT, fire)
+  end)
+end
+
+-- Armor set bonuses that give energy or mana back on a hit.
+FX.energize_proc = function(F, e)
+  local chances = chance_map(F, e.chances)
+  local trigger = F.P.auras[e.trigger_aura]
+  local function fire(F2)
+    if e.energy then F2:add_energy(e.energy) end
+    if e.mana and F2.P.has_mana then F2:add_mana(e.mana, "energize") end
+    if e.rage and F2.add_rage then F2:add_rage(e.rage) end
+  end
+  F:hook("spell_hit", function(F2, sp, res)
+    local c = chances[sp]
+    if not c or not landed(res) then return end
+    if trigger and not F2:icd_ready(trigger) then return end
+    if random() >= c then return end
+    if trigger then F2:icd_use(trigger) end
+    F2:schedule(F2.now + (e.delay or E.BATCH), PRI_DOT, fire)
+  end)
+end
+
+FX.dragonbreath_chili = function(F, e)
+  local set = E.index_set(F, e.trigger_spells)
+  local trigger = F.P.auras[e.trigger_aura]
+  local breath = F.spell_by_key["s" .. e.spell_id]
+  if not breath then return end
+  breath.apply = function(F2, sp, target)
+    F2:deal_damage(sp, F2:calc_damage(sp, target, F2:roll(e.roll_min, e.roll_max), "hitcrit"), false)
+  end
+  local function fire(F2) F2:cast(breath, F2.T) end
+  F:hook("spell_hit", function(F2, sp, res)
+    if not set[sp] or not landed(res) then return end
+    if trigger and not F2:icd_ready(trigger) then return end
+    if random() >= e.proc_chance then return end
+    if trigger then F2:icd_use(trigger) end
+    F2:schedule(F2.now + (e.delay or E.BATCH), PRI_DOT, fire)
+  end)
+end
+
+-- Windfury Totem under Forever's rules: a chance on hit for one extra main hand strike with bonus attack power.
+FX.windfury_totem = function(F, e)
+  local trigger = F.P.auras[e.trigger_aura]
+  local extra = e.extra_attack_spell and F.spells[e.extra_attack_spell + 1]
+  if not extra or not e.strike_attack_power then return end
+  local set = E.index_set(F, e.trigger_spells)
+  local bonus = e.strike_attack_power
+  extra.apply = function(F2, sp, target)
+    local U = sp.unit
+    local base = weapon_damage(U.melee.main_hand, F2:melee_attack_power(U) + bonus)
+    F2:deal_damage(sp, F2:calc_physical(sp, target, base, "special"), false)
+  end
+  F.windfury = { trigger = trigger, extra = extra, set = set }
+  local chance = e.trigger_proc_chance
+  local function try(F2, sp, res)
+    if not set[sp] or not landed(res) then return end
+    if e.trigger_require_damage and res.damage == 0 then return end
+    if trigger and not F2:icd_ready(trigger) then return end
+    if chance ~= 1 and random() > chance then return end
+    if trigger then F2:icd_use(trigger) end
+    F2:cast(extra, res.target or F2.T)
+  end
+  F.windfury.try = try
+  F:hook("spell_hit", try)
+end
+
+FX.conjured_energy = function(F, e)
+  local sp = F.spell_by_key["i" .. e.item_id]
+  if not sp then return end
+  local g = e.gains[1]
+  sp.apply = function(F2)
+    local rolled = random() * g.spread
+    F2:add_energy(g.min + (g.spread > 1 and rolled or g.spread))
+  end
+  sp.should_activate = function(F2)
+    local P = F2.P
+    if not P.has_energy then return false end
+    return e.selected and P.max_energy - P.energy >= (g.min + g.spread) - (e.spill or 0)
+  end
+end
+
+FX.goblin_sapper = function(F, e)
+  local sp = F.spell_by_key["i" .. e.item_id]
+  if not sp then return end
+  sp.apply = function(F2, s, target)
+    local base = F2:roll(e.min_damage, e.max_damage) * (e.aoe_cap_multiplier or 1)
+    F2:deal_damage(s, F2:calc_damage(s, target, base, "hitcrit"), false)
+    random() -- the blast also hurts the player, which costs one roll and no damage to the target
+  end
+end
+
+-- The first ability of a fight costs less.
+FX.poised = function(F, e)
+  local aura = F.P.auras[e.aura]
+  if not aura then return end
+  local set = {}
+  for _, c in ipairs(e.class_spells or {}) do set[c] = true end
+  local spells = F:spells_with_class(set)
+  local mod = F:register_mod("power_cost_flat", -e.cost_reduction, spells)
+  local member = {}
+  for _, sp in ipairs(spells) do member[sp] = true end
+  F:aura_hook(aura, "on_gain", function(F2) F2:activate_mod(mod) end)
+  F:aura_hook(aura, "on_expire", function(F2) F2:deactivate_mod(mod) end)
+  F:hook("reset", function(F2) F2:activate(aura) end)
+  F:hook("apply_effects", function(F2, sp)
+    if aura.active and member[sp] then F2:deactivate(aura) end
+  end)
+end

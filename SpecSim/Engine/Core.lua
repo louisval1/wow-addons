@@ -1346,6 +1346,7 @@ function E.new(data, opts)
   F.mods, F.dots, F.timers, F.damage_taken_mods = {}, {}, {}, {}
   F.timed = {}
   F.gains = {}
+  F.energy_next = INF
   local pd, td = data.player, data.target
   F.T = build_unit(F, td, false)
   F.P = build_unit(F, pd, true)
@@ -1539,6 +1540,7 @@ function Fight:reset()
   self.cooldown_order = {}
   for i, c in ipairs(self.cooldowns) do self.cooldown_order[i] = c end
   self.cooldowns_dirty = true
+  self.stat_mask = 0
   if self.reset_melee then self:reset_melee() end
   -- permanent auras
   for _, U in ipairs(self.units) do
@@ -1567,6 +1569,7 @@ end
 
 function Fight:advance_to(t)
   self.now = t
+  if t >= self.energy_next then self:sync_energy(t) end
   local enc = self.encounter
   while t >= self.next_execute do
     self.execute_index = self.execute_index + 1

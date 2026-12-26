@@ -66,9 +66,6 @@ FX.stat_auras = function(F, e)
     end
     offset = offset + width
   end
-  F:hook("reset", function(F2)
-    F2.stat_mask = 0
-  end)
 end
 
 ---------------------------------------------------------------------------
