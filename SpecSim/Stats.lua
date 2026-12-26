@@ -190,6 +190,57 @@ function Stats.ReadWeapons()
   return { main = read_weapon(16), off = read_weapon(17), ranged = read_weapon(18) }
 end
 
+-- Arrows and bullets: the damage per second each adds to the ranged weapon, as its tooltip says.
+-- The list is the one WoWSims Forever generates from the game's items (MIT, see the licence file).
+local AMMO = {
+  [2512] = { 1.5, "Rough Arrow" },
+  [2515] = { 3.5, "Sharp Arrow" },
+  [2516] = { 1.5, "Light Shot" },
+  [2519] = { 3.5, "Heavy Shot" },
+  [3030] = { 7.5, "Razor Arrow" },
+  [3033] = { 7.5, "Solid Shot" },
+  [3464] = { 9.5, "Feathered Arrow" },
+  [3465] = { 9.5, "Exploding Shot" },
+  [4960] = { 2, "Flash Pellet" },
+  [5568] = { 4, "Smooth Pebble" },
+  [8067] = { 2, "Crafted Light Shot" },
+  [8068] = { 4.5, "Crafted Heavy Shot" },
+  [8069] = { 8.5, "Crafted Solid Shot" },
+  [9399] = { 11.5, "Precision Arrow" },
+  [10512] = { 12.5, "Hi-Impact Mithril Slugs" },
+  [10513] = { 15, "Mithril Gyro-Shot" },
+  [10579] = { 14.5, "Explosive Arrow" },
+  [11284] = { 13, "Accurate Slugs" },
+  [11285] = { 13, "Jagged Arrow" },
+  [11630] = { 18, "Rockshard Pellets" },
+  [12654] = { 20, "Doomshot" },
+  [13377] = { 20.5, "Miniature Cannon Balls" },
+  [15997] = { 17.5, "Thorium Shells" },
+  [18042] = { 17.5, "Thorium Headed Arrow" },
+  [19316] = { 16.5, "Ice Threaded Arrow" },
+  [19317] = { 16.5, "Ice Threaded Bullet" },
+  [274387] = { 24.5, "Swiftfeather Arrow" },
+  [274388] = { 24.5, "Swiftstrike Shot" },
+}
+local STANDARD_AMMO = 17.5   -- Thorium Headed Arrows, what the standard characters shoot
+
+-- The ammunition in the ammo slot. Returns its damage per second, its name, and whether it was
+-- read; when the game gives none, the standard arrows are assumed and the window says so.
+function Stats.ReadAmmo()
+  local id = try(GetInventoryItemID, "player", 0)
+  if type(id) == "number" and AMMO[id] then return AMMO[id][1], AMMO[id][2], true end
+  if type(id) == "number" and id > 0 then
+    -- ammunition the list does not know: its tooltip says "Adds 17.5 damage per second"
+    for _, line in ipairs(tooltip_lines(0)) do
+      local n = type(line[1]) == "string" and line[1]:match("(%d+[%.,]?%d*)")
+      if n and number(n) and number(n) > 0 and number(n) < 60 and line[1]:find("%a") then
+        return number(n), "your ammunition", true
+      end
+    end
+  end
+  return STANDARD_AMMO, "Thorium Headed Arrows", false
+end
+
 local function has_weapon(w) return type(w) == "table" and (w.swing_speed or 0) > 0 end
 
 -- Which of the character's weapons can stand in for the build's. Returns the list to use and,
@@ -244,8 +295,10 @@ function Stats.WeaponsFit(weapons, build)
   return Stats.WeaponPlan(layout_of(build), weapons, build)
 end
 
-local function put_weapon(target, w)
-  target.base_damage_min, target.base_damage_max = w.min, w.max
+local function put_weapon(target, w, ammo)
+  -- a shot does the weapon's damage and the ammunition's on top: its damage per second times the speed
+  local more = (ammo or 0) * w.speed
+  target.base_damage_min, target.base_damage_max = w.min + more, w.max + more
   target.swing_speed, target.normalized_swing_speed = w.speed, w.normalized
 end
 
@@ -297,6 +350,7 @@ function Stats.Read()
   s.PhysicalHitPercent = hit_of(CR_HIT_MELEE or 6, GetHitModifier)
   s.RangedHit = hit_of(CR_HIT_RANGED or 7, GetRangedHitModifier) or s.PhysicalHitPercent
   s.weapons = Stats.ReadWeapons()
+  s.ammo, s.ammo_name, s.ammo_read = Stats.ReadAmmo()
   do
     local id = CR_CRIT_SPELL or 11
     local rating, bonus = try(GetCombatRating, id), try(GetCombatRatingBonus, id)
@@ -341,6 +395,10 @@ function Stats.Describe(s, build)
       end
       if plan then
         weapon("ranged weapon", plan.ranged)
+        if plan.ranged and s.ammo then
+          parts[#parts + 1] = string.format("%s adding %.1f per second%s", s.ammo_name or "ammunition", s.ammo,
+            s.ammo_read and "" or " (assumed: your ammo slot could not be read)")
+        end
         weapon("main hand", plan.main)
         weapon("off hand", plan.off)
       end
@@ -497,7 +555,7 @@ function Stats.Apply(data, sheet, delta, build)
       if plan then
         local m = data.melee
         local old_speed = m.main_hand and m.main_hand.swing_speed
-        if plan.ranged then put_weapon(m.ranged, plan.ranged) end
+        if plan.ranged then put_weapon(m.ranged, plan.ranged, sheet.ammo or STANDARD_AMMO) end
         if plan.main then put_weapon(m.main_hand, plan.main) end
         if plan.off then put_weapon(m.off_hand, plan.off) end
         -- effects that were worked out from the main hand's speed follow the new one

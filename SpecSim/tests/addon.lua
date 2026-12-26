@@ -34,6 +34,10 @@ if sheet == "1" then
     if id == 6 then return 5 elseif id == 7 then return 5.7 elseif id == 8 then return 2 end
     return 0
   end
+  -- AMMO=18042: the item in the ammo slot (left out: the game gives none)
+  if os.getenv("AMMO") then
+    function GetInventoryItemID(_, slot) if slot == 0 then return tonumber(os.getenv("AMMO")) end end
+  end
   -- weapons, as the tooltip prints them
   local held = {
     [16] = { "Test Blade", "150 - 250 Damage", "Speed 3,40", "INVTYPE_2HWEAPON", 1 },
