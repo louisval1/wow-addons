@@ -102,6 +102,9 @@ local function done(job)
         value = best.value, err = best.err, slot = best.variant.slot, against = best.variant.against,
       }
     end
+    NS.History.Add(job.build, { label = (job.compare_link or "Item"):match("%[(.-)%]") or "Compared item",
+      value = job.dps + best.value, err = best.err, kind = "gear",
+      detail = string.format("%+.1f against what you wear, in your %s.", best.value, SLOT_NAMES[best.variant.slot] or "slot") })
     local taken = ""
     if build.role == "tank" and best.other and best.other.dtps then
       taken = string.format(" Damage taken: %+.1f per second.", best.other.dtps)

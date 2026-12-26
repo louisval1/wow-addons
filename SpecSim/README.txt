@@ -1,4 +1,4 @@
-SpecSim 0.1.0-dev15 (test build)
+SpecSim 0.1.0-dev16 (test build)
 ================================
 
 Simulates your character inside the game, in the background, a few milliseconds per frame.
@@ -72,6 +72,13 @@ Do a normal run first, or the list is ordered by item level only.
 "Item level up to": the game's data also holds items of raids that are not open yet, and
 nothing in the game says which. Type the highest item level you can get now and higher items
 are left out of every list. Empty lists everything.
+
+History (History button)
+------------------------
+Every finished run and every gear simulation (picks, "Try the 8 best", Shift + right-click)
+adds a line: when, what, the result, and the change against your newest plain run ("your
+gear"). Click a line to compare all the others with that one instead; click it again to go
+back. The last 60 lines per spec are kept between sessions. "Clear history" empties it.
 
 Ready in this build
 -------------------

@@ -233,6 +233,8 @@ function Armory.Simulate(items, slot)
       local best
       for _, c in ipairs(job.compared or {}) do
         store[slot][c.key] = { value = c.value, err = c.err, dtps = c.other and c.other.dtps }
+        NS.History.Add(job.build, { label = c.variant.label or "Item", value = job.dps + c.value, err = c.err, kind = "gear",
+          detail = string.format("%+.1f against what you wear, in your %s.", c.value, Armory.SlotName(slot):lower()) })
         if result then
           result.compared = result.compared or {}
           result.compared[c.key] = { value = c.value, err = c.err, slot = slot, against = c.variant.against }
@@ -331,6 +333,10 @@ function Armory.SimulateSet(picks)
           Armory.results[job.build][slot] = Armory.results[job.build][slot] or {}
           Armory.results[job.build][slot][item[1]] = { value = c.value, err = c.err, dtps = c.other and c.other.dtps }
         end
+        local names = {}
+        for _, slot in ipairs(v.slots) do names[#names + 1] = picks[slot][2] end
+        NS.History.Add(job.build, { label = table.concat(names, " + "), value = job.dps + c.value, err = c.err, kind = "gear",
+          detail = string.format("%+.1f against what you wear in the same fights.", c.value) })
         NS.Print(string.format("%s: %+.1f %s (give or take %.1f) against what you wear.", v.label, c.value, NS.Unit(build), c.err * 2))
       end
     end

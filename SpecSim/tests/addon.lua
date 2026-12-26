@@ -297,6 +297,12 @@ if NS.SheetValues then
 end
 print("SHEET " .. NS.Stats.Describe(NS.Stats.Read(), NS.FindBuild(SpecSimDB.build)))
 print("STATUS " .. tostring(SpecSimFrame == nil and "window ok" or "window global set"))
+-- HISTORY=1: open the history panel
+if os.getenv("HISTORY") then
+  NS.Window():Show()
+  NS.OpenDrawer("history")
+  for _, e in ipairs(SpecSimDB.history[SpecSimDB.build] or {}) do print(string.format("  HISTORY %-44s %.1f", e.label, e.value)) end
+end
 -- SHOT=/tmp/x.txt: what the window shows now, for tools/paint.py to draw
 if os.getenv("SHOT") then
   for i = 1, 40 do M.Tick(0.016) end

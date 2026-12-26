@@ -344,6 +344,8 @@ function Refresh(status)
     row.choose:Paint()
   end
   ui.gear.kind = ui.drawer.mode == "gear" and "main" or "plain"
+  ui.history.kind = ui.drawer.mode == "history" and "main" or "plain"
+  ui.history:Paint()
   ui.gear:Paint()
   ui.rank:Enable2(own and not NS.Runner.Job())
   local lines = {}
@@ -389,6 +391,7 @@ function Refresh(status)
   end
   if ui.drawer.mode == "pick" and pick.group then ShowPick(pick.group) end
   if NS.Armory then NS.Armory.Refresh() end
+  if ui.drawer.mode == "history" then NS.History.Refresh() end
 end
 NS.Refresh = Refresh
 
@@ -417,6 +420,8 @@ local function Done(job)
   if #(job.unbound or {}) > 0 then
     Print("some effects of this character are not simulated yet: " .. table.concat(job.unbound, ", ") .. ".")
   end
+  NS.History.Add(job.build, { label = "What you wear", value = job.dps, err = job.err, kind = "run",
+    detail = (talents and ("Talents: " .. talents .. ". ") or "") .. "Raid: " .. tostring(db.results[job.build].raid) .. "." })
   view = "result"
   Refresh(string.format("Done in %.0f seconds (%.1f ms per fight).", job.elapsed, job.cpu / math.max(1, job.done)))
   if NS.SheetRefresh then NS.SheetRefresh() end
@@ -662,11 +667,12 @@ function OpenDrawer(mode, group)
     d.mode, d.target = mode, 1
     d.gear:SetShown(mode == "gear")
     d.pick:SetShown(mode == "pick")
+    d.history:SetShown(mode == "history")
     if mode == "pick" then
       pick.kind = pick.group == group and pick.kind or false
       pick.group = group
     else
-      d.title:SetText("Gear")
+      d.title:SetText(mode == "history" and "History" or "Gear")
     end
     -- room on the screen: the window moves left by what the panel would stick out
     local right, screen = ui:GetRight(), UIParent:GetWidth()
@@ -703,6 +709,8 @@ local function BuildDrawer()
   local width = DRAWER_W - TUCK - 36
   d.pick = BuildPick(d.inner, width)
   d.gear = NS.Armory.Build(d.inner, width, WIN_H - 24 - 36)
+  d.history = NS.History.Build(d.inner, width, WIN_H - 24 - 36)
+  d.history:Hide()
   -- it comes out from under the window, quickly at first and then slowing
   local function place(self)
     local e = 1 - (1 - self.at) * (1 - self.at)
@@ -814,8 +822,13 @@ local function BuildSide(side)
   ui.gear:SetPoint("TOPLEFT", 16, y)
   W.Tip(ui.gear, "Gear",
     "Slides out what you wear. Pick other items in as many slots as you like and simulate them together.")
-  ui.rank = W.Button(setup, "Rank builds", half, "plain", function() NS.Rank() end)
-  ui.rank:SetPoint("LEFT", ui.gear, "RIGHT", 6, 0)
+  ui.history = W.Button(setup, "History", half, "plain", function() OpenDrawer("history") end)
+  ui.history:SetPoint("LEFT", ui.gear, "RIGHT", 6, 0)
+  W.Tip(ui.history, "History",
+    "Slides out the list of what you simulated: every run and every set of gear picks, each with its result, to compare them.")
+  y = y - 36
+  ui.rank = W.Button(setup, "Rank builds", SIDE_IN, "plain", function() NS.Rank() end)
+  ui.rank:SetPoint("TOPLEFT", 16, y)
   W.Tip(ui.rank, "Rank my builds",
     "Simulates every damage build of your class on your stats and gear, each with its own standard talents and rotation, and lists them by DPS.")
   y = y - 42
