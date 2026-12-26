@@ -237,3 +237,9 @@ for n,(p0,p1,f,bd,ac,on,sub,(hu,sa,va)) in SETS.items():
       ("#7fbf8a","#9583f5"),("#f0ddaa","#4fd6d0"),("#d2a262","#f2d27a"),("#5aa9a0","#e08be0")]:
         assert a in x,(n,a); x=x.replace(a,c)
     open(f"hue-{n}.html","w").write(x)
+
+# logo ideas for the chosen design
+for n in (1,2,3):
+    board("a","#221b42","#b08045","linear-gradient(90deg,#2d2653f0 0,#2d265399 60%,#1f1a3dcc),url(art/bg/2.png) 50% 62%/cover")
+    h=open("a-logo.html").read().replace("art/a/emblem.png",f"art/logo/{n}-emblem.png").replace("art/a/minimap.png",f"art/logo/{n}-small.png").replace("art/a/wordmark.png","art/wm/4.png")
+    open(f"lo{n}l-board.html","w").write(h)
