@@ -2,7 +2,7 @@
 ## Title: SpecSim
 ## Notes: Simulates your character in the background: damage, threat or healing per second, where it comes from, what each stat is worth and what an item would gain or cost. Type /specsim.
 ## Author: Tsuda
-## Version: 0.1.0-dev19
+## Version: 0.1.0-dev20
 ## IconTexture: Interface\Icons\INV_Misc_Dice_01
 ## SavedVariablesPerCharacter: SpecSimDB
 
@@ -57,6 +57,7 @@ Stats.lua
 Gear.lua
 Buffs.lua
 Consumables.lua
+Extras.lua
 Raid.lua
 Talents.lua
 Runner.lua

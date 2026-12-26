@@ -14,7 +14,10 @@ import copy, json, os, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from extralist import EXTRAS, put
+from extralist import EXTRAS, ONE_OF, put
+
+TANK_ONLY = {"bloodPact", "prayerOfFortitude", "devotionAura", "judgementOfLight", "insectSwarm", "scorpidSting",
+             "thunderClap", "demoralizingShout", "demoralizingRoar"}
 # the helpers of buffs.py, without its output
 _src = open(os.path.join(HERE, "buffs.py")).read()
 exec(_src[:_src.index('print("-- SpecSim: what each raid buff')])
@@ -97,14 +100,27 @@ for name in sorted(os.listdir(REQUESTS)):
     std_ids = None
     base = measures(request, build + "-std")
     out = []
+    # what the build is measured by: damage, or threat and damage taken for tanks, or healing
+    tank = build.startswith("prot-") or build == "bear-druid"
+    healer = build.startswith("holy-") or build.startswith("resto-")
+    counted = (1, 3) if tank else (2,) if healer else (0,)
     for group, where, key, value, label in EXTRAS:
+        # these change what a boss does to you or keep you alive: only a tank's numbers show them
+        # (a healing proc also shifts the dice of a fight, which would look like a change)
+        if key in TANK_ONLY and not tank:
+            continue
         r = put(copy.deepcopy(request), where, key, value)
         alt = gear.prepare(r, build + "-x")
         if not alt or json.dumps(alt, sort_keys=True) == json.dumps(std, sort_keys=True):
             continue
         got = measures(r, build + "-x")
-        if not got or not base or all(abs(a - b) <= 0.001 * max(abs(b), 1) for a, b in zip(got, base)):
+        if not got or not base or all(abs(got[i] - base[i]) <= 0.001 * max(abs(base[i]), 1) for i in counted):
             continue   # changes nothing the addon reports for this build
+        # the reference's fight falls apart with it (a Warlock's own curse against the raid's
+        # Curse of the Elements): not a choice worth offering
+        if base[counted[0]] > 0 and got[counted[0]] < 0.8 * base[counted[0]]:
+            sys.stderr.write("%s %s: left out, the reference drops to %.0f from %.0f\n" % (build, key, got[counted[0]], base[counted[0]]))
+            continue
         whole = share(alt, std)
         m = {"key": key, "group": group, "label": label}
         for k in ("stats", "mana", "target"):
@@ -130,6 +146,11 @@ for name in sorted(os.listdir(REQUESTS)):
             if ids:
                 m["ids"] = ids
         out.append(m)
+    for names in ONE_OF:
+        same = [m for m in out if m["key"] in names]
+        if len(same) > 1 and all(m.get("stats") == same[0].get("stats") for m in same):
+            for m in same:
+                m["one_of"] = names[0]
     print("NS.Extras[%s] = function() return %s end" % (json.dumps(build), gear.lua_table(out)))
     sys.stderr.write("%s %d extras: %s\n" % (build, len(out), " ".join(m["key"] for m in out)))
 sys.stderr.write("done\n")

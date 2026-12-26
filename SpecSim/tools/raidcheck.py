@@ -14,6 +14,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ENGINE, "target/release/forever-engine")
 request = json.load(open(os.path.join(REQ, BUILD + ".json")))
 request["simOptions"]["iterations"] = max(N, 2000)
+if os.environ.get("SECONDS"):   # a fight of another length
+    request["encounter"]["duration"] = int(os.environ["SECONDS"])
 
 
 def without(groups):

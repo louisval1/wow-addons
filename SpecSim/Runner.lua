@@ -64,6 +64,8 @@ local function work(j)
   -- delta: a stat test; change: one worn item left out; v: an item tried in a slot
   local function make(delta, change, v)
     local data = NS.Data[j.build]()
+    -- a fight of another length than the build's standard one
+    if j.fight_seconds and data.encounter then data.encounter.duration = j.fight_seconds * 1000000 end
     local sheet = (v and v.sheet) or j.sheet
     if v and v.delta then
       local d = {}
@@ -206,6 +208,7 @@ function Runner.Start(opts)
     pieces = pieces, variants = opts.variants,
     build = opts.build, fights = opts.fights or 300, budget = opts.budget or 4, sheet = opts.sheet,
     worn = opts.worn, raid = opts.raid, mine = opts.mine, talents = opts.talents,
+    fight_seconds = opts.fight_seconds,
     want_weights = opts.weights, on_update = opts.on_update, on_done = opts.on_done,
     done = 0, total = (opts.fights or 300) * (1 + stats), weights = {}, running = true,
     started = clock(), cpu = 0, stage = "Starting",

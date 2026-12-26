@@ -1,4 +1,4 @@
-SpecSim 0.1.0-dev19 (test build)
+SpecSim 0.1.0-dev20 (test build)
 ================================
 
 Simulates your character inside the game, in the background, a few milliseconds per frame.
@@ -50,6 +50,13 @@ Choose                beside each of those three: slides a panel out of the righ
                       which food, which potion, each elixir). "Change" lists the others of
                       that kind with what they give; click one to use it, or None. Kinds the
                       standard set leaves empty are listed as "none" and can be filled.
+                      At the end of the Raid buffs and Boss debuffs lists come the ones
+                      that are "not in the standard set" (Leader of the Pack, Curse of the
+                      Elements, Gift of Arthas and others, by build). They are off until
+                      you tick them, for matching another simulator's setup.
+Fight length          click "2 minutes" to switch to a fight of about three minutes and
+                      back. Two minutes is what the builds were checked with. Healing
+                      builds always fight three minutes.
                       The choices are kept between sessions.
 
 The gear panel (Gear button, or /specsim gear)

@@ -44,12 +44,13 @@ local function SpellLabel(row)
   if kind == "s" and number then
     local name, icon
     if C_Spell and C_Spell.GetSpellInfo then
-      local info = C_Spell.GetSpellInfo(number)
-      if info then name, icon = info.name, info.iconID end
+      local ok, info = pcall(C_Spell.GetSpellInfo, number)
+      if ok and type(info) == "table" then name, icon = info.name, info.iconID end
     end
     if not name and GetSpellInfo then
-      local n, _, i = GetSpellInfo(number)
-      name, icon = n, i
+      -- the old name can be left in the game as a call that fails, so it is tried, not trusted
+      local ok, n, _, i = pcall(GetSpellInfo, number)
+      if ok then name, icon = n, i end
     end
     if name then return name, icon end
   elseif kind == "i" and number then
@@ -80,6 +81,11 @@ function NS.RunOptions(build, standard_talents)
   }
   for key, off in pairs(db.raid_off or {}) do
     if off then o.raid.off[key] = true end
+  end
+  if build.role ~= "healer" then o.fight_seconds = db.fight_seconds end
+  o.raid.extra = {}
+  for key, on in pairs(db.raid_extra or {}) do
+    if on then o.raid.extra[key] = true end
   end
   o.raid.choice = {}
   for key, id in pairs(db.raid_choice or {}) do o.raid.choice[key] = id end
@@ -196,7 +202,8 @@ local function ShowResult(result)
     more = " Overhealing is left out."
   end
   ui.detail:SetText(string.format("Give or take %.1f. %d fights of about %s minutes on one raid boss.%s",
-    (result.err or 0) * 2, result.fights or 0, build and build.role == "healer" and "three" or "two", more))
+    (result.err or 0) * 2, result.fights or 0,
+    ((build and build.role == "healer") or result.fight_seconds == 180) and "three" or "two", more))
   -- gear picks that were simulated: the big number is the result with them on
   local set = NS.Armory and NS.Armory.Shown and NS.Armory.Shown(build)
   if set then
@@ -328,8 +335,13 @@ function Refresh(status)
     row.check:SetOn(db.raid[id])
     -- how many of the group are left out or changed, and the button that opens their list
     local left_out, members = 0, build and NS.Raid.Members(build.id, id) or {}
+    local added = 0
     for _, m in ipairs(members) do
-      if db.raid_off[m.key] then left_out = left_out + 1 end
+      if m.extra then
+        if db.raid_extra[m.key] then added = added + 1 end
+      elseif db.raid_off[m.key] then
+        left_out = left_out + 1
+      end
     end
     local changed = 0
     if id == "consumables" then
@@ -337,12 +349,16 @@ function Refresh(status)
     end
     local sub = {}
     if left_out > 0 then sub[#sub + 1] = left_out .. " left out" end
+    if added > 0 then sub[#sub + 1] = added .. " added" end
     if changed > 0 then sub[#sub + 1] = changed .. " changed" end
     row.sub:SetText(db.raid[id] and table.concat(sub, ", ") or "")
     row.choose:Enable2(db.raid[id] and #members > 0)
     row.choose.kind = (ui.drawer.mode == "pick" and pick.group == id) and "plain" or "quiet"
     row.choose:Paint()
   end
+  local healer = build and build.role == "healer"
+  ui.length.pick:SetLabel((healer or db.fight_seconds == 180) and "3 minutes" or "2 minutes")
+  ui.length.pick:Enable2(not healer)
   ui.gear.kind = ui.drawer.mode == "gear" and "main" or "plain"
   ui.history.kind = ui.drawer.mode == "history" and "main" or "plain"
   ui.history:Paint()
@@ -424,7 +440,7 @@ local function Done(job)
   end
   db.results[job.build] = {
     dps = job.dps, err = job.err, fights = job.fights, spells = job.spells, weights = weights,
-    measures = job.measures,
+    measures = job.measures, fight_seconds = job.fight_seconds,
     mine = job.sheet ~= nil, sheet = job.sheet, seconds = job.elapsed, cpu = job.cpu,
     gear = job.gear and NS.Worn.Describe(job.gear) or nil, effects = job.effects or {},
     talents = talents, raid = NS.Raid.Describe(job.raid_report, job.sheet ~= nil),
@@ -544,7 +560,10 @@ local function PickRows(group, build)
       seen[m.key] = true
       local kind = kind_of[m.key]
       local row = { text = m.label, key = m.key, kind = kind, on = not db.raid_off[m.key] and not (kind and choice[m.key] == 0) }
-      if kind then
+      if m.extra then
+        -- outside the build's standard set: off until ticked
+        row.added, row.on, row.note = true, db.raid_extra[m.key] == true, "not in the standard set"
+      elseif kind then
         row.text, row.note = NS.Raid.ChoiceName(build.id, m.key, choice) or "None", kind.label
         row.changed = choice[m.key] ~= nil
       elseif named and named[m.key] then
@@ -608,6 +627,8 @@ local function PickClicked(line)
       end
     end
     pick.kind = false
+  elseif r.added then
+    db.raid_extra[r.key] = on or nil
   elseif r.extra then
     -- a kind the standard set leaves empty: ticking opens its options, unticking empties it
     if on then pick.kind = r.key else db.raid_choice[r.key] = nil end
@@ -649,7 +670,10 @@ local function BuildPick(parent, width)
   end
   local function all(off)
     local b = CurrentBuild()
-    for _, m in ipairs(b and NS.Raid.Members(b.id, pick.group) or {}) do db.raid_off[m.key] = off end
+    for _, m in ipairs(b and NS.Raid.Members(b.id, pick.group) or {}) do
+      -- "Tick all" is the standard set; the ones outside it stay as they are, "Untick all" drops them too
+      if not m.extra then db.raid_off[m.key] = off elseif off then db.raid_extra[m.key] = nil end
+    end
     Refresh()
   end
   p.all = W.Button(p, "Tick all", 100, "plain", function() all(nil) end)
@@ -824,7 +848,24 @@ local function BuildSide(side)
       .. (g.id == "consumables" and " or to pick another flask, food, elixir or potion." or "."))
     ui.raid[g.id] = row
   end
-  local y = -28 - #NS.Raid.Groups * 34 - 10
+  -- how long the boss lives: two minutes as the builds were checked, or three as WoWSims has it
+  local len = CreateFrame("Frame", nil, setup)
+  len:SetSize(SIDE_IN, 28)
+  len:SetPoint("TOPLEFT", 16, -28 - #NS.Raid.Groups * 34)
+  len.label = W.Text(len, 12, C.text)
+  len.label:SetPoint("LEFT", 2, 0)
+  len.label:SetText("Fight length")
+  len.pick = W.Button(len, "2 minutes", 86, "quiet", function()
+    db.fight_seconds = db.fight_seconds ~= 180 and 180 or nil
+    Refresh()
+  end)
+  len.pick:SetHeight(24)
+  len.pick:SetPoint("RIGHT", 0, 0)
+  W.SetFont(len.pick.label, 11, true)
+  W.Tip(len.pick, "Fight length", "Click to switch between a fight of about two minutes and one of about three. "
+    .. "A longer fight costs more mana and gives cooldowns less weight. Healing builds always fight three minutes.")
+  ui.length = len
+  local y = -28 - #NS.Raid.Groups * 34 - 34 - 6
   ui.run = W.Button(setup, "Run", SIDE_IN, "main", function() NS.Run() end)
   ui.run:SetHeight(34)
   ui.run:SetPoint("TOPLEFT", 16, y)
@@ -1117,6 +1158,7 @@ loader:SetScript("OnEvent", function(_, _, name)
   db.my_stats, db.my_talents = true, true
   if type(db.raid_off) ~= "table" then db.raid_off = {} end
   if type(db.raid_choice) ~= "table" then db.raid_choice = {} end
+  if type(db.raid_extra) ~= "table" then db.raid_extra = {} end
   for _, g in ipairs(NS.Raid.Groups) do
     if db.raid[g.id] == nil then db.raid[g.id] = true end
   end

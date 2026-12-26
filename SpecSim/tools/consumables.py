@@ -23,8 +23,21 @@ KINDS = [("flaskId", "Flask", "Flask"), ("foodId", "Food", "Food"), ("potId", "P
          ("defenseElixirId", "DefenseElixir", "Defense elixir"), ("spellPowerElixirId", "SpellPowerElixir", "Spell power elixir"),
          ("schoolElixirId", "SchoolElixir", "School power elixir"), ("attackPowerBuffId", "AttackPowerBuff", "Attack power buff"),
          ("strengthBuffId", "StrengthBuff", "Strength buff"), ("zanzaId", "Zanza", "Zanza or Blasted Lands buff"),
-         ("alcoholId", "Alcohol", "Alcohol")]
+         ("alcoholId", "Alcohol", "Alcohol"), ("explosiveId", "Explosive", "Explosive")]
+# Foods of the live game that the reference's own list does not have yet: plain stats, taken from
+# WoWSims Forever's database (MIT). Stat positions are the reference's (bonusStats).
+NEW_FOODS = [(250072, "Swiftstrike Steak", {1: 20}), (250069, "Flank au Poivre", {1: 20}),
+             (250070, "Bear Bruscitti", {0: 20}), (250071, "Steaming Stag Steak", {0: 20}),
+             (250066, "Soaring Pamplona", {3: 20}), (250067, "Bat Hachee", {3: 20}),
+             (250075, "Prehistoric Pulled Raptor", {3: 20}), (250068, "Savory Turtle Stew", {2: 20}),
+             (250081, "Clam Linguine", {2: 20}), (249876, "Wicked Smoothie", {16: 20}), (249870, "Sage's Tea", {4: 44})]
+# Explosives thrown on cooldown: none of the standard characters carries one in this place.
+EXPLOSIVES = [(18588, "Ez-Thro Dynamite II"), (18641, "Dense Dynamite"), (15993, "Thorium Grenade"),
+              (11566, "Crystal Charge"), (1269270, "EZ-Thro Grenade"), (1269282, "SAF-T Clever Dynamite"),
+              (1269330, "EZ-Thro Thorium Grenade"), (1269334, "EZ-Thro Dark Bomb")]
 CONSUMABLES = [json.loads(line) for line in open(os.path.join(ENGINE, "data/consumables.jsonl")) if line.strip()]
+CONSUMABLES += [{"id": i, "name": n, "type": "ConsumableTypeExplosive"} for i, n in EXPLOSIVES]
+BUNDLED = ("potId", "explosiveId")   # kinds that bring a spell into the fight
 SINGLE_NAMES = {7676: "Thistle Tea", 12662: "Demonic Rune", 20749: "Brilliant Wizard Oil", 18262: "Elemental Sharpening Stone"}
 NO_FIGHT_USE = ("Healing Potion", "Protection Potion", "Stoneshield", "Resistance Potion", "Mender's", "Dreamless")
 MAIN = ["Strength", "Agility", "Stamina", "Intellect", "Spirit"]
@@ -112,7 +125,7 @@ for name in sorted(os.listdir(REQUESTS)):
             for k in ("stats", "mana"):
                 if k in whole:
                     o[k] = whole[k]
-            if key == "potId":
+            if key in BUNDLED:
                 if c["id"] != std_id:
                     b = gear.diff(without, alt, std)
                     b.pop("changed", None)
@@ -127,13 +140,35 @@ for name in sorted(os.listdir(REQUESTS)):
             elif not (o.get("stats") or o.get("mana")) and c["id"] != std_id:
                 continue   # gives this build nothing the fight reads
             o["note"] = note(o.get("stats", {}))
-            if key != "potId":
+            if key not in BUNDLED:
                 if base_ids is None:
                     base_ids = aura_ids(r0, build + "-wo")
                 ids = sorted(aura_ids(r, build + "-alt") - base_ids)
                 if ids:
                     o["ids"] = ids
             options.append(o)
+        if key == "foodId":
+            for fid, fname, fstats in NEW_FOODS:
+                r = copy.deepcopy(r0)
+                player = r["raid"]["parties"][0]["players"][0]
+                values = list((player.get("bonusStats") or {}).get("stats") or [0.0] * 52)
+                values += [0.0] * (52 - len(values))
+                for index, amount in fstats.items():
+                    values[index] += amount
+                player["bonusStats"] = {"stats": values}
+                alt = gear.prepare(r, build + "-alt")
+                if not alt:
+                    continue
+                whole = share(alt, without)
+                o = {"id": fid, "name": fname}
+                for k in ("stats", "mana"):
+                    if k in whole:
+                        o[k] = whole[k]
+                if not (o.get("stats") or o.get("mana")):
+                    continue
+                # numbers inside effects that follow the stat are moved by the addon's own stat step
+                o["note"] = note(o.get("stats", {}))
+                options.append(o)
         if options:
             kind = {"key": key, "label": label, "options": options}
             if std_id:

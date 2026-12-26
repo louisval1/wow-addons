@@ -63,7 +63,13 @@ function Raid.Kinds(build_id)
   if kinds_cache[build_id] == nil then
     local make = NS.Consumables and NS.Consumables[build_id]
     local all = make and make() or {}
-    kinds_cache[build_id] = all.kinds or {}
+    -- Explosives are in the tables but not offered yet: the engine throws them far less often
+    -- than the reference does (0.6 against 2 to 3 a fight), so their value would be wrong.
+    local kinds = {}
+    for _, k in ipairs(all.kinds or {}) do
+      if k.key ~= "explosiveId" then kinds[#kinds + 1] = k end
+    end
+    kinds_cache[build_id] = kinds
     named_cache[build_id] = all.named or {}
   end
   return kinds_cache[build_id], named_cache[build_id]
@@ -307,8 +313,12 @@ function Raid.Apply(data, build, opts, mine)
     end
   end
   -- buffs and debuffs outside the standard set that were ticked
+  local taken = {}
   for _, x in ipairs(extras_of(build.id)) do
-    if opts.extra and opts.extra[x.key] and group_on[x.group] then
+    -- two that do not add up (Leader of the Pack and Moonkin Aura are one crit aura) count once
+    local twice = x.one_of and taken[x.one_of]
+    if opts.extra and opts.extra[x.key] and group_on[x.group] and not twice then
+      if x.one_of then taken[x.one_of] = true end
       -- what is on you is in your sheet already; what it does in the fight is not
       if not (mine and on_me(x, mine)) then shift_stats(x, 1) end
       for path, d in pairs(x.effects or {}) do bump(data.effects, path, d) end

@@ -70,6 +70,8 @@ if os.getenv("CHOICES") then
 end
 for _, c in ipairs(choices) do
   local data = NS.Data[build_id]()
+  -- SECONDS=180: a fight of another length
+  if os.getenv("SECONDS") then data.encounter.duration = tonumber(os.getenv("SECONDS")) * 1000000 end
   NS.Raid.Apply(data, build, c[2], nil)
   local F = E.new(data)
   local sum = 0

@@ -207,6 +207,10 @@ end
 if want_build then SpecSimDB.build = want_build end
 -- OFF="battleShout,flaskId": single buffs left out, as unticked in the window's lists
 for key in (os.getenv("OFF") or ""):gmatch("[^,]+") do SpecSimDB.raid_off[key] = true end
+if os.getenv("SECONDS") then SpecSimDB.fight_seconds = tonumber(os.getenv("SECONDS")) end
+-- EXTRA="leaderOfThePack,curseOfElements": buffs and debuffs outside the standard set, ticked
+SpecSimDB.raid_extra = SpecSimDB.raid_extra or {}
+for key in (os.getenv("EXTRA") or ""):gmatch("[^,]+") do SpecSimDB.raid_extra[key] = true end
 SlashCmdList.SPECSIM("fights " .. fights)
 SlashCmdList.SPECSIM("speed " .. budget)
 if os.getenv("SHOT_EMPTY") then
