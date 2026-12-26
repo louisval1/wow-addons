@@ -233,3 +233,12 @@ end
 function E.multiply_cast_speed(F, amount)
   F.P.cast_speed = F.P.cast_speed / amount
 end
+
+function E.index_list(F, list)
+  local out = {}
+  for _, i in ipairs(list or {}) do
+    local sp = F.spells[i + 1]
+    if sp then out[#out + 1] = sp end
+  end
+  return out
+end

@@ -7,7 +7,7 @@ local function load(path)
   local f = assert(loadfile(root .. "/" .. path))
   f("SpecSim", NS)
 end
-for _, f in ipairs({ "Engine/Core.lua", "Engine/APL.lua", "Engine/Common.lua", "Engine/Melee.lua", "Classes/Mage.lua",
+for _, f in ipairs({ "Engine/Core.lua", "Engine/APL.lua", "Engine/Common.lua", "Engine/Melee.lua", "Engine/Pets.lua", "Classes/Mage.lua",
   "Classes/Warlock.lua", "Classes/Priest.lua", "Classes/Druid.lua", "Classes/Shaman.lua", "Classes/Rogue.lua",
   "Classes/Warrior.lua", "Classes/Hunter.lua", "Classes/Paladin.lua" }) do
   local fh = io.open(root .. "/" .. f)
@@ -31,6 +31,15 @@ for _, sp in ipairs(F.spells) do
   if m.casts > 0 or m.damage > 0 then
     print(string.format("SPELL %s casts %.3f hits %.3f crits %.3f misses %.3f ticks %.3f dmg %.1f class %s", sp.key, m.casts / n,
       m.hits / n, m.crits / n, m.misses / n, (m.ticks + m.crit_ticks) / n, m.damage / n, tostring(sp.class_spell)))
+  end
+end
+for _, U in ipairs(F.pets or {}) do
+  for _, sp in ipairs(U.spells) do
+    local m = sp.metrics
+    if m.casts > 0 or m.damage > 0 then
+      print(string.format("SPELL pet:%s casts %.3f hits %.3f crits %.3f misses %.3f ticks %.3f dmg %.1f class %s", sp.key, m.casts / n,
+        m.hits / n, m.crits / n, m.misses / n, (m.ticks + m.crit_ticks) / n, m.damage / n, tostring(sp.class_spell)))
+    end
   end
 end
 for _, U in ipairs(F.units) do

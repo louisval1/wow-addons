@@ -78,6 +78,10 @@ local function find_aura(F, v)
   if unit == "CurrentTarget" or unit == "Target" then
     return F.T.aura_by_key[k]
   end
+  if unit == "Pet" then
+    local pet = F.pets and F.pets[1]
+    return pet and pet.aura_by_key[k]
+  end
   local a = F.P.aura_by_key[k]
   if not a and id.tag == nil then
     -- an aura stored with a tag still answers the untagged id

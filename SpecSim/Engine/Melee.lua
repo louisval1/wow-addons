@@ -286,6 +286,8 @@ local function recompute_min(A)
   A.owner.auto_min = t
 end
 
+E.melee_internal = { set_speed = set_speed, melee_haste = melee_haste, recompute_min = recompute_min, weapon_in_range = nil }
+
 function Fight:update_swing_timers()
   local A = self.autos
   if not A or #A.active == 0 then return end
@@ -443,7 +445,7 @@ local function try_swing(F, a)
   end
   a.natural_ready_at = a.swing_at
   F:cast(sp, F.T)
-  if a.unit == F.P then F:react_to_event() end
+  if a.unit == F.P then F:react_to_event() else F:pet_react(a.unit) end
 end
 
 function Fight:advance_autos()

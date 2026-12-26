@@ -131,6 +131,7 @@ B.bane_of_agony = {
 FX.bane_of_agony = function(F, e)
   local w = WL(F)
   w.agony_base, w.agony_share = e.tick_base, e.ramp_share
+  if e.amplify then w.amplify_factor = e.amplify end
   local sp = F.spell_by_key["s" .. e.spell_id]
   if sp and sp.dot then sp.dot.tick_can_crit = e.tick_can_crit end
 end
@@ -138,7 +139,8 @@ end
 FX.amplify_curse = function(F, e)
   local w = WL(F)
   local aura = F.P.auras[e.aura]
-  w.amplify, w.amplify_factor = aura, e.agony_multiplier or e.multiplier or 1
+  w.amplify = aura
+  w.amplify_factor = w.amplify_factor or e.agony_multiplier or e.multiplier or 1
   local sp = e.spell_id and F.spell_by_key["s" .. e.spell_id]
   if sp and aura then sp.apply = function(F2) F2:activate(aura) end end
 end
@@ -214,8 +216,11 @@ FX.life_tap = function(F, e)
     sp.apply = function(F2)
       local mana = health_cost(F2) * (1 + (e.mana_bonus or 0))
       F2:add_mana(mana, sp.key)
-      local pet = F2.pet
-      if pet and (e.pet_mana_share or 0) > 0 and pet.add_mana then pet:add_mana(mana * e.pet_mana_share) end
+      local pet = F2.pets and F2.pets[1]
+      if pet and (e.pet_mana_share or 0) > 0 and pet.has_mana then
+        local v = pet.mana + mana * e.pet_mana_share
+        pet.mana = v < pet.max_mana and v or pet.max_mana
+      end
     end
   end
 end
@@ -278,6 +283,115 @@ FX.shadow_and_flame = function(F, e)
   F:hook("spell_hit", function(F2, sp, res)
     if not triggers[sp] or not landed(res) then return end
     F2:activate(shadow_spells[sp] and shadow or fire)
+  end)
+end
+
+-- the demon -------------------------------------------------------------------------
+FX.warlock_pet = function(F, e)
+  local U = F.pet_by_label and F.pet_by_label[e.pet]
+  if not U then return end
+  local list = {}
+  for i, index in ipairs(e.autocast_spells or {}) do list[i] = U.spells[index + 1] end
+  local min_mana, wait = e.min_mana or 0, e.wait or 100000
+  U.ai = function(F2, pet)
+    for i = 1, #list do
+      local sp = list[i]
+      if F2:can_cast(sp) and pet.mana > min_mana then
+        F2:cast(sp, F2.T)
+        return
+      end
+    end
+    F2:set_rotation_timer(pet, F2.now + wait)
+  end
+end
+
+local function pet_spells(F, class)
+  local out = {}
+  for _, U in ipairs(F.pets or {}) do
+    for _, sp in ipairs(U.spells) do
+      if sp.class_spell == class then out[#out + 1] = sp end
+    end
+  end
+  return out
+end
+
+FX.lash_of_pain = function(F, e)
+  for _, sp in ipairs(pet_spells(F, "succubus_lash_of_pain")) do
+    sp.apply = function(F2, s, target)
+      F2:deal_damage(s, F2:calc_damage(s, target, e.base_damage), false)
+    end
+  end
+end
+
+FX.firebolt = function(F, e)
+  for _, sp in ipairs(pet_spells(F, "imp_firebolt")) do
+    sp.apply = function(F2, s, target)
+      local base = F2:roll(e.min_damage, e.max_damage)
+      F2:deal_damage_after_travel(s, F2:calc_damage(s, target, base))
+    end
+  end
+end
+
+FX.demonic_brand = function(F, e)
+  local U = F.pet_by_label and F.pet_by_label[e.pet]
+  local brand = F.T.auras[e.target_aura]
+  if not U or not brand then return end
+  local marker = U.auras[e.marker_aura]
+  local spell = U.spells[e.brand_spell + 1]
+  local triggers = E.index_set(F, e.trigger_spells)
+  local school = e.school_power_stat
+  spell.apply = function(F2, s, target)
+    local st = F2.P.stats
+    local base = F2:roll(e.min_damage, e.max_damage) + e.spell_power_coefficient * ((st.SpellDamage or 0) + (st[school] or 0))
+    F2:deal_damage(s, F2:calc_damage(s, target, base, "crit"), false)
+  end
+  F:hook("spell_hit", function(F2, sp, res)
+    if sp.unit == U then
+      if sp == spell or not landed(res) or not brand.active then return end
+      F2:remove_stack(brand)
+      if marker then F2:set_stacks(marker, brand.stacks) end
+      F2:cast(spell, res.target or F2.T)
+    elseif triggers[sp] and landed(res) then
+      F2:activate(brand)
+      F2:set_stacks(brand, e.charges)
+      if marker then
+        F2:activate(marker)
+        F2:set_stacks(marker, e.charges)
+      end
+    end
+  end)
+end
+
+FX.decimation = function(F, e)
+  local aura = F.P.auras[e.aura]
+  if not aura then return end
+  local triggers = E.index_set(F, e.trigger_spells)
+  local damage = F:register_mod("damage_done_flat", e.damage_done_flat, E.index_list(F, e.damage_spells))
+  local cast = F:register_mod("cast_time_percent", e.cast_time_percent, E.index_list(F, e.cast_spells))
+  F:aura_hook(aura, "on_gain", function(F2) F2:activate_mod(damage); F2:activate_mod(cast) end)
+  F:aura_hook(aura, "on_expire", function(F2) F2:deactivate_mod(damage); F2:deactivate_mod(cast) end)
+  F:hook("spell_hit", function(F2, sp, res)
+    if triggers[sp] and landed(res) and F2.execute_phase <= e.execute_phase then F2:activate(aura) end
+  end)
+end
+
+FX.nightfall = function(F, e)
+  local trance = F.P.auras[e.aura]
+  if not trance then return end
+  local triggers = E.index_set(F, e.trigger_spells)
+  local consume = E.index_set(F, e.consume_spells)
+  local mod = F:register_mod("cast_time_percent", e.cast_time_percent, E.index_list(F, e.modded_spells))
+  F:aura_hook(trance, "on_gain", function(F2) F2:activate_mod(mod) end)
+  F:aura_hook(trance, "on_expire", function(F2) F2:deactivate_mod(mod) end)
+  local function gain(F2) F2:activate(trance) end
+  local function used(F2, sp, cast_time)
+    if cast_time == 0 then F2:deactivate(trance) end
+  end
+  F:hook("periodic", function(F2, sp)
+    if triggers[sp] and random() <= e.proc_chance then F2:schedule(F2.now + E.BATCH, E.PRI_DOT, gain) end
+  end)
+  F:hook("cast_complete", function(F2, sp)
+    if consume[sp] then F2:schedule(F2.now + E.BATCH, E.PRI_DOT, used, sp, sp.cur_cast_time) end
   end)
 end
 

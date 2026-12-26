@@ -411,7 +411,7 @@ end
 E.school_value = school_value
 
 function Fight:spell_power(sp)
-  local P = self.P
+  local P = sp.unit
   local st = P.stats
   local school
   if sp.frostfire then
@@ -424,7 +424,7 @@ end
 
 function Fight:bonus_damage(sp, target)
   local t = sp.flags.SpellFlagIgnoreTargetSchoolBonus and 0 or school_value(sp, self.T.school_bonus_spell_damage)
-  return sp.bonus_base_damage + self:spell_power(sp) + t + self.P.mob_type_spell_damage
+  return sp.bonus_base_damage + self:spell_power(sp) + t + (sp.unit.mob_type_spell_damage or 0)
 end
 
 function Fight:attacker_multiplier(sp, periodic)
@@ -459,8 +459,8 @@ end
 function Fight:resist_coefficient(sp, binary)
   if sp.school_name == "physical" or sp.school_name == "holy" and false then return 0 end
   if not sp.school_res then return 0 end
-  local resistance = max(0, resistance_of(self, sp) - self.P.stats.SpellPiercing)
-  local P = self.P
+  local P = sp.unit
+  local resistance = max(0, resistance_of(self, sp) - (P.stats.SpellPiercing or 0))
   local tl = self.target_level
   if not self.level_partial_resist and tl > P.level then tl = P.level end
   local level = tl > P.level and 0.02 * (tl - P.level) or 0
@@ -497,7 +497,7 @@ end
 -- hit: "direct", "tick"
 function Fight:piercing_multiplier(sp, hit)
   if not sp.school_res then return 1 end
-  local beyond = self.P.stats.SpellPiercing - max(0, resistance_of(self, sp))
+  local beyond = (sp.unit.stats.SpellPiercing or 0) - max(0, resistance_of(self, sp))
   if beyond <= 0 then return 1 end
   if not self.spell_piercing_rolls then
     return 1 + beyond / (5 * self.target_level)
@@ -505,7 +505,7 @@ function Fight:piercing_multiplier(sp, hit)
   local flags = sp.flags
   if flags.SpellFlagNoPiercingBonus then return 1 end
   if hit ~= "direct" and not flags.SpellFlagPiercingTicks then return 1 end
-  local average = beyond / (beyond + 8 * self.P.level + 19)
+  local average = beyond / (beyond + 8 * sp.unit.level + 19)
   if average < 0.01 then return 1 end
   return 1 + 0.1 * piercing_tenths(average, random())
 end
@@ -690,6 +690,7 @@ function Fight:on_stats_changed()
   P.mp5 = st.MP5 or P.mp5
   if st.SpiritManaRegenPerSecond then P.spirit_regen = st.SpiritManaRegenPerSecond end
   if self.melee_stats_changed then self:melee_stats_changed() end
+  if self.pets_owner_changed then self:pets_owner_changed() end
 end
 
 function Fight:scale_damage(res, factor)
@@ -1271,7 +1272,10 @@ local function build_unit(F, data, is_player)
   return U
 end
 
-local function build_spell(F, P, s, index)
+local build_spell
+E.build_unit = build_unit
+function E.build_spell(F, U, s, index) return build_spell(F, U, s, index) end
+build_spell = function(F, P, s, index)
   local dc = s.default_cast or {}
   local sp = {
     index = index, unit = P, data = s, key = key(s.action_id), class_spell = s.class_spell, rank = s.rank or 0,
@@ -1347,7 +1351,7 @@ function E.new(data, opts)
   F.opts = opts
   F.heap, F.heap_n, F.seq = {}, 0, 0
   F.hooks = { apply_effects = {}, cast_complete = {}, spell_hit = {}, periodic = {}, reset = {}, execute = {},
-    melee_swing = {}, hit_taken = {} }
+    melee_swing = {}, hit_taken = {}, start = {} }
   F.mods, F.dots, F.timers, F.damage_taken_mods = {}, {}, {}, {}
   F.timed = {}
   F.gains = {}
@@ -1381,7 +1385,10 @@ function E.new(data, opts)
       sp.apply = b.apply
     end
   end
+  F.all_spells = {}
+  for i, sp in ipairs(F.spells) do F.all_spells[i] = sp end
   if E.bind_melee then E.bind_melee(F) end
+  if E.bind_pets then E.bind_pets(F) end
   -- effects
   F.effects = {}
   F.unbound = {}
@@ -1466,6 +1473,24 @@ local function reset_unit_state(F, U)
   end
 end
 
+-- State every acting unit has: the player and any pet.
+function E.reset_actor(self, U, d)
+  local at = d.attack_table or {}
+  U.table_base_spell_miss = at.base_spell_miss_chance or 0
+  U.table_bonus_spell_crit = at.bonus_spell_crit_percent or 0
+  U.table_crit_multiplier = at.crit_multiplier or 1
+  U.table_damage_dealt = at.damage_dealt_multiplier or 1
+  U.table_damage_taken = at.damage_taken_multiplier or 1
+  U.table_spell_crit_suppression = at.spell_crit_suppression or 0
+  U.table_spell_miss_floor = at.spell_miss_floor or 0
+  U.mob_type_spell_damage = 0
+  U.distance = U.distance0 or 0
+  U.fsr = -INF
+  U.gcd, U.rotation_timer = -INF, -INF
+  U.hardcast_expires, U.hardcast_spell, U.hardcast_ev = -INF, nil, nil
+  U.rotation_ev, U.queued, U.channeled_dot = nil, nil, nil
+end
+
 function Fight:reset()
   local data = self.data
   local P, T = self.P, self.T
@@ -1485,19 +1510,9 @@ function Fight:reset()
   self.in_sequence = false
   self.execute_phase = 100
   self.execute_index = 0
-  reset_unit_state(self, T)
-  reset_unit_state(self, P)
-  local at = data.player.attack_table or {}
-  P.table_base_spell_miss = at.base_spell_miss_chance or 0
-  P.table_bonus_spell_crit = at.bonus_spell_crit_percent or 0
-  P.table_crit_multiplier = at.crit_multiplier or 1
-  P.table_damage_dealt = at.damage_dealt_multiplier or 1
-  P.table_damage_taken = at.damage_taken_multiplier or 1
-  P.table_spell_crit_suppression = at.spell_crit_suppression or 0
-  P.table_spell_miss_floor = at.spell_miss_floor or 0
-  P.mob_type_spell_damage = 0
+  for _, U in ipairs(self.units) do reset_unit_state(self, U) end
+  E.reset_actor(self, P, data.player)
   T.bonus_physical_damage_taken = data.melee and data.melee.defender_bonus_physical_damage_taken or 0
-  P.distance = P.distance0
   local mana = data.player.mana
   if mana then
     P.max_mana = self.max_mana_override or mana.max
@@ -1508,14 +1523,10 @@ function Fight:reset()
   else
     P.max_mana, P.mana, P.spirit_regen, P.mp5 = 0, 0, 0, 0
   end
-  P.fsr = -INF
-  P.gcd, P.rotation_timer = -INF, -INF
-  P.hardcast_expires, P.hardcast_spell, P.hardcast_ev = -INF, nil, nil
-  P.rotation_ev, P.queued, P.channeled_dot = nil, nil, nil
   local timers = self.timers
   for k in pairs(timers) do timers[k] = -INF end
   for _, m in ipairs(self.mods) do m.active = false end
-  for _, sp in ipairs(self.spells) do
+  for _, sp in ipairs(self.all_spells) do
     local init = sp.init
     sp.bonus_crit_percent = init.bonus_crit_percent
     sp.damage_multiplier = init.damage_multiplier
@@ -1567,6 +1578,8 @@ end
 
 local function encounter_start(self)
   if self.start_melee then self:start_melee() end
+  local hooks = self.hooks.start
+  for i = 1, #hooks do hooks[i](self) end
   local P = self.P
   self:set_gcd_timer(P, max(P.gcd, 0))
   if self.agent.encounter_start then self.agent.encounter_start(self) end
@@ -1672,7 +1685,7 @@ end
 
 function Fight:clear_results()
   self.iterations, self.sum_dps, self.sum_sq, self.sum_duration = 0, 0, 0, 0
-  for _, sp in ipairs(self.spells) do
+  for _, sp in ipairs(self.all_spells) do
     for k in pairs(sp.metrics) do sp.metrics[k] = 0 end
   end
   for _, U in ipairs(self.units) do
