@@ -48,6 +48,11 @@ if sheet == "1" then
   function UnitStat(_, i) return 0, i == 4 and 300 or 250 end
   function UnitPowerMax() return 6000 end
   function GetManaRegen() return 50, 30 end
+  function UnitAttackPower() return 1500, 100, 0 end
+  function UnitRangedAttackPower() return 1700, 100, 0 end
+  function GetCritChance() return 30 end
+  function GetRangedCritChance() return 27 end
+  function GetHitModifier() return 8 end
 end
 
 local NS = {}

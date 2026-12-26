@@ -1,7 +1,7 @@
 -- SpecSim: the window (/specsim), the slash command and the saved settings.
 local ADDON, NS = ...
 
-local WIDTH, HEIGHT = 430, 620
+local WIDTH, HEIGHT = 464, 716
 local GOLD, GREY, GREEN, RED = { 1, 0.82, 0.25 }, { 0.62, 0.62, 0.62 }, { 0.5, 0.83, 0.36 }, { 1, 0.42, 0.35 }
 local SPELL_ROWS, STAT_ROWS = 9, 6
 local ui, db
@@ -60,7 +60,11 @@ local function SpellLabel(row)
     local name, _, _, _, _, _, _, _, _, icon = GetItemInfo(number)
     if name then return name, icon end
   elseif kind == "o" then
+    if id == "OtherActionAttack" then return "Auto attack", nil end
+    if id == "OtherActionShoot" then return "Auto Shot", nil end
     return Pretty(id:gsub("^OtherAction", "")), nil
+  elseif kind == "p" then
+    return "Pet: " .. id, nil
   end
   if row.class_spell then return Pretty(row.class_spell), nil end
   return "Spell " .. tostring(id), nil
@@ -136,7 +140,7 @@ local function Refresh()
   if own then ui.mine:Enable() else ui.mine:Disable() end
   ui.mine.label:SetTextColor(own and 1 or 0.5, own and 1 or 0.5, own and 1 or 0.5)
   if UsesMyStats(build) then
-    ui.sheet:SetText("Your stats now: " .. NS.Stats.Describe(NS.Stats.Read()) .. ".")
+    ui.sheet:SetText("Your stats now: " .. NS.Stats.Describe(NS.Stats.Read(), build) .. ".")
   elseif build then
     ui.sheet:SetText("Using the standard level 60 raid character for this build"
       .. (own and "." or ", because it is not your class."))
@@ -243,8 +247,8 @@ local function Build()
   for _, b in ipairs(NS.Builds) do if b.class ~= player_class then order[#order + 1] = b end end
   for i, build in ipairs(order) do
     local b = CreateFrame("Button", nil, ui)
-    b:SetSize(130, 22)
-    b:SetPoint("TOPLEFT", 16 + ((i - 1) % 3) * 134, -44 - math.floor((i - 1) / 3) * 25)
+    b:SetSize(105, 22)
+    b:SetPoint("TOPLEFT", 16 + ((i - 1) % 4) * 109, -44 - math.floor((i - 1) / 4) * 25)
     b.fill = Fill(b, 1, 0.82, 0.25, 0.08)
     b.label = Text(b, "GameFontHighlightSmall")
     b.label:SetPoint("CENTER")
@@ -259,7 +263,7 @@ local function Build()
     Tip(b, b.label:GetText(), "Matches the reference engine to within " .. build.checked .. "% on the same character.")
     ui.builds[i] = b
   end
-  local y = -44 - math.ceil(#order / 3) * 25 - 4
+  local y = -44 - math.ceil(#order / 4) * 25 - 4
   local pending = Text(ui, "GameFontDisableSmall")
   pending:SetPoint("TOPLEFT", 16, y)
   pending:SetWidth(WIDTH - 32)
@@ -277,8 +281,8 @@ local function Build()
     Refresh()
   end)
   Tip(ui.mine, "Use my character's stats",
-    "On: the fights use the spell power, crit, hit, Intellect, Spirit and mana on your character sheet right now, buffs included. "
-    .. "Talents, rotation and special gear effects are the standard ones for the build. Off: a standard raid-buffed level 60 character.")
+    "On: the fights use the attack power or spell power, crit, hit, Intellect, Spirit and mana on your character sheet right now, buffs included. "
+    .. "Talents, rotation, weapons and special gear effects are the standard ones for the build. Off: a standard raid-buffed level 60 character.")
 
   ui.run = CreateFrame("Button", nil, ui, "UIPanelButtonTemplate")
   ui.run:SetSize(90, 24)

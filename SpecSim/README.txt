@@ -1,4 +1,4 @@
-SpecSim 0.1.0-dev1 (test build)
+SpecSim 0.1.0-dev2 (test build)
 ================================
 
 Simulates your damage inside the game, in the background, a few milliseconds per frame.
@@ -21,19 +21,34 @@ Pick a build, press Run, wait for the bar. The run pauses while you are in comba
 
 Ready in this build
 -------------------
-Mage (Frost, Fire, Arcane), Priest (Shadow, Smite), Warlock (Destruction),
-Druid (Balance), Shaman (Elemental).
-Still to come: Affliction and Demonology Warlock, Feral Druid, Enhancement Shaman,
-Rogue, Warrior, Hunter, Retribution Paladin. Tanks and healers after that.
+Every damage build of all nine classes:
+Mage (Arcane, Fire, Frost), Priest (Shadow, Smite), Warlock (Affliction, Demonology,
+Destruction), Druid (Balance, Feral cat), Shaman (Elemental, Enhancement), Rogue
+(Assassination, Combat, Subtlety), Warrior (Arms, Fury), Hunter (Beast Mastery,
+Marksmanship, Survival in melee), Paladin (Retribution).
+Still to come: tanks and healers.
+
+How closely it was checked
+--------------------------
+Each build was run on the same standard character in this addon and in the reference
+engine it was rebuilt from, over thousands of fights. The gap is at most 0.5% for every
+build (hover a build in the window for its own number). That says the addon follows the
+reference; it does not say the reference matches the live game.
 
 What it simulates
 -----------------
-Fights of about two minutes against one level 63 raid boss, with the usual raid debuffs
-on the boss. Each build uses a standard set of talents and a standard rotation.
-With "Use my character's stats" ticked it takes spell power, crit, hit, Intellect, Spirit,
-mana and mana regeneration from your character sheet as it is at that moment (so your
-current buffs count). Special effects of your own gear (trinkets, set bonuses, procs) and
-your own talent choices are not read yet.
+Fights of about two minutes against one level 63 raid boss, with the usual raid buffs on
+you and debuffs on the boss. Each build uses a standard set of talents, a standard
+rotation and standard gear.
+With "Use my character's stats" ticked it takes these from your character sheet as it is
+at that moment (so your current buffs count, and raid buffs you do not have are missing):
+  casters: spell power, crit, hit, Intellect, Spirit, mana and mana regeneration
+  weapon and shot builds: attack power (ranged for Hunters), crit and hit
+  Retribution and Enhancement: both lists
+Not read from your character yet: your weapons (their damage and speed), your talents,
+and special effects of your gear (trinkets, set bonuses, procs). For weapon builds the
+weapon matters a lot, so until it is read treat the DPS as a rough figure and the stat
+values as the useful part. Druids should be in the form they fight in when they press Run.
 
 Credits
 -------

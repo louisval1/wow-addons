@@ -36,6 +36,22 @@ local function spell_table(F, fights)
       total = total + m.damage / fights
     end
   end
+  -- a pet or guardian is one line, with all it does added up
+  for _, U in ipairs(F.pets or {}) do
+    local name = tostring(U.label or "Pet")
+    local row = { id = "p" .. (name:match(" %- (.+)$") or name), damage = 0, casts = 0, hits = 0, crits = 0 }
+    for _, sp in ipairs(U.spells or {}) do
+      local m = sp.metrics
+      row.damage = row.damage + m.damage / fights
+      row.casts = row.casts + m.casts / fights
+      row.hits = row.hits + (m.hits + m.ticks) / fights
+      row.crits = row.crits + (m.crits + m.crit_ticks) / fights
+    end
+    if row.damage > 0 then
+      list[#list + 1] = row
+      total = total + row.damage
+    end
+  end
   table.sort(list, function(a, b) return a.damage > b.damage end)
   for _, row in ipairs(list) do row.share = total > 0 and row.damage / total or 0 end
   return list
@@ -45,7 +61,7 @@ local function work(j)
   local build = NS.FindBuild(j.build)
   local function make(delta)
     local data = NS.Data[j.build]()
-    if j.sheet or delta then NS.Stats.Apply(data, j.sheet, delta, build.class) end
+    if j.sheet or delta then NS.Stats.Apply(data, j.sheet, delta, build) end
     local F = E.new(data)
     F.pause = pause
     return F

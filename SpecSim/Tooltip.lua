@@ -11,6 +11,11 @@ local MAP = {
   ITEM_MOD_HIT_SPELL_RATING_SHORT = "hit_rating", ITEM_MOD_HIT_RATING_SHORT = "hit_rating",
   ITEM_MOD_POWER_REGEN0_SHORT = "MP5", ITEM_MOD_MANA_REGENERATION_SHORT = "MP5",
   ITEM_MOD_MANA_REGENERATION = "MP5",
+  ITEM_MOD_ATTACK_POWER_SHORT = "AttackPower", ITEM_MOD_ATTACK_POWER = "AttackPower",
+  ITEM_MOD_MELEE_ATTACK_POWER_SHORT = "AttackPower", ITEM_MOD_RANGED_ATTACK_POWER_SHORT = "AttackPower",
+  ITEM_MOD_STRENGTH_SHORT = "Strength", ITEM_MOD_AGILITY_SHORT = "Agility",
+  ITEM_MOD_CRIT_MELEE_RATING_SHORT = "crit_rating", ITEM_MOD_CRIT_RANGED_RATING_SHORT = "crit_rating",
+  ITEM_MOD_HIT_MELEE_RATING_SHORT = "hit_rating", ITEM_MOD_HIT_RANGED_RATING_SHORT = "hit_rating",
 }
 
 local SLOTS = {
@@ -46,9 +51,11 @@ local function item_value(link, weights, sheet)
     local key = MAP[name]
     if key and type(amount) == "number" then
       if key == "crit_rating" then
-        if weights.SpellCritPercent then total = total + weights.SpellCritPercent * amount / crit_per; counted = true end
+        local w = weights.PhysicalCritPercent or weights.SpellCritPercent
+        if w then total = total + w * amount / crit_per; counted = true end
       elseif key == "hit_rating" then
-        if weights.SpellHitPercent then total = total + weights.SpellHitPercent * amount / hit_per; counted = true end
+        local w = weights.PhysicalHitPercent or weights.SpellHitPercent
+        if w then total = total + w * amount / hit_per; counted = true end
       elseif weights[key] then
         total = total + weights[key] * amount
         counted = true
