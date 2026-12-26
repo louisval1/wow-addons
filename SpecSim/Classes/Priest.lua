@@ -154,6 +154,8 @@ FX.inner_focus = function(F, e)
   local spell = F.spell_by_key["s" .. e.spell_id]
   if not aura then return end
   PR(F).inner_focus = aura
+  -- the talent's own spell carries no class name in the data, so it is given its effect here
+  if spell and not spell.apply then spell.apply = function(F2) F2:activate(aura) end end
   local crit_spells = E.spells_at(F, e.crit_spells)
   local mod = F:register_mod("bonus_crit_percent", e.crit_percent, crit_spells)
   for _, sp in ipairs(crit_spells) do

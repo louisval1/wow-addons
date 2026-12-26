@@ -7,27 +7,27 @@ NS = NS or _G.SpecSimNS
 -- kind: "caster", "physical" (weapons or shots) or "hybrid" (both), which decides the stats read
 -- from the character sheet and the stats that get a value.
 NS.Builds = {
-  { id = "arcane-mage", class = "MAGE", name = "Arcane", kind = "caster", checked = 0.1 },
+  { id = "arcane-mage", class = "MAGE", name = "Arcane", kind = "caster", checked = 0.2 },
   { id = "fire-mage", class = "MAGE", name = "Fire", kind = "caster", checked = 0.4 },
-  { id = "frost-mage", class = "MAGE", name = "Frost", kind = "caster", checked = 0.1 },
-  { id = "shadow-priest", class = "PRIEST", name = "Shadow", kind = "caster", checked = 0.4 },
-  { id = "smite-priest", class = "PRIEST", name = "Smite", kind = "caster", checked = 0.4 },
+  { id = "frost-mage", class = "MAGE", name = "Frost", kind = "caster", checked = 0.2 },
+  { id = "shadow-priest", class = "PRIEST", name = "Shadow", kind = "caster", checked = 0.2 },
+  { id = "smite-priest", class = "PRIEST", name = "Smite", kind = "caster", checked = 0.2 },
   { id = "affliction-warlock", class = "WARLOCK", name = "Affliction", kind = "caster", checked = 0.2 },
   { id = "demonology-warlock", class = "WARLOCK", name = "Demonology", kind = "caster", checked = 0.2 },
-  { id = "destruction-warlock", class = "WARLOCK", name = "Destruction", kind = "caster", checked = 0.1 },
+  { id = "destruction-warlock", class = "WARLOCK", name = "Destruction", kind = "caster", checked = 0.2 },
   { id = "balance-druid", class = "DRUID", name = "Balance", kind = "caster", checked = 0.3 },
-  { id = "feral-druid", class = "DRUID", name = "Feral", kind = "physical", no_weapon = true, checked = 0.1 },
+  { id = "feral-druid", class = "DRUID", name = "Feral", kind = "physical", no_weapon = true, checked = 0.2 },
   { id = "elemental-shaman", class = "SHAMAN", name = "Elemental", kind = "caster", checked = 0.2 },
   { id = "enhancement-shaman", class = "SHAMAN", name = "Enhancement", kind = "hybrid", checked = 0.2 },
   { id = "assassination-rogue", class = "ROGUE", name = "Assassination", kind = "physical", checked = 0.2 },
   { id = "combat-rogue", class = "ROGUE", name = "Combat", kind = "physical", checked = 0.2 },
   { id = "subtlety-rogue", class = "ROGUE", name = "Subtlety", kind = "physical", checked = 0.2 },
-  { id = "arms-warrior", class = "WARRIOR", name = "Arms", kind = "physical", checked = 0.3 },
-  { id = "fury-warrior", class = "WARRIOR", name = "Fury", kind = "physical", checked = 0.1 },
+  { id = "arms-warrior", class = "WARRIOR", name = "Arms", kind = "physical", checked = 0.2 },
+  { id = "fury-warrior", class = "WARRIOR", name = "Fury", kind = "physical", checked = 0.2 },
   { id = "bm-hunter", class = "HUNTER", name = "Beast Mastery", kind = "physical", ranged = true, checked = 0.2 },
-  { id = "mm-hunter", class = "HUNTER", name = "Marksmanship", kind = "physical", ranged = true, checked = 0.5 },
-  { id = "sv-hunter", class = "HUNTER", name = "Survival", kind = "physical", checked = 0.1 },
-  { id = "ret-paladin", class = "PALADIN", name = "Retribution", kind = "hybrid", checked = 0.1 },
+  { id = "mm-hunter", class = "HUNTER", name = "Marksmanship", kind = "physical", ranged = true, checked = 0.2 },
+  { id = "sv-hunter", class = "HUNTER", name = "Survival", kind = "physical", checked = 0.2 },
+  { id = "ret-paladin", class = "PALADIN", name = "Retribution", kind = "hybrid", checked = 0.2 },
 }
 
 NS.ClassNames = {

@@ -1,4 +1,4 @@
-SpecSim 0.1.0-dev4 (test build)
+SpecSim 0.1.0-dev5 (test build)
 ================================
 
 Simulates your damage inside the game, in the background, a few milliseconds per frame.
@@ -38,6 +38,10 @@ Each build was run on the same standard character in this addon and in the refer
 engine it was rebuilt from, over thousands of fights. The gap is at most 0.5% for every
 build (hover a build in the window for its own number). That says the addon follows the
 reference; it does not say the reference matches the live game.
+The value of each stat was checked the same way: 119 pairs of build and stat (spell power,
+Intellect, Spirit, crit, hit, mana per 5, Strength, Agility, attack power) were raised in the
+reference engine and in the addon, and the DPS gained agrees for all of them. About 45
+pairs of build and item (trinkets, weapons with procs, enchants) agree within 0.6%.
 
 What it simulates
 -----------------

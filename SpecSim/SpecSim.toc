@@ -2,7 +2,7 @@
 ## Title: SpecSim
 ## Notes: Simulates your damage in the background: DPS, damage by spell, what each stat is worth and what an item would gain or cost. Type /specsim.
 ## Author: Tsuda
-## Version: 0.1.0-dev4
+## Version: 0.1.0-dev5
 ## IconTexture: Interface\Icons\INV_Misc_Dice_01
 ## SavedVariablesPerCharacter: SpecSimDB
 

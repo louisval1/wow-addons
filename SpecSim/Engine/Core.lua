@@ -719,7 +719,12 @@ local function landed(res)
 end
 E.landed = landed
 E.random = random
-function E.seed(n) rng_state = (floor(n) % 2147483646) + 1 end
+-- Seeds that sit close together must not start alike (the first draw sets the fight's length),
+-- so the generator runs a few steps before it is used.
+function E.seed(n)
+  rng_state = (floor(n) % 2147483646) + 1
+  random() random() random()
+end
 
 function Fight:deal_damage(sp, res, periodic)
   if self.now >= 0 then

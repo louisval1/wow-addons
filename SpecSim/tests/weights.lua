@@ -25,7 +25,7 @@ end
 local F = make(nil)
 local base, sum = {}, 0
 for i = 1, fights do
-  E.seed(1000 + i)
+  E.seed(7919 * i + 104729)
   base[i] = F:run_one()
   sum = sum + base[i]
 end
@@ -36,7 +36,7 @@ for a = 3, #arg do
   local F2 = make(delta)
   local dsum, dsq = 0, 0
   for i = 1, fights do
-    E.seed(1000 + i)
+    E.seed(7919 * i + 104729)
     local d = F2:run_one() - base[i]
     dsum, dsq = dsum + d, dsq + d * d
   end

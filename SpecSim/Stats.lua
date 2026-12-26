@@ -328,7 +328,38 @@ function Stats.Apply(data, sheet, delta, build)
     mana.spirit_regen_per_second = (mana.spirit_regen_per_second or 0) + gain
     diff.SpiritManaRegenPerSecond = (diff.SpiritManaRegenPerSecond or 0) + gain
   end
+  local convert = build and NS.Convert and NS.Convert[build.id]
+  -- Numbers inside effects that follow a stat (a talent that reads Intellect, the stat tables
+  -- of buffs that multiply attack power): moved by what `points` gear points of the stat do.
+  local function dependents(stat, points)
+    local t = convert and convert[stat]
+    if not t or points == 0 then return end
+    for path, per in pairs(t) do
+      if path:sub(1, 1) == "@" then
+        local at, last = data.effects, nil
+        for part in path:sub(2):gmatch("[^.]+") do
+          if last ~= nil then at = type(at) == "table" and at[last] or nil end
+          last = tonumber(part) or part
+        end
+        if type(at) == "table" and type(at[last]) == "number" then at[last] = at[last] + per * points end
+      end
+    end
+  end
+  -- A stat the sheet gives as a final value: how many gear points the change stands for.
+  local function follow(stat, value)
+    if type(value) ~= "number" or st[stat] == nil then return end
+    local per = convert and convert[stat] and convert[stat][stat] or 1
+    if per ~= 0 then dependents(stat, (value - st[stat]) / per) end
+  end
   if sheet then
+    if kind ~= "caster" then
+      follow("AttackPower", sheet.AttackPower)
+      if build.ranged then follow("RangedAttackPower", sheet.RangedAttackPower) end
+    end
+    if kind ~= "physical" then
+      follow("SpellDamage", sheet.SpellDamage)
+      follow("Intellect", sheet.Intellect)
+    end
     if kind ~= "caster" then
       set("AttackPower", sheet.AttackPower)
       if build.ranged then
@@ -383,13 +414,15 @@ function Stats.Apply(data, sheet, delta, build)
     end
   end
   if delta then
-    local convert = build and NS.Convert and NS.Convert[build.id]
-    for key, amount in pairs(delta) do
+    local function gear_points(key, amount)
       local turns_into = convert and convert[key]
       if turns_into then
         -- a point on gear: what it becomes on this build, talents and raid buffs counted
+        dependents(key, amount)
         for path, per in pairs(turns_into) do
-          if path == "mana.max" then
+          if path:sub(1, 1) == "@" then
+            -- done above
+          elseif path == "mana.max" then
             if mana and (mana.max or 0) > 0 then mana.max = mana.max + per * amount end
           elseif path == "mana.spirit_regen_per_second" then
             add_spirit_regen(per * amount)
@@ -397,6 +430,18 @@ function Stats.Apply(data, sheet, delta, build)
             set(path, (st[path] or 0) + per * amount)
           end
         end
+        return true
+      end
+    end
+    for key, amount in pairs(delta) do
+      if key == "AttackPower" then
+        -- attack power on gear counts for weapons and shots alike
+        if not gear_points("AttackPower", amount) then set("AttackPower", (st.AttackPower or 0) + amount) end
+        if not gear_points("RangedAttackPower", amount) then
+          set("RangedAttackPower", (st.RangedAttackPower or 0) + amount)
+        end
+      elseif gear_points(key, amount) then
+        -- done
       elseif key == "WeaponDPS" then
         local m = data.melee
         local w = m and (build and build.ranged and m.ranged or m.main_hand)
@@ -404,15 +449,22 @@ function Stats.Apply(data, sheet, delta, build)
           w.base_damage_min = w.base_damage_min + amount * w.swing_speed
           w.base_damage_max = w.base_damage_max + amount * w.swing_speed
         end
-      elseif key == "AttackPower" then
-        -- attack power on gear counts for weapons and shots alike
-        set("AttackPower", (st.AttackPower or 0) + amount)
-        set("RangedAttackPower", (st.RangedAttackPower or 0) + amount)
       else
         set(key, (st[key] or 0) + amount)
       end
     end
   end
   shift_combos(data, diff)
+  -- pets take their share of the owner's stats when they are called
+  for _, pet in ipairs(data.pets or {}) do
+    if type(pet.stats) == "table" then
+      for _, t in ipairs(pet.inheritance or {}) do
+        local d = diff[t.owner]
+        if d and d ~= 0 and type(t.coefficient) == "number" then
+          pet.stats[t.pet] = (pet.stats[t.pet] or 0) + t.coefficient * d
+        end
+      end
+    end
+  end
   return data
 end

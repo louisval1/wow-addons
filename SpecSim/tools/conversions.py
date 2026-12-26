@@ -9,10 +9,14 @@ Usage: tools/conversions.py <engine folder> <requests folder> > Convert.lua
 """
 import json, os, subprocess, sys, tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import convert
+
 ENGINE, REQUESTS = sys.argv[1], sys.argv[2]
 # position of each stat in the reference's stats list
 PROBES = {"Strength": 0, "Agility": 1, "Intellect": 3, "Spirit": 16, "SpellHitRating": 12,
-          "SpellCritRating": 13, "MeleeHitRating": 20, "MeleeCritRating": 21}
+          "SpellCritRating": 13, "MeleeHitRating": 20, "MeleeCritRating": 21,
+          "SpellDamage": 5, "AttackPower": 17, "RangedAttackPower": 18, "MP5": 34}
 KEEP_STATS = {"AttackPower", "RangedAttackPower", "PhysicalCritPercent", "PhysicalHitPercent",
               "SpellCritPercent", "SpellHitPercent", "SpellDamage", "Strength", "Agility", "Intellect",
               "Spirit", "MP5", "Mana"}
@@ -26,6 +30,42 @@ def prepare(request, tag):
     subprocess.run([os.path.join(ENGINE, "target/release/forever-engine"), "prepare", "--request", req,
                     "--outfile", out], check=True, capture_output=True, cwd=ENGINE)
     return json.load(open(out))["player"]
+
+
+def prepare_whole(request, tag):
+    req, out = os.path.join(work, tag + ".req.json"), os.path.join(work, tag + ".json")
+    json.dump(request, open(req, "w"))
+    subprocess.run([os.path.join(ENGINE, "target/release/forever-engine"), "prepare", "--request", req,
+                    "--outfile", out], check=True, capture_output=True, cwd=ENGINE)
+    return json.load(open(out))
+
+
+def effect_changes(before, after, plain):
+    """(path, change) for every number in the effects that differs, with Lua positions and the
+    key names the data files use. In a table of stats, the part that equals the stat's own plain
+    change is left out: the addon adds that part to every such table by itself."""
+    x, y = convert.conv(before["effects"]), convert.conv(after["effects"])
+    out = []
+
+    def walk(p, q, path):
+        if isinstance(p, dict) and isinstance(q, dict):
+            for k in sorted(set(p) | set(q)):
+                walk(p.get(k), q.get(k), path + [k])
+        elif isinstance(p, list) and isinstance(q, list) and len(p) == len(q):
+            for i, (m, n) in enumerate(zip(p, q)):
+                walk(m, n, path + [i + 1])
+        elif isinstance(p, (int, float)) and isinstance(q, (int, float)) and not isinstance(p, bool) and p != q:
+            d = q - p
+            if "combos" in path and path[-1] in plain:
+                d -= plain[path[-1]]
+            if abs(d) > 1e-9 and abs(d) != float("inf"):
+                out.append((".".join(str(k) for k in path), d))
+
+    if len(x) == len(y):
+        for i, (m, n) in enumerate(zip(x, y)):
+            if m.get("kind") == n.get("kind"):
+                walk(m, n, [i + 1])
+    return out
 
 
 def picked(player):
@@ -49,19 +89,31 @@ for name in sorted(os.listdir(REQUESTS)):
         continue
     build = name[:-5]
     request = json.load(open(os.path.join(REQUESTS, name)))
-    base = picked(prepare(request, build))
+    base_whole = prepare_whole(request, build)
+    base = picked(base_whole["player"])
     rows = []
     for stat, index in PROBES.items():
         changed = json.loads(json.dumps(request))
-        values = [0.0] * 52
-        values[index] = 100.0
-        changed["raid"]["parties"][0]["players"][0]["bonusStats"] = {"stats": values}
-        after = picked(prepare(changed, build + "-" + stat))
+        player = changed["raid"]["parties"][0]["players"][0]
+        values = list((player.get("bonusStats") or {}).get("stats") or [0.0] * 52)
+        values += [0.0] * (52 - len(values))
+        values[index] += 100.0   # on top of what the standard character already carries
+        player["bonusStats"] = {"stats": values}
+        whole = prepare_whole(changed, build + "-" + stat)
+        after = picked(whole["player"])
         parts = []
         for k in sorted(after):
             d = (after[k] - base.get(k, 0)) / 100
             if abs(d) > 1e-9:
                 parts.append('["%s"]=%s' % (k, ("%.6f" % d).rstrip("0").rstrip(".")))
+        # numbers inside effects that follow the stat (a talent that reads Intellect, the stat
+        # tables of buffs): what they move by beyond the plain change of the stat itself
+        plain = {k: after[k] - base.get(k, 0) for k in after if not k.startswith("mana.")}
+        plain["SpiritManaRegenPerSecond"] = after.get("mana.spirit_regen_per_second", 0) - base.get("mana.spirit_regen_per_second", 0)
+        for path, d in effect_changes(base_whole, whole, plain):
+            d /= 100
+            if abs(d) > 1e-9:
+                parts.append('["@%s"]=%s' % (path, ("%.6f" % d).rstrip("0").rstrip(".")))
         rows.append("%s={%s}" % (stat, ",".join(parts)))
     print('  ["%s"]={%s},' % (build, ",".join(rows)))
 print("}")
