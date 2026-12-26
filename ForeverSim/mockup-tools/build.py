@@ -1,4 +1,4 @@
-import math
+import math,os
 SP=[("Auto Shot",47.5,0),("Aimed Shot",22.2,1),("Serpent Sting",10.4,3),("Sniper Shot",9.5,2),("Summon Hawk",7.3,5),("Arcane Shot",3.1,4)]
 ST=[("Crit","+9.69","1%","41"),("Weapon damage","+2.66","1 DPS","11"),("Hit","+2.21","1%","9"),("Agility","+0.73","point","3.1"),("Attack power","+0.24","point","1"),("Strength","+0.00","point","0")]
 SL=[("Head","Cryptstalker Headpiece",6,0),("Neck","Prestor's Talisman",7,0),("Shoulders","Dragonstalker's Spaulders",8,0),("Back","Cloak of the Fallen God",9,0),("Chest","Dragonstalker's Breastplate",10,0),("Wrists","Dragonstalker's Bracers",11,0),("Hands","Dragonstalker's Gauntlets",12,0),("Ring 1","Band of Accuria",13,0),("Trinket 1","Eye of Diminution",7,1),("Ranged","Larvae of the Great Worm",14,1)]
@@ -13,6 +13,7 @@ FONT="".join(f"@font-face{{font-family:'{f}';src:url('fonts/{p}');font-weight:{w
 ("Londrina","LondrinaSolid-Regular.ttf",400),("Londrina","LondrinaSolid-Black.ttf",900),("Forum","Forum-Regular.ttf",400),("Hanken","HankenGrotesk%255Bwght%255D.ttf","100 900"),
 ("Barlow","Barlow-Regular.ttf",400),("Barlow","Barlow-Medium.ttf",500),("Barlow","Barlow-SemiBold.ttf",600),
 ("BarlowC","BarlowCondensed-Medium.ttf",500),("BarlowC","BarlowCondensed-SemiBold.ttf",600),("BarlowC","BarlowCondensed-Bold.ttf",700)])
+FONT+="@font-face{font-family:Quattro;src:url(fonts/Quattrocento-Bold.ttf);font-weight:100 900}@font-face{font-family:Eczar;src:url(fonts/Eczar.ttf);font-weight:400 800}@font-face{font-family:Fredoka;src:url(fonts/Fredoka.ttf);font-weight:300 700}"
 BASE=FONT+"""*{box-sizing:border-box;margin:0}body{width:1280px;background:radial-gradient(circle at 50% 30%,#59644f,#363e33);font-size:14px;line-height:1.25}
 .ic{display:inline-block;background-image:url(art/shared/icons.png);flex:none}.row{display:flex;align-items:center}.g{flex:1}
 .x{position:absolute;width:28px;height:28px;display:grid;place-items:center;font:400 20px Hanken}
@@ -94,6 +95,65 @@ body=f"""<div class="abs d"><div class=abs style="left:32px;top:22px"><h2 style=
 <div class="abs row" style="left:32px;bottom:15px;height:40px;gap:28px">{"".join(f'<div class=row style="gap:12px"><span class=dot></span><div><div style="font-weight:600;font-size:13.5px">{a}</div><div class=sub style="font-size:11.5px">{n}, <span class=lk>choose</span></div></div></div>' for a,n in GR)}<div><div style="font-weight:600;font-size:13.5px">Fight length</div><div class=lk style="font-size:11.5px">2 minutes</div></div></div>
 <div class="abs btn" style="right:26px;bottom:14px;width:176px;height:42px">Run</div></div>"""
 page("b-window",css,body,680)
+
+# the game's own icons, looked up by spell or item id
+def gi(n,s=22,r=4): return f'<img src="icons/{n}.jpg" style="width:{s}px;height:{s}px;border-radius:{r}px;flex:none;display:block">'
+_keep=(ic,SP,SL,IT)
+ic=gi
+SP=[(a,v,k) for (a,v,_),k in zip(SP,(75,20904,13555,1310786,1293527,14287))]
+SL=[("Head","Cryptstalker Headpiece",22438,0),("Neck","Prestor's Talisman",19377,0),("Shoulders","Cryptstalker Spaulders",22439,0),("Back","Cloak of the Fallen God",21710,0),("Chest","Cryptstalker Tunic",22436,0),("Wrists","Cryptstalker Wristguards",22443,0),("Hands","Cryptstalker Handguards",22441,0),("Waist","Cryptstalker Girdle",22442,0),("Legs","Cryptstalker Legguards",22437,0),("Feet","Cryptstalker Boots",22440,0),("Ring 1","Ring of the Cryptstalker",23067,0),("Ring 2","Ring of the Godslayer",21596,0),("Trinket 1","Eye of Diminution",23001,1),("Trinket 2","Slayer's Crest",23041,0),("Main hand","Death's Sting",21126,0),("Off hand","High Warlord's Left Claw",234558,0),("Ranged","Larvae of the Great Worm",23557,1)]
+IT=[("Huhuran's Stinger",21616,"+31",78),("Blessed Qiraji Musket",21272,"+28",79),("Rhok'delar",18713,"+24",75),("Larvae of the Great Worm",23557,"+22",81),("High Warlord's Recurve",18835,"+14",78),("Buriza-Do Kyanon",278957,"+9",70),("Crystalstring Hornbow",278666,"-6",70),("Hurricane",2824,"-11",53)]
+# ---------------- A2: the yard with B's ring
+WM=os.environ.get("WM","art/a/wordmark.png")
+css="""body{font-family:'Alegreya Sans';color:#efe6d2;font-size:15px}
+.w{left:24px;top:24px;width:808px;height:632px;border-radius:10px;overflow:hidden;box-shadow:0 10px 30px #0008;background:#18222e}
+.scene{left:0;top:0;width:290px;height:632px;background:#2b3a4a url(art/a/yard.png) center/cover}
+.scene:after{content:'';position:absolute;inset:0;background:linear-gradient(#18222ee6 0,#18222e99 28%,transparent 45%,transparent 74%,#18222ecc)}
+.dum{left:5px;top:150px;width:280px;height:420px;background:url(art/a/dummy.png) center/contain no-repeat}
+.num{font:900 84px/0.9 Londrina;color:#efe6d2;letter-spacing:.5px}
+h2{font:900 23px/1 Londrina;letter-spacing:.3px;color:#e3be62}
+.p{left:290px;top:0;width:518px;height:632px;background:linear-gradient(#20303f,#1a2734)}
+.sub{color:#b9c2c6}.bar{height:14px;background:#101821;border-radius:3px;flex:1;overflow:hidden}.bar u{display:block;height:100%;background:#aad372;border-radius:3px}
+.btn{background:url(art/a/button.png) center/100% 100%;display:grid;place-items:center;font:900 25px Londrina;color:#fff6e4;z-index:3}
+.tg{background:#101821cc;border-radius:6px;padding:8px 10px;width:148px}.ck{width:17px;height:17px;border-radius:4px;background:#e3be62;color:#18222e;display:grid;place-items:center;font:900 13px Hanken}
+.lk{color:#e3be62;font-weight:700}
+.tab{font:900 19px Londrina;color:#efe6d2;padding:7px 15px;border-radius:6px;background:#101821cc}.tab.on{background:#e3be62;color:#18222e}
+.d{left:818px;top:36px;width:438px;height:608px;border-radius:0 10px 10px 0;overflow:hidden;box-shadow:0 10px 30px #0008;background:linear-gradient(#20303f,#1a2734)}
+.sl{height:44px;padding:0 9px;gap:9px;border-radius:6px}.sl.on{background:#e3be62;color:#18222e}
+"""
+s="".join(f'<div class="row sl {"on" if n==16 else ""}" style="height:31px;gap:8px;padding:0 7px">{ic(c,25,4)}<div style="line-height:1.05"><div style="font-size:10.5px;opacity:.75">{sl}</div><div style="width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px;font-weight:{700 if p else 500};color:{"inherit" if n==16 else CLS if p else "inherit"}">{nm}</div></div></div>' for n,(sl,nm,c,p) in enumerate(SL))
+i="".join(f'<div class="row" style="height:33px;gap:7px;{"background:#101821cc;border-radius:6px;" if n==3 else ""}padding:0 7px">{ic(l,24,4)}<span class="g" style="min-width:0;line-height:1.08;font-size:12.5px;font-weight:500">{nm}</span><span class=sub style="font-size:12px">{lv}</span><b style="width:27px;text-align:right;font-size:13px;color:{"#ef8b78" if v[0]=="-" else CLS}">{v}</b></div>' for n,(nm,l,v,lv) in enumerate(IT))
+FIELD="background:#101821;border-radius:6px;height:30px;padding:0 10px;gap:8px;border:1px solid #3a4b5c"
+GLASS='<svg width=14 height=14 viewBox="0 0 14 14"><circle cx=6 cy=6 r=4.4 fill=none stroke="#b9c2c6" stroke-width=1.8 /><path d="M9.4 9.4L13 13" stroke="#b9c2c6" stroke-width=1.8 stroke-linecap=round /></svg>'
+SMALL="display:grid;place-items:center;height:30px;border-radius:6px;background:#101821;font-size:12.5px;font-weight:600"
+body=f"""<div class="abs d"><div class="abs" style="left:26px;top:14px;right:50px"><h2 style="font-size:28px;color:#efe6d2">Gear</h2><div class=sub style="font-size:12.5px">Pick a slot, then an item. Or Shift + right-click any item.</div></div><div class=x style="right:14px;top:10px">×</div>
+<div class=abs style="left:20px;top:68px;width:200px">{s}</div>
+<div class=abs style="left:226px;top:72px;width:200px"><h2 style="padding:0 7px 7px">Ranged</h2><div class="row sub" style="{FIELD}">{GLASS}Find by name</div><div style="height:6px"></div>{i}
+<div class="row sub" style="padding:7px 7px 0;font-size:12px"><span class=g>1 to 8 of 133</span></div>
+<div class="row sub" style="padding:6px 7px 0;font-size:12.5px"><span class=g>Item level up to</span><span class=row style="background:#101821;border:1px solid #3a4b5c;border-radius:6px;width:48px;height:26px;justify-content:center;color:#efe6d2">85</span></div></div>
+<div class=abs style="left:233px;bottom:106px;font-size:13px">Your 2 picks: <b style="color:{CLS}">+26 DPS</b></div>
+<div class="abs btn" style="left:226px;bottom:50px;width:200px;height:52px;font-size:21px">Simulate 2 picks</div>
+<div class="abs row" style="left:226px;bottom:14px;width:200px;gap:6px"><span class=g style="{SMALL}">Reset to worn</span><span class=g style="{SMALL}">Try the 8 best</span></div></div>
+<div class="abs w"><div class="abs scene"></div><svg class=abs style="left:8px;top:150px;z-index:2" width=274 height=274 viewBox="0 0 360 360"><circle cx=180 cy=180 r=160 fill="#141e2ae0" /><circle cx=180 cy=180 r=136 stroke="#0d151e" stroke-width=21 fill=none />{segs}</svg>
+<div class="abs bg" style="left:8px;top:150px;width:274px;height:274px;z-index:2;background-image:url(art/b/ring.png)"></div>
+<div class=abs style="left:8px;top:228px;width:274px;text-align:center;z-index:3"><div class=num style="font-size:80px">930</div><div style="font:900 18px/1.1 Londrina;color:#e3be62">damage per second</div><div class=sub style="margin-top:5px;font-size:14px">give or take 11</div></div>
+<div class=abs style="left:0;top:28px;width:290px;text-align:center;z-index:3"><div class=bg style="width:236px;height:118px;margin:-14px auto 0;background-image:url({WM})"></div></div>
+<div class=abs style="left:22px;top:440px;width:246px;padding:9px 13px;border-radius:8px;background:#141e2ae6;z-index:3;font-size:12.5px;line-height:1.35"><b style="color:#e3be62">Your character</b><div>1800 ranged attack power, 27.0% crit, 8.7% hit</div><div class=sub>Your own talents are counted</div></div><div class="abs btn" style="left:35px;bottom:18px;width:220px;height:62px;font-size:30px">Run</div>
+<div class="abs p"><div class=abs style="left:28px;top:20px;right:50px"><div class=row style="gap:12px"><div class=g><div style="font:900 30px/1 Londrina;color:{CLS}">Marksmanship <span style="color:#efe6d2">Hunter</span></div></div></div></div><div class=x style="right:12px;top:14px">×</div>
+<div class="abs row" style="left:28px;top:64px;gap:8px"><span class="tab on">Gear</span><span class=tab>History</span><span class=tab>Rank builds</span><span class=sub style="margin-left:14px">Fight length <b class=lk>2 minutes</b></span></div>
+<div class="abs row" style="left:28px;top:118px;gap:9px">{"".join(f'<div class=tg><div class=row style="gap:7px"><span class=ck>✓</span><b>{a}</b></div><div class=row style="margin-top:5px"><span class="sub g">{n}</span><span class=lk>Choose</span></div></div>' for a,n in GR)}</div>
+<div class=abs style="left:28px;top:200px;width:462px"><h2 style="margin-bottom:8px">Damage by spell</h2>{"".join(f'<div class=row style="height:32px;gap:10px">{ic(k,26,5)}<span style="width:118px;font-weight:500;font-size:16px">{a}</span><span class=bar><u style="width:{v/.475}%;background:{c}"></u></span><b style="width:52px;text-align:right;font-size:16px">{v}%</b></div>' for (a,v,k),c in zip(SP,cols))}</div>
+<div class=abs style="left:28px;top:434px;width:462px"><h2 style="margin-bottom:6px">What each stat is worth</h2>{"".join(f'<div class=row style="height:24px"><span style="width:154px;font-weight:500;font-size:16px">{a}</span><span class=g><b style="color:{CLS if v!="+0.00" else "#b9c2c6"}">{v} DPS</b> <span class=sub>per {u}</span></span><span class=sub>{r} attack power</span></div>' for a,v,u,r in ST)}</div>
+</div></div>"""
+page("a2-window",css,body,680)
+# the four letterings, each with headings in a matching typeface: wordmark, family, weight, size factor
+import re
+for n,(fam,wt,k) in enumerate([("Quattro",700,.86),("BarlowC",700,1.02),("Eczar",700,.92),("Fredoka",600,.84)],1):
+    t=lambda x:re.sub(r"font:900 ([\d.]+)px(/[\d.]+)? Londrina",lambda m:f"font:{wt} {float(m[1])*k:.1f}px{m[2] or ''} {fam}",x)
+    b=t(body).replace("font-size:80px",f"font-size:{80*k:.0f}px").replace("art/a/wordmark.png",f"art/wm/{n}.png").replace("height:52px;font-size:21px","height:48px;font-size:18px")
+    page(f"a2-{n}",t(css).replace("'Alegreya Sans';color:#efe6d2;font-size:15px","Hanken;color:#efe6d2;font-size:14px"),b.replace("font-size:16px","font-size:15px"),680)
+
+ic,SP,SL,IT=_keep
 
 # ---------------- C: calculating engine
 DW,DH=430,252
