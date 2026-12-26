@@ -231,9 +231,9 @@ local function normalized_damage(w, ap)
 end
 E.weapon_damage, E.normalized_damage = weapon_damage, normalized_damage
 
-function Fight:mh_weapon_damage(ap) return weapon_damage(self.P.melee.main_hand, ap or self:melee_attack_power()) end
+function Fight:mh_weapon_damage(ap) return weapon_damage(self.P.main_hand or self.P.melee.main_hand, ap or self:melee_attack_power()) end
 function Fight:oh_weapon_damage(ap) return 0.5 * weapon_damage(self.P.melee.off_hand, ap or self:melee_attack_power()) end
-function Fight:mh_normalized_damage(ap) return normalized_damage(self.P.melee.main_hand, ap or self:melee_attack_power()) end
+function Fight:mh_normalized_damage(ap) return normalized_damage(self.P.main_hand or self.P.melee.main_hand, ap or self:melee_attack_power()) end
 function Fight:oh_normalized_damage(ap) return 0.5 * normalized_damage(self.P.melee.off_hand, ap or self:melee_attack_power()) end
 function Fight:ranged_weapon_damage(ap) return weapon_damage(self.P.melee.ranged, ap or self:ranged_attack_power()) end
 function Fight:ranged_normalized_damage(ap) return normalized_damage(self.P.melee.ranged, ap or self:ranged_attack_power()) end
@@ -284,6 +284,17 @@ local function recompute_min(A)
     if s < t then t = s end
   end
   A.owner.auto_min = t
+end
+
+-- Swaps the weapon the main hand swings with (a druid's paws for the staff and back).
+function Fight:set_main_hand(weapon)
+  local P = self.P
+  P.main_hand = weapon
+  local a = self.autos and self.autos.mh
+  if a then
+    a.weapon = weapon
+    set_speed(a, a.speed)
+  end
 end
 
 E.melee_internal = { set_speed = set_speed, melee_haste = melee_haste, recompute_min = recompute_min, weapon_in_range = nil }
@@ -346,6 +357,8 @@ function Fight:reset_melee()
   P.haste_rating = self.data.player.stats.MeleeHasteRating or 0
   local A = self.autos
   A.active = {}
+  P.main_hand = nil
+  if A.mh then A.mh.weapon = m.main_hand end
   for _, a in ipairs(A.all) do
     a.enabled = false
     a.previous_swing = -INF
@@ -518,7 +531,7 @@ local function auto_apply(hand)
   local off = (hand == "oh")
   return function(F, sp, target)
     local U = sp.unit
-    local base = weapon_damage(off and U.melee.off_hand or U.melee.main_hand, F:melee_attack_power(U))
+    local base = weapon_damage(off and U.melee.off_hand or U.main_hand or U.melee.main_hand, F:melee_attack_power(U))
     if off then base = base * 0.5 end
     F:deal_damage(sp, F:calc_physical(sp, target, base, "white"), false)
   end
@@ -735,7 +748,7 @@ FX.windfury_totem = function(F, e)
   local bonus = e.strike_attack_power
   extra.apply = function(F2, sp, target)
     local U = sp.unit
-    local base = weapon_damage(U.melee.main_hand, F2:melee_attack_power(U) + bonus)
+    local base = weapon_damage(U.main_hand or U.melee.main_hand, F2:melee_attack_power(U) + bonus)
     F2:deal_damage(sp, F2:calc_physical(sp, target, base, "special"), false)
   end
   F.windfury = { trigger = trigger, extra = extra, set = set }

@@ -1226,7 +1226,7 @@ function Fight:autocast_ready()
         if timing then
           go = now >= timing
         else
-          go = (not sp.should_activate) or sp.should_activate(self, sp)
+          go = ((not sp.activation_allowed) or sp.activation_allowed(self, sp)) and ((not sp.should_activate) or sp.should_activate(self, sp))
         end
         if go then return cd end
       end
