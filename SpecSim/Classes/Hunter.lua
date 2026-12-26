@@ -268,4 +268,149 @@ FX.frenzy = function(F, e)
   end)
 end
 
+-- melee (Survival) ----------------------------------------------------------------------
+-- Raptor Strike waits for the next main hand swing and replaces it.
+FX.raptor_strike = function(F, e)
+  local strike, hit, button
+  for _, sp in ipairs(F.spells) do
+    if sp.key == "s" .. e.spell_id then strike = strike or sp end
+    if sp.key == "s" .. e.spell_id .. ":1" then hit = sp end
+    if sp.key == "s" .. e.spell_id .. ":3" then button = sp end
+  end
+  local aura = F.P.auras[e.queue_aura]
+  if not strike or not hit or not button or not aura then return end
+  local range = e.melee_range or 5
+  button.extra_condition = function(F2)
+    local P = F2.P
+    return not aura.active and P.mana >= F2:current_cost(strike) and P.hardcast_expires <= F2.now
+      and P.distance <= range and F2:spell_ready(strike)
+  end
+  button.apply = function(F2) F2:activate(aura) end
+  strike.apply = function(F2, s, target)
+    F2:cast(hit, target)
+    F2:deactivate(aura)
+  end
+  hit.apply = function(F2, s, target)
+    F2:deal_damage(s, F2:calc_physical(s, target, e.base_damage + F2:mh_weapon_damage(), "weapon_special"), false)
+  end
+  -- with a strike queued, both hands swing without the dual wield penalty
+  local m = F.P.melee
+  local normal = m.disable_dw_miss_penalty or false
+  F:aura_hook(aura, "on_gain", function() m.disable_dw_miss_penalty = true end)
+  F:aura_hook(aura, "on_expire", function() m.disable_dw_miss_penalty = normal end)
+  F:hook("reset", function() m.disable_dw_miss_penalty = normal end)
+  local mh = F.autos and F.autos.mh
+  if mh then
+    mh.before = function(F2, a)
+      if aura.active and F2:can_cast(strike) then return strike end
+      return a.sp
+    end
+  end
+end
+
+-- Mongoose Bite needs its opening, and leaves a bleed that rolls what is still owed forward.
+FX.mongoose_bite = function(F, e)
+  local sp = spell(F, e.spell_id)
+  local window = F.P.auras[e.aura]
+  if not sp or not window then return end
+  local bleed
+  if e.lacerating_share then
+    for _, x in ipairs(F.spells) do
+      if x.class_spell == "lacerating_strikes" and x.dot then bleed = x end
+    end
+  end
+  local tick_base = 0
+  if bleed then
+    local dot = bleed.dot
+    local kind = e.lacerating_tick_outcome == "physical_crit" and "tickphys"
+      or (e.lacerating_tick_outcome == "magic_crit" and "tickcrit" or "tick")
+    bleed.apply = function(F2) F2:apply_dot_keeping_tick_timer(dot) end
+    dot.on_tick = function(F2, d)
+      F2:deal_damage(d.sp, F2:calc_internal(d.sp, d.target, tick_base, 1, kind), true)
+    end
+    F:hook("reset", function() tick_base = 0 end)
+  end
+  sp.extra_condition = function() return window.active end
+  sp.apply = function(F2, s, target)
+    F2:deactivate(window)
+    local res = F2:calc_physical(s, target, e.base_damage + F2:mh_normalized_damage(), "weapon_special")
+    F2:deal_damage(s, res, false)
+    if not bleed or not landed(res) then return end
+    local dot = bleed.dot
+    local owed = dot.aura.active and (tick_base * dot.remaining_ticks) or 0
+    F2:cast(bleed, target)
+    tick_base = (res.damage * e.lacerating_share + owed) / dot.remaining_ticks
+  end
+end
+
+FX.strider_kick = function(F, e)
+  local sp = spell(F, e.spell_id)
+  if not sp then return end
+  local speed = e.speed_aura and F.P.auras[e.speed_aura]
+  sp.apply = function(F2, s, target)
+    F2:deal_damage(s, F2:calc_physical(s, target, F2:mh_normalized_damage(), "weapon_special"), false)
+    if speed then F2:activate(speed) end
+  end
+end
+
+FX.wing_clip = function(F, e)
+  local sp = spell(F, e.spell_id)
+  if not sp then return end
+  sp.apply = function(F2, s, target)
+    F2:deal_damage(s, F2:calc_physical(s, target, e.base_damage, "weapon_special"), false)
+  end
+end
+
+-- Immolation Trap: a burn that follows whichever attack power is higher.
+FX.immolation_trap = function(F, e)
+  local sp = spell(F, e.spell_id)
+  if not sp or not sp.dot then return end
+  local dot = sp.dot
+  local kind = e.tick_can_crit and (e.tick_magic and "tickcrit" or "tickphys") or "tick"
+  dot.on_tick = function(F2, d) F2:snapshot_tick(d, kind) end
+  sp.apply = function(F2, s, target)
+    local res = F2:calc_outcome(s, target, "hitnocount")
+    F2:deal_damage(s, res, false)
+    if not landed(res) then return end
+    local ranged, melee = F2:ranged_attack_power(), F2:melee_attack_power()
+    local ap = ranged > melee and ranged or melee
+    local share = e.attack_power_share / dot.base_tick_count   -- the share is split over the burn's ticks
+    dot.tick_base = e.tick_base + share * ap
+    F2:apply_dot(dot)
+    dot.ap_share, dot.snapshot_ap, dot.ap_ranged = share, share * ap, ranged >= melee
+  end
+end
+
+-- Expose Prey: any attack can open the window for Mongoose Bite.
+FX.expose_prey = function(F, e)
+  local aura = F.P.auras[e.aura]
+  if not aura then return end
+  local function open(F2, ok)
+    if ok and e.marked then F2:activate(aura) end
+  end
+  F:hook("spell_hit", function(F2, s, res)
+    if s.unit ~= F2.P or s.flags.SpellFlagProc then return end
+    local pm = s.proc_mask
+    if not (pm.ProcMaskMeleeMHAuto or pm.ProcMaskMeleeOHAuto or pm.ProcMaskMeleeMHSpecial or pm.ProcMaskMeleeOHSpecial
+      or pm.ProcMaskRangedAuto or pm.ProcMaskRangedSpecial) then return end
+    if e.proc_chance ~= 1 and random() > e.proc_chance then return end
+    F2:schedule(F2.now + BATCH, E.PRI_DOT, open, landed(res))
+  end)
+end
+
+-- Resourcefulness: crits let mana come back while casting for a while.
+FX.resourcefulness = function(F, e)
+  local aura = F.P.auras[e.aura]
+  if not aura then return end
+  local hears = E.index_set(F, e.spells or {})
+  local function gain(F2) F2:activate(aura) end
+  F:aura_hook(aura, "on_gain", function(F2) F2.P.spirit_rate_casting = F2.P.spirit_rate_casting + e.regen end)
+  F:aura_hook(aura, "on_expire", function(F2) F2.P.spirit_rate_casting = F2.P.spirit_rate_casting - e.regen end)
+  F:hook("spell_hit", function(F2, s, res)
+    if not hears[s] or s.flags.SpellFlagProc or res.outcome ~= OUT_CRIT then return end
+    if e.proc_chance ~= 1 and random() > e.proc_chance then return end
+    F2:schedule(F2.now + BATCH, E.PRI_DOT, gain)
+  end)
+end
+
 for _, k in ipairs({ "freezing_trap", "volley", "explosive_trap" }) do FX[k] = FX[k] or E.noop end

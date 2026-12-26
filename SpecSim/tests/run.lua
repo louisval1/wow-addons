@@ -44,7 +44,7 @@ for _, U in ipairs(F.pets or {}) do
 end
 for _, U in ipairs(F.units) do
   for _, a in ipairs(U.aura_list) do
-    if a.key and a.procs > 0 and a.duration ~= math.huge then
+    if a.key and a.procs > 0 and (a.duration ~= math.huge or os.getenv("ALLAURAS")) then
       print(string.format("AURA %s procs %.3f uptime %.2f label %s", a.key, a.procs / n, a.uptime / n / 1e6, a.label))
     end
   end

@@ -1005,7 +1005,11 @@ local function queued_cast(self, P, ev)
   if not q or q.ev ~= ev then return end
   P.queued = nil
   if q.on_fire then q.on_fire.next = q.on_fire.next + 1 end
-  self:cast(q.sp, q.target)
+  local cast = self:cast(q.sp, q.target)
+  -- a rotation that walks goes straight on after a queued instant, without waiting for the global cooldown
+  if cast and P == self.P and self.rotation_has_move and P.hardcast_expires <= self.now then
+    self:set_rotation_timer(P, self.now)
+  end
   if P == self.P and P.rotation_timer <= self.now then self:do_next_action() end
 end
 

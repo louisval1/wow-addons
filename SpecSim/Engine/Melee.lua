@@ -54,13 +54,28 @@ function Fight:physical_crit_chance(sp)
   return crit > 0 and crit or 0
 end
 
+-- A weapon whose skill is not the usual one for the level has its own table of chances.
+local function skill_table(sp, m)
+  local t = sp.skill_table
+  if t == nil then
+    local pm = sp.proc_mask
+    if pm.ProcMaskMeleeMHAuto or pm.ProcMaskMeleeMHSpecial then t = m.main_hand_skill
+    elseif pm.ProcMaskMeleeOHAuto or pm.ProcMaskMeleeOHSpecial then t = m.off_hand_skill
+    elseif pm.ProcMaskRangedAuto or pm.ProcMaskRangedSpecial then t = m.ranged_skill end
+    t = t or false
+    sp.skill_table = t
+  end
+  return t or m
+end
+
 local function miss_chance(sp, m, white)
   local st = sp.unit.stats
   local hit = st.PhysicalHitPercent + sp.bonus_hit_percent - m.defender_reduced_physical_hit_taken
   if sp.ranged then hit = hit + (st.RangedHitPercent or 0) end
-  hit = hit / 100 - m.hit_suppression
+  local t = skill_table(sp, m)
+  hit = hit / 100 - t.hit_suppression
   if hit < 0 then hit = 0 end
-  local miss = m.base_miss_chance - hit
+  local miss = (t.miss_chance or m.base_miss_chance) - hit
   if white and m.dual_wielding and not m.disable_dw_miss_penalty then miss = miss + 0.19 end
   return miss > 0 and miss or 0
 end
@@ -71,7 +86,7 @@ end
 
 local function dodge_chance(sp, m)
   if sp.flags.SpellFlagCannotBeDodged then return 0 end
-  local d = m.defender_dodge - avoid_suppression(sp) - m.dodge_reduction
+  local d = skill_table(sp, m).defender_dodge - avoid_suppression(sp) - m.dodge_reduction
   return d > 0 and d or 0
 end
 
@@ -151,7 +166,8 @@ function Fight:physical_outcome(sp, res, kind)
     chance = chance + m.base_glance_chance
     if roll < chance then
       res.outcome = OUT_GLANCE
-      res.damage = res.damage * (m.glance_multiplier + m.glance_spread * (2 * random() - 1))
+      local t = skill_table(sp, m)
+      res.damage = res.damage * (t.glance_multiplier + t.glance_spread * (2 * random() - 1))
       met.glances = met.glances + 1
       return
     end
@@ -449,6 +465,15 @@ local function try_swing(F, a)
   local now = F.now
   if now < a.swing_at then return end
   local sp = a.sp
+  -- when a class can replace the main hand swing, the rotation looks first, and again right after
+  if a.react_first then
+    F:do_next_action()
+    local P = F.P
+    local c = F.rotation and F.rotation.controlling
+    if not (c and (c.kind == "wait" or c.kind == "waituntil")) and P.rotation_timer > now then
+      F:set_rotation_timer(P, now)
+    end
+  end
   if a.before then sp = a.before(F, a) or sp end
   a.previous_swing = a.swing_at
   a.swing_at = now + a.duration
@@ -565,6 +590,7 @@ function E.bind_melee(F)
   end
   if m.auto_swing_melee then
     A.mh = attack("mh", m.main_hand, "oOtherActionAttack:1")
+    if A.mh and m.replace_main_hand_swing then A.mh.react_first = true end
     if m.dual_wielding then A.oh = attack("oh", m.off_hand, "oOtherActionAttack:2") end
   end
   if m.auto_swing_ranged then
@@ -812,6 +838,28 @@ FX.stat_proc = function(F, e)
     if random() >= c then return end
     if trigger then F2:icd_use(trigger) end
     F2:schedule(F2.now + (e.delay or E.BATCH), PRI_DOT, fire)
+  end)
+end
+
+-- A weapon that sometimes throws a bolt of its own at what you hit.
+FX.spell_data_damage_proc = function(F, e)
+  local bolt = e.spell and F.spells[e.spell + 1]
+  if not bolt then return end
+  local chances = e.chances and chance_map(F, e.chances)
+  local hears = (not chances) and E.index_set(F, e.trigger_spells or {})
+  local kind = e.can_crit and "hitcrit" or "hit"
+  bolt.apply = function(F2, s, target)
+    local res = F2:calc_damage(s, target, F2:effect_roll(e.average, e.variance or 0), kind)
+    if s.missile_speed > 0 then F2:deal_damage_after_travel(s, res) else F2:deal_damage(s, res, false) end
+  end
+  F:hook("spell_hit", function(F2, sp, res)
+    local c
+    if chances then c = chances[sp] elseif hears[sp] then c = e.proc_chance end
+    if not c then return end
+    if e.landed_only and not landed(res) then return end
+    if e.require_damage and res.damage == 0 then return end
+    if c ~= 1 and random() >= c then return end
+    F2:cast(bolt, res.target or F2.T)
   end)
 end
 
