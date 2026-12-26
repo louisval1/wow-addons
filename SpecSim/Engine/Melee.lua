@@ -929,3 +929,20 @@ FX.poised = function(F, e)
   E.discount_aura(F, aura, e.class_spells, e.cost_reduction)
   F:hook("reset", function(F2) F2:activate(aura) end)
 end
+
+-- When the next swing of a kind is due, for rotations that time casts around swings.
+function Fight:auto_time_to_next(kind)
+  local A = self.autos
+  if not A then return 0 end
+  local mh = A.mh and A.mh.swing_at or INF
+  local oh = A.oh and A.oh.swing_at or INF
+  local ranged = A.ranged and A.ranged.swing_at or INF
+  local at
+  if kind == "MainHandAuto" then at = mh
+  elseif kind == "OffHandAuto" then at = oh
+  elseif kind == "RangedAuto" then at = ranged
+  elseif kind == "MeleeAuto" then at = mh < oh and mh or oh
+  else at = math.min(mh, oh, ranged) end
+  local left = at - self.now
+  return left > 0 and left or 0
+end

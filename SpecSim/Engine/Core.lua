@@ -548,7 +548,7 @@ function Fight:calc_internal(sp, target, base, attacker, kind)
   local res = { damage = base * attacker, outcome = 0, sp = sp, target = target, partial = false }
   local flags = sp.flags
   local physical = sp.physical
-  local periodic = (kind == "tick" or kind == "tickcrit" or kind == "tickphys")
+  local periodic = (kind == "tick" or kind == "tickcrit" or kind == "tickphys" or kind == "tickhitcrit")
   if physical then
     if not flags.SpellFlagIgnoreResists and not periodic then
       res.armor = self:armor_modifier(sp.unit)
@@ -622,6 +622,20 @@ function Fight:apply_outcome(sp, res, kind)
     end
   elseif kind == "tick" or kind == "tickcrit" then
     if kind == "tickcrit" and random() < self:tick_crit_chance(sp) then
+      res.outcome = OUT_CRIT
+      res.damage = res.damage * self:crit_multiplier(sp)
+      m.crit_ticks = m.crit_ticks + 1
+    else
+      res.outcome = OUT_HIT
+      m.ticks = m.ticks + 1
+    end
+  elseif kind == "tickhitcrit" then
+    -- a tick that can be resisted outright, and can crit
+    if not self:proc(1 - self:spell_miss_chance(sp)) then
+      res.outcome = OUT_MISS
+      res.damage = 0
+      m.misses = m.misses + 1
+    elseif random() < self:spell_crit_chance(sp) then
       res.outcome = OUT_CRIT
       res.damage = res.damage * self:crit_multiplier(sp)
       m.crit_ticks = m.crit_ticks + 1
