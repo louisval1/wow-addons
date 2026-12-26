@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: Dotkeeper
+## Notes: One key for your rotation, with a built-in cooldown per skill so a DoT is never recast before it has run its full length. Type /dot.
+## Author: Tsuda
+## Version: 0.1.0-dev1
+## IconTexture: Interface\Icons\Ability_Hunter_Quickshot
+## SavedVariablesPerCharacter: DotkeeperDB
+
+Planner.lua
+Core.lua
+Secure.lua
+Bar.lua
+UI.lua
