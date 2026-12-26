@@ -27,6 +27,17 @@ local function members_of(build_id)
   return cache[build_id] or nil
 end
 
+-- The single buffs of a group for a build, for the window: { { key =, label = }, ... }
+function Raid.Members(build_id, group)
+  local all = members_of(build_id)
+  local out = {}
+  for _, m in ipairs(all and all.members or {}) do
+    if m.group == group then out[#out + 1] = { key = m.key, label = m.label } end
+  end
+  table.sort(out, function(a, b) return a.label < b.label end)
+  return out
+end
+
 -- The buffs on the player now, by spell id and by name.
 function Raid.Mine()
   local ids, names = {}, {}
@@ -95,17 +106,35 @@ local function bump(root, path, amount)
   if type(at) == "table" and type(at[last]) == "number" then at[last] = at[last] + amount end
 end
 
--- opts: { buffs = bool, consumables = bool, debuffs = bool } (nil means on).
+-- opts: { buffs = bool, consumables = bool, debuffs = bool, off = { [member key] = true } }
+-- (nil means on).
 -- mine: Raid.Mine() when the character's own stats are in use, nil for the standard character.
 -- Returns { added = n, removed = n, off = { group = true } } for the window.
 function Raid.Apply(data, build, opts, mine)
   local all = build and members_of(build.id)
   if not all then return nil end
   opts = opts or {}
+  -- single buffs left out by name (opts.off[key]); a group with every one of them left out is
+  -- simply off, which is the exact case
+  local single = opts.off or {}
+  local group_on = {}
+  for _, g in ipairs(Raid.Groups) do
+    group_on[g.id] = opts[g.id] ~= false
+    if group_on[g.id] and next(single) then
+      local any, kept = false, false
+      for _, m in ipairs(all.members or {}) do
+        if m.group == g.id then
+          any = true
+          if not single[m.key] then kept = true end
+        end
+      end
+      if any and not kept then group_on[g.id] = false end
+    end
+  end
   local P = data.player
   local st, mana = P.stats, P.mana
   local diff = {}
-  local report = { added = 0, removed = 0, off = {} }
+  local report = { added = 0, removed = 0, off = {}, single = 0 }
   local function shift_stats(m, sign)
     for k, v in pairs(m.stats or {}) do
       if type(st[k]) == "number" then
@@ -125,7 +154,7 @@ function Raid.Apply(data, build, opts, mine)
   if mine then
     for _, m in ipairs(all.members or {}) do
       if m.stats or m.mana then
-        local on = opts[m.group] ~= false
+        local on = group_on[m.group] and not single[m.key]
         local present = on_me(m, mine)
         if on and not present then
           shift_stats(m, 1)
@@ -137,50 +166,72 @@ function Raid.Apply(data, build, opts, mine)
       end
     end
   end
-  -- a group that is off: what it does in the fight goes, in one step
+  -- what a buff, or a whole group, does in the fight beyond its stats: taken out
   local gone = {}
+  local function take_out(rec)
+    local strip = rec.strip or {}
+    for _, i in ipairs(strip.effects or {}) do
+      if data.effects[i] then data.effects[i] = { kind = "removed" } end
+    end
+    for i = #(strip.patches or {}), 1, -1 do NS.Worn.Patch(data, strip.patches[i], true) end
+    for _, id in ipairs(strip.cooldowns or {}) do gone[NS.Engine.key(id) or "?"] = true end
+    for _, i in ipairs(strip.spells or {}) do
+      local sp = P.spells[i + 1]
+      if sp then
+        gone[NS.Engine.key(sp.action_id) or "?"] = true
+        sp.action_id = { other_id = "RemovedBuff" .. i }
+        sp.flags = {}
+      end
+    end
+    for path, d in pairs(rec.effects or {}) do bump(data.effects, path, -d) end
+    for _, e in ipairs(rec.effect_adds or {}) do
+      -- With Expose Armor gone the raid's Sunder Armor stacks up instead: the armor each stack
+      -- leaves goes on the effect that already stacks it. A player's own Sunder Armor stacks
+      -- beside it without moving the armor, in place of the two taking turns.
+      if e.armor_by_stacks then
+        for _, have in ipairs(data.effects) do
+          if have.kind == "sunder_armor_ramp" then have.armor_by_stacks = e.armor_by_stacks end
+        end
+      else
+        data.effects[#data.effects + 1] = e
+      end
+    end
+    for path, v in pairs(rec.effect_sets or {}) do
+      local t, last = data.effects, nil
+      for key in path:gmatch("[^.]+") do
+        if last ~= nil then t = t and t[last] end
+        last = tonumber(key) or key
+      end
+      if type(t) == "table" then t[last] = v end
+    end
+    if data.target then
+      for path, d in pairs(rec.target or {}) do bump(data.target, path, -d) end
+      -- the rotation asks whether these are known at all, so they go entirely
+      local drop = {}
+      for _, label in ipairs(rec.target_auras or {}) do drop[label] = true end
+      if next(drop) then
+        local keep = {}
+        for _, a in ipairs(data.target.auras or {}) do
+          if not drop[a.label] then keep[#keep + 1] = a end
+        end
+        data.target.auras = keep
+      end
+    end
+  end
   for _, g in ipairs(Raid.Groups) do
     local rec = all.groups and all.groups[g.id]
-    if opts[g.id] == false and rec then
+    if not group_on[g.id] and rec then
+      -- a whole group goes in one step, because debuffs on armor do not simply add up
       report.off[g.id] = true
       if not mine then shift_stats(rec, -1) end
-      local strip = rec.strip or {}
-      for _, i in ipairs(strip.effects or {}) do
-        if data.effects[i] then data.effects[i] = { kind = "removed" } end
-      end
-      for i = #(strip.patches or {}), 1, -1 do NS.Worn.Patch(data, strip.patches[i], true) end
-      for _, id in ipairs(strip.cooldowns or {}) do gone[NS.Engine.key(id) or "?"] = true end
-      for _, i in ipairs(strip.spells or {}) do
-        local sp = P.spells[i + 1]
-        if sp then
-          gone[NS.Engine.key(sp.action_id) or "?"] = true
-          sp.action_id = { other_id = "RemovedBuff" .. i }
-          sp.flags = {}
-        end
-      end
-      for path, d in pairs(rec.effects or {}) do bump(data.effects, path, -d) end
-      for _, e in ipairs(rec.effect_adds or {}) do data.effects[#data.effects + 1] = e end
-      for path, v in pairs(rec.effect_sets or {}) do
-        local t, last = data.effects, nil
-        for key in path:gmatch("[^.]+") do
-          if last ~= nil then t = t and t[last] end
-          last = tonumber(key) or key
-        end
-        if type(t) == "table" then t[last] = v end
-      end
-      if data.target then
-        for path, d in pairs(rec.target or {}) do bump(data.target, path, -d) end
-        -- the rotation asks whether these are known at all, so they go entirely
-        local drop = {}
-        for _, label in ipairs(rec.target_auras or {}) do drop[label] = true end
-        if next(drop) then
-          local keep = {}
-          for _, a in ipairs(data.target.auras or {}) do
-            if not drop[a.label] then keep[#keep + 1] = a end
-          end
-          data.target.auras = keep
-        end
-      end
+      take_out(rec)
+    end
+  end
+  for _, m in ipairs(all.members or {}) do
+    if group_on[m.group] and single[m.key] then
+      report.single = report.single + 1
+      if not mine then shift_stats(m, -1) end
+      if m.off then take_out(m.off) end
     end
   end
   if next(gone) then
@@ -202,6 +253,7 @@ function Raid.Describe(report, mine)
     if report.off[g.id] then off[#off + 1] = g.label:lower() end
   end
   if #off > 0 then parts[#parts + 1] = "without " .. table.concat(off, ", ") end
+  if (report.single or 0) > 0 then parts[#parts + 1] = report.single .. " left out one by one" end
   if mine and report.added > 0 then
     parts[#parts + 1] = report.added .. " buff" .. (report.added == 1 and "" or "s") .. " and consumables you do not have on were added"
   end

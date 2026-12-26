@@ -30,6 +30,11 @@ for class in $(grep -o 'class = "[A-Z]*"' Builds.lua | sed 's/.*"\(.*\)"/\1/' | 
       files="${files}talents-$id.lua\n"
     fi
   done
+  # the item list of the class, for the gear window
+  if [ -n "$files" ] && [ -f "Items/$class.lua" ]; then
+    cp "Items/$class.lua" "$dir/items.lua"
+    files="${files}items.lua\n"
+  fi
   if [ -n "$files" ]; then
     printf '## Interface: %s\n## Title: SpecSim gear and talent tables (%s)\n## Notes: Item, enchant, set and talent effects for SpecSim. Loads by itself when needed.\n## Version: %s\n## Dependencies: SpecSim\n## LoadOnDemand: 1\n\n%b' \
       "$(grep '^## Interface:' SpecSim.toc | sed 's/.*: *//' | tr -d '\r')" "$class" "$version" "$files" > "$dir/SpecSimGear_$class.toc"

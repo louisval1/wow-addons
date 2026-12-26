@@ -194,6 +194,8 @@ for _, f in ipairs(frames) do
   if rawget(f, 'events') and f.events.PLAYER_LOGIN then f.scripts.OnEvent(f, "PLAYER_LOGIN") end
 end
 if want_build then SpecSimDB.build = want_build end
+-- OFF="battleShout,flaskId": single buffs left out, as unticked in the window's lists
+for key in (os.getenv("OFF") or ""):gmatch("[^,]+") do SpecSimDB.raid_off[key] = true end
 SlashCmdList.SPECSIM("fights " .. fights)
 SlashCmdList.SPECSIM("speed " .. budget)
 SlashCmdList.SPECSIM("run")
@@ -232,6 +234,18 @@ if os.getenv("TRY") then
   for id, e in pairs(SpecSimDB.results[SpecSimDB.build].compared or {}) do
     print(string.format("  COMPARED %d %+.1f +/- %.1f in slot %d against %d", id, e.value, e.err * 2, e.slot, e.against))
   end
+end
+-- PICK=buffs: open that group's list, untick its first entry as a click would, tick all again
+if os.getenv("PICK") then
+  local pick = NS.ShowPick(os.getenv("PICK"))
+  local n = 0
+  for _, row in ipairs(pick.rows) do if type(row.key) == "string" then n = n + 1 end end
+  local first = pick.rows[1]
+  first:SetChecked(false)
+  first:GetScript("OnClick")(first)
+  print("PICK", os.getenv("PICK"), n, "rows; unticked", first.key, SpecSimDB.raid_off[first.key])
+  pick.all:GetScript("OnClick")(pick.all)
+  print("PICK after tick all", SpecSimDB.raid_off[first.key])
 end
 -- ARMORY=16: the gear window's list for that slot, then its best three simulated
 if os.getenv("ARMORY") then

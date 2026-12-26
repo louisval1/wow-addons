@@ -39,14 +39,39 @@ def ref(tag, r):
     return v
 
 
+PAIRS = {"potId": ["potions"], "conjuredId": ["conjuredItems"]}
+
+
+def without_keys(keys):
+    r = copy.deepcopy(request)
+    raid = r["raid"]; party = raid["parties"][0]; player = party["players"][0]
+    for holder in (player.get("buffs"), raid.get("buffs"), party.get("buffs"), raid.get("debuffs"), player.get("consumables")):
+        for key in keys:
+            if holder and key in holder:
+                del holder[key]
+                for other in PAIRS.get(key, []):
+                    holder.pop(other, None)
+    return r
+
+
 mine = {}
-p = subprocess.run(["lua5.1", os.path.join(ROOT, "tests/raid.lua"), BUILD, str(N)], capture_output=True, text=True)
+env = dict(os.environ)
+p = subprocess.run(["lua5.1", os.path.join(ROOT, "tests/raid.lua"), BUILD, str(N)], capture_output=True, text=True, env=env)
 for line in p.stdout.splitlines():
     x = line.split()
     if x and x[0] == "RAID":
         mine[x[1]] = float(x[2])
 if not mine:
     print(BUILD, "FAILED", (p.stderr or p.stdout)[-400:]); sys.exit(1)
+if os.environ.get("SINGLES"):
+    # one buff, consumable or debuff left out at a time (and two pairs), against the reference
+    for tag in mine:
+        keys = tag.split(":", 1)[1].split("+")
+        r = ref("s", without_keys(keys))
+        if r is None:
+            print("%-20s %-40s FAILED" % (BUILD, tag)); continue
+        print("%-20s %-40s ref %8.1f  mine %8.1f  %+.2f%%" % (BUILD, tag, r, mine[tag], (mine[tag] / r - 1) * 100))
+    sys.exit(0)
 for tag, groups in (("all", []), ("nobuffs", ["buffs"]), ("noconsumables", ["consumables"]), ("nodebuffs", ["debuffs"]),
                     ("none", ["buffs", "consumables", "debuffs"])):
     r = ref(tag, without(groups))

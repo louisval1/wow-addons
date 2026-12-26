@@ -1,4 +1,4 @@
-SpecSim 0.1.0-dev9 (test build)
+SpecSim 0.1.0-dev10 (test build)
 ================================
 
 Simulates your character inside the game, in the background, a few milliseconds per frame.
@@ -22,6 +22,7 @@ Use
 /specsim compare LINK simulate an item in place of what you wear (type "/specsim compare ",
                       shift-click the item, press Enter). Shift + right-click on an item
                       does the same.
+/specsim gear         open the gear window (also the Gear button)
 /specsim fights N     fights per measurement (default 400; more is steadier and slower)
 /specsim speed N      milliseconds of each frame the simulation may use (default 4)
 /specsim tooltip      turn the line on item tooltips on or off
@@ -30,7 +31,8 @@ Use
 /specsim debug        print what the game says about your talents, to send along when
                       the window says they could not be read
 
-Pick a build, press Run, wait for the bar. The run pauses while you are in combat.
+Press Run and wait for the bar. The run pauses while you are in combat.
+The window shows the spec your talent points are in, and follows it when you respec.
 
 The tick boxes
 --------------
@@ -40,6 +42,20 @@ Use my talents        your own talent points, in place of the build's standard o
 Raid buffs, Consumables, Boss debuffs
                       ticked: the fight has the full usual set, whatever you have on you at
                       the moment. Not ticked: that group is left out.
+Choose                beside each of those three: the list of what is in the group. Untick
+                      single buffs, consumables or debuffs to leave only those out. The
+                      choice is kept between sessions; the group's label says how many are
+                      left out.
+
+The gear window (Gear button, or /specsim gear)
+-----------------------------------------------
+Left: what you wear in each slot. Click a slot to list the items your class can use there
+(item level 45 and up), best first by the stat values of your last run. Type in the search
+box to find one by name. Click an item to fight with it in place of what you wear; "Simulate
+the 8 best" does the top of the list in one go. Simulated items show their real change in
+green or red; the others show an estimate from stat values in grey, which leaves out special
+effects (those items are marked with *). Your enchant on the slot is kept for the new item.
+Do a normal run first, or the list is ordered by item level only.
 
 Ready in this build
 -------------------

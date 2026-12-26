@@ -192,6 +192,11 @@ for name in sorted(os.listdir(REQUESTS)):
         whole = share(std, without)
         # one buff alone: only its stats, to add or take off by what the player has on
         m = {k: whole[k] for k in ("stats", "mana") if k in whole}
+        # the rest of its share, for when this one alone is switched off
+        off = {k: whole[k] for k in ("strip", "target", "target_auras", "effects", "effect_sets", "effect_adds")
+               if k in whole}
+        if off:
+            m["off"] = off
         m["key"], m["group"], m["label"] = key, group, pretty(key)
         if group != "debuffs":
             ids = sorted(std_ids - aura_ids(r, "%s-no-%s" % (build, key)))

@@ -10,7 +10,7 @@ local ui, db
 local player_class
 local view = "result"   -- or "rank": the ranking of your builds takes the place of the damage table
 local ranking            -- a ranking in progress: { queue = { build, ... }, rows = {} }
-local Refresh
+local Refresh, ShowPick, pick_ui
 
 local DEFAULTS = {
   fights = 400, budget = 4, my_stats = true, my_talents = true, tooltip = true, sheet_values = true, click = true,
@@ -19,6 +19,7 @@ local DEFAULTS = {
 
 local function Print(msg) DEFAULT_CHAT_FRAME:AddMessage("|cffffd040SpecSim|r: " .. msg) end
 NS.Print = Print
+NS.ShowPick = function(group) ShowPick(group) return pick_ui end
 
 -- What a build's main number is called.
 local UNITS = { damage = "DPS", tank = "TPS", healer = "HPS" }
@@ -94,8 +95,11 @@ local function UsesMyTalents(build) return db.my_talents and Own(build) end
 function NS.RunOptions(build, standard_talents)
   local o = {
     build = build.id, fights = db.fights, budget = db.budget,
-    raid = { buffs = db.raid.buffs, consumables = db.raid.consumables, debuffs = db.raid.debuffs },
+    raid = { buffs = db.raid.buffs, consumables = db.raid.consumables, debuffs = db.raid.debuffs, off = {} },
   }
+  for key, off in pairs(db.raid_off or {}) do
+    if off then o.raid.off[key] = true end
+  end
   if UsesMyStats(build) then
     o.sheet = NS.Stats.Read()
     o.worn = NS.Worn.Read()
@@ -346,7 +350,17 @@ function Refresh(status)
     if own then box:Enable() else box:Disable() end
     box.label:SetTextColor(own and 1 or 0.5, own and 1 or 0.5, own and 1 or 0.5)
   end
-  for id, box in pairs(ui.raid) do box:SetChecked(db.raid[id]) end
+  for id, box in pairs(ui.raid) do
+    box:SetChecked(db.raid[id])
+    -- how many of the group are left out one by one, and the button that opens their list
+    local left_out, members = 0, build and NS.Raid.Members(build.id, id) or {}
+    for _, m in ipairs(members) do
+      if db.raid_off[m.key] then left_out = left_out + 1 end
+    end
+    box.label:SetText(box.plain_label .. (left_out > 0 and db.raid[id] and ("  (" .. left_out .. " left out)") or ""))
+    if db.raid[id] and #members > 0 then box.choose:Show() else box.choose:Hide() end
+  end
+  if pick_ui and pick_ui:IsShown() then ShowPick(pick_ui.group) end
   if own then ui.rank:Enable() else ui.rank:Disable() end
   local lines = {}
   if UsesMyStats(build) then
@@ -496,6 +510,92 @@ local function Rank()
   RankNext()
 end
 
+-- The list of one group's buffs, each with a tick box: unticked ones are left out of the fight.
+local PICK_ROWS = 24
+function ShowPick(group)
+  local build = CurrentBuild()
+  local members = build and NS.Raid.Members(build.id, group) or {}
+  local pick = pick_ui
+  if not pick then
+    pick = CreateFrame("Frame", "SpecSimPickFrame", ui, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    pick:SetFrameStrata("FULLSCREEN_DIALOG")
+    pick:EnableMouse(true)
+    if pick.SetBackdrop then
+      pick:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 },
+      })
+      pick:SetBackdropColor(0.07, 0.07, 0.09, 0.98)
+      pick:SetBackdropBorderColor(0.6, 0.5, 0.25, 1)
+    else
+      Fill(pick, 0.07, 0.07, 0.09, 0.98)
+    end
+    pick.title = Text(pick, "GameFontNormal", GOLD)
+    pick.title:SetPoint("TOPLEFT", 12, -10)
+    pick.hint = Text(pick, "GameFontDisableSmall")
+    pick.hint:SetPoint("TOPLEFT", 12, -28)
+    pick.hint:SetWidth(236)
+    pick.hint:SetText("Ticked ones count in the fight. Untick one to leave it out.")
+    local close = CreateFrame("Button", nil, pick, "UIPanelCloseButton")
+    close:SetPoint("TOPRIGHT", 0, 0)
+    pick.rows = {}
+    for i = 1, PICK_ROWS do
+      local box = CreateFrame("CheckButton", nil, pick, "UICheckButtonTemplate")
+      box:SetSize(22, 22)
+      box:SetPoint("TOPLEFT", 10, -52 - (i - 1) * 20)
+      box.label = Text(box, "GameFontHighlightSmall")
+      box.label:SetPoint("LEFT", box, "RIGHT", 2, 0)
+      box:SetScript("OnClick", function(self)
+        if self.key then db.raid_off[self.key] = not self:GetChecked() or nil end
+        Refresh()
+      end)
+      pick.rows[i] = box
+    end
+    pick.all = CreateFrame("Button", nil, pick, "UIPanelButtonTemplate")
+    pick.all:SetSize(110, 20)
+    pick.all:SetText("Tick all")
+    pick.all:SetScript("OnClick", function()
+      local b = CurrentBuild()
+      for _, m in ipairs(b and NS.Raid.Members(b.id, pick.group) or {}) do db.raid_off[m.key] = nil end
+      Refresh()
+    end)
+    pick.none = CreateFrame("Button", nil, pick, "UIPanelButtonTemplate")
+    pick.none:SetSize(110, 20)
+    pick.none:SetText("Untick all")
+    pick.none:SetScript("OnClick", function()
+      local b = CurrentBuild()
+      for _, m in ipairs(b and NS.Raid.Members(b.id, pick.group) or {}) do db.raid_off[m.key] = true end
+      Refresh()
+    end)
+    pick_ui = pick
+  end
+  pick.group = group
+  local label = group
+  for _, g in ipairs(NS.Raid.Groups) do if g.id == group then label = g.label end end
+  pick.title:SetText(label)
+  local shown = math.min(#members, PICK_ROWS)
+  for i, box in ipairs(pick.rows) do
+    local m = members[i]
+    if m then
+      box.key = m.key
+      box.label:SetText(m.label)
+      box:SetChecked(not db.raid_off[m.key])
+      box:Show()
+    else
+      box.key = nil
+      box:Hide()
+    end
+  end
+  pick:SetSize(260, 52 + shown * 20 + 36)
+  pick:ClearAllPoints()
+  pick:SetPoint("TOPLEFT", ui, "TOPLEFT", LEFT + LEFT_W + 6, -80)
+  pick.all:ClearAllPoints()
+  pick.all:SetPoint("BOTTOMLEFT", 12, 10)
+  pick.none:ClearAllPoints()
+  pick.none:SetPoint("LEFT", pick.all, "RIGHT", 8, 0)
+  pick:Show()
+end
+
 local function Check(label, title, body, on_click)
   local box = CreateFrame("CheckButton", nil, ui, "UICheckButtonTemplate")
   box:SetSize(24, 24)
@@ -585,7 +685,17 @@ local function Build()
     function(on) db.my_talents = on end)
   ui.raid = {}
   for _, g in ipairs(NS.Raid.Groups) do
-    ui.raid[g.id] = Check(g.label, g.label, g.tip, function(on) db.raid[g.id] = on end)
+    local box = Check(g.label, g.label, g.tip, function(on) db.raid[g.id] = on end)
+    box.plain_label = g.label
+    box.choose = CreateFrame("Button", nil, box, "UIPanelButtonTemplate")
+    box.choose:SetSize(70, 20)
+    box.choose:SetPoint("LEFT", box, "LEFT", LEFT_W - 74, 0)
+    box.choose:SetText("Choose")
+    box.choose:SetScript("OnClick", function()
+      if pick_ui and pick_ui:IsShown() and pick_ui.group == g.id then pick_ui:Hide() else ShowPick(g.id) end
+    end)
+    Tip(box.choose, g.label, "Opens the list of this group, to leave single ones out of the fight.")
+    ui.raid[g.id] = box
   end
   ui.run = CreateFrame("Button", nil, ui, "UIPanelButtonTemplate")
   ui.run:SetSize(76, 24)
@@ -763,6 +873,7 @@ loader:SetScript("OnEvent", function(_, _, name)
     if db[k] == nil then db[k] = v end
   end
   if type(db.raid) ~= "table" then db.raid = {} end
+  if type(db.raid_off) ~= "table" then db.raid_off = {} end
   for _, g in ipairs(NS.Raid.Groups) do
     if db.raid[g.id] == nil then db.raid[g.id] = true end
   end

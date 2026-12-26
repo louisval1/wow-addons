@@ -24,6 +24,21 @@ local choices = {
   { "nodebuffs", { debuffs = false } },
   { "none", { buffs = false, consumables = false, debuffs = false } },
 }
+-- SINGLES=1: every buff, consumable and debuff left out on its own instead, then two pairs
+if os.getenv("SINGLES") then
+  choices = {}
+  local by_group = {}
+  for _, g in ipairs(NS.Raid.Groups) do
+    by_group[g.id] = NS.Raid.Members(build_id, g.id)
+    for _, m in ipairs(by_group[g.id]) do choices[#choices + 1] = { "single:" .. m.key, { off = { [m.key] = true } } } end
+  end
+  for _, g in ipairs({ "debuffs", "buffs" }) do
+    local l = by_group[g]
+    if #l >= 2 then
+      choices[#choices + 1] = { "pair:" .. l[1].key .. "+" .. l[#l].key, { off = { [l[1].key] = true, [l[#l].key] = true } } }
+    end
+  end
+end
 for _, c in ipairs(choices) do
   local data = NS.Data[build_id]()
   NS.Raid.Apply(data, build, c[2], nil)
