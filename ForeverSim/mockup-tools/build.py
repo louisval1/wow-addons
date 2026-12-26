@@ -112,13 +112,13 @@ css="""body{font-family:'Alegreya Sans';color:#efe6d2;font-size:15px}
 .dum{left:5px;top:150px;width:280px;height:420px;background:url(art/a/dummy.png) center/contain no-repeat}
 .num{font:900 84px/0.9 Londrina;color:#efe6d2;letter-spacing:.5px}
 h2{font:900 23px/1 Londrina;letter-spacing:.3px;color:#e3be62}
-.p{left:290px;top:0;width:518px;height:632px;background:linear-gradient(#1c2b3a99,#1c2b3a99),url(art/a/panel.png) center/112% 106%}
+.p{left:290px;top:0;width:518px;height:632px;background:linear-gradient(#20303f,#1a2734)}
 .sub{color:#b9c2c6}.bar{height:14px;background:#101821;border-radius:3px;flex:1;overflow:hidden}.bar u{display:block;height:100%;background:#aad372;border-radius:3px}
 .btn{background:url(art/a/button.png) center/100% 100%;display:grid;place-items:center;font:900 25px Londrina;color:#fff6e4;z-index:3}
 .tg{background:#101821cc;border-radius:6px;padding:8px 10px;width:148px}.ck{width:17px;height:17px;border-radius:4px;background:#e3be62;color:#18222e;display:grid;place-items:center;font:900 13px Hanken}
 .lk{color:#e3be62;font-weight:700}
 .tab{font:900 19px Londrina;color:#efe6d2;padding:7px 15px;border-radius:6px;background:#101821cc}.tab.on{background:#e3be62;color:#18222e}
-.d{left:818px;top:44px;width:438px;height:592px;border-radius:0 10px 10px 0;overflow:hidden;box-shadow:0 10px 30px #0008;background:linear-gradient(#1c2b3a99,#1c2b3a99),url(art/a/panel.png) center/125% 106%}
+.d{left:818px;top:44px;width:438px;height:592px;border-radius:0 10px 10px 0;overflow:hidden;box-shadow:0 10px 30px #0008;background:linear-gradient(#20303f,#1a2734)}
 .sl{height:44px;padding:0 9px;gap:9px;border-radius:6px}.sl.on{background:#e3be62;color:#18222e}
 """
 s,i=gear(lambda a,b,c,p,n:f'<div class="row sl {"on" if a=="Ranged" else ""}">{ic(c,32,5)}<div><div style="font-size:12.5px;opacity:.75;line-height:1.05">{a}</div><div style="width:138px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:{700 if p else 500};color:{"inherit" if a=="Ranged" else CLS if p else "inherit"}">{b}</div></div></div>',
