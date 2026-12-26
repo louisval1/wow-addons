@@ -215,3 +215,7 @@ def board(d,bg,rim,dark):
 board("a","#2b3a4a","#e3be62","radial-gradient(circle at 25% 40%,#3b5064,#18222e)")
 board("b","#0e2f33","#b08045","radial-gradient(circle at 25% 40%,#1d5a5c,#0b2629)")
 board("c","#5b1f27","#d2a24a","radial-gradient(circle at 25% 40%,#5b1f27,#211d20)")
+
+# the seven backgrounds, with the Clean lettering
+h=open("a2-4.html").read()
+for n in range(1,8): open(f"bg-{n}.html","w").write(h.replace("art/a/yard.png",f"art/bg/{n}.png"))
