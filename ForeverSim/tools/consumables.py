@@ -70,9 +70,40 @@ def printed(row, stats):
     return out
 
 
-def note(stats, measured=None):
-    """measured: the stats as measured, when `stats` holds the item's own numbers instead."""
+RAW_NAMES = {0: "strength", 1: "agility", 2: "stamina", 3: "intellect", 16: "spirit", 4: "healing", 5: "spell damage",
+             17: "attack power", 18: "ranged attack power"}
+RAW_ORDER = [0, 1, 2, 3, 16, 17, 18, 5, 4, 21]
+
+
+def raw_note(row):
+    """The note straight from the item's own stat row, as its tooltip reads, when every stat in
+    it is one of the plain ones. None otherwise (flasks with a rule of their own, mana food)."""
+    if "Flask" in (row.get("type") or ""):
+        return None
+    have = {i: v for i, v in enumerate(row.get("stats") or []) if v}
+    if not have or not set(have) <= set(RAW_ORDER):
+        return None
+    if 17 in have and have.get(18) == have[17]:
+        have.pop(18)
+    return ", ".join("+%g%% crit" % round(have[i] / 14.0, 1) if i == 21 else "%+g %s" % (have[i], RAW_NAMES[i])
+                     for i in RAW_ORDER if i in have)
+
+
+def note(stats, measured=None, raw=None):
+    """measured: the stats as measured, when `stats` holds the item's own numbers instead.
+    raw: the item's own stat row, when known. Attack power that is not in it comes from a main
+    stat (a Hunter's Intellect) and is not printed as if the item gave it."""
     measured = measured or stats
+    if raw is not None and any(abs(stats.get(k, 0)) > 1e-9 for k in MAIN):
+        own = lambda *places: any(len(raw) > i and raw[i] for i in places)
+        follows = {"AttackPower": (17, 18), "RangedAttackPower": (17, 18), "SpellDamage": (5,), "HealingPower": (4,)}
+        stats = {k: v for k, v in stats.items() if k not in follows or own(*follows[k])}
+        if own(21):
+            # crit rating on the item (14 a percent): print that, not the measured crit with the
+            # main stat's share in it; it counts for spells too, so one number says it
+            stats = {k: v for k, v in stats.items() if k != "SpellCritPercent"}
+            stats["PhysicalCritPercent"] = round(raw[21] / 14.0, 1)
+            stats["MeleeCritRating"] = raw[21]
     has_main = any(abs(stats.get(k, 0)) > 1e-9 for k in MAIN)
     rated = {"PhysicalCritPercent": "MeleeCritRating", "SpellCritPercent": "SpellCritRating"}
     parts = []
@@ -158,7 +189,7 @@ for name in sorted(os.listdir(REQUESTS)):
                     continue
             elif not (o.get("stats") or o.get("mana")) and c["id"] != std_id:
                 continue   # gives this build nothing the fight reads
-            o["note"] = note(printed(c, o.get("stats", {})), o.get("stats", {}))
+            o["note"] = raw_note(c) or note(printed(c, o.get("stats", {})), o.get("stats", {}), c.get("stats"))
             if key not in BUNDLED:
                 if base_ids is None:
                     base_ids = aura_ids(r0, build + "-wo")

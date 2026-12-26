@@ -176,12 +176,12 @@ local function ShowRanking()
     rows[#rows + 1] = {
       name = (b and b.name or x.build) .. (x.build == db.build and "  (yours)" or ""),
       icon = "Interface\\Icons\\INV_Misc_Dice_01", share = top > 0 and x.dps / top or 0,
-      value = string.format("%.0f DPS", x.dps),
+      value = string.format("%.0f", x.dps),
     }
   end
   ui.card2:Hide()
   ui.card1:SetHeight(44 + math.max(3, #rows) * SPELL_H)
-  ShowRows(rows, "Your damage builds, ranked on your gear")
+  ShowRows(rows, "Your damage builds, ranked by DPS on your gear")
   ui.empty:Hide()
   ui.dps:SetText("Ranking")
   ui.unit:SetText("")
@@ -207,6 +207,8 @@ local function ShowResult(result)
     ui.detail:SetText("Press Run to simulate your character in this spec.")
     ui.notes:SetText("")
     ShowRows({}, spell_header, PlaceCards(6, 2))
+    ui.empty:SetText((build and build.role == "healer") and "Where the healing comes from shows here after a run."
+      or "Where the damage comes from shows here after a run.")
     HideStats()
     ui.empty2:Show()
     return
@@ -266,7 +268,9 @@ local function ShowResult(result)
       row.name:SetText(w.label)
       local color = w.value > w.err * 2 and W.GOOD or C.sub
       row.value:SetTextColor(color[1], color[2], color[3])
-      row.value:SetText(string.format("%+.2f %s per %s", w.value, unit, w.unit))
+      -- a value smaller than the run's own noise is not a gain or a loss: say so instead of a number
+      local unclear = math.abs(w.value) <= w.err * 2
+      row.value:SetText(unclear and "no clear gain" or string.format("%+.2f %s per %s", w.value, unit, w.unit))
       if tank and w.dtps and listed[i] and listed[i].key == w.key and listed[i].defense then
         -- a defensive stat: what counts is the damage it takes off the boss's swings
         local c = w.dtps < 0 and W.GOOD or C.sub
@@ -275,6 +279,8 @@ local function ShowResult(result)
         row.ratio:SetText("")
       elseif tank and w.dtps then
         row.ratio:SetText(string.format("%+.2f damage taken", w.dtps))
+      elseif unclear then
+        row.ratio:SetText("")
       elseif top > 0 and w.label:lower() ~= top_name then
         row.ratio:SetText(string.format(w.unit == "point" and "%.2f %s" or "%.0f %s", w.value / top, top_name))
       else
@@ -377,7 +383,10 @@ function Refresh(status)
     local standard = 0
     for _, m in ipairs(members) do if not m.extra then standard = standard + 1 end end
     local sub = (standard - left_out + added) .. " on"
-    if changed > 0 then sub = sub .. ", " .. changed .. " changed" end
+    -- the box is narrow: a group that differs from the standard set shows its count in the
+    -- accent colour, and the Choose panel says what differs
+    local differs = changed > 0 or left_out > 0 or added > 0
+    row.sub:SetTextColor(unpack((differs and db.raid[id]) and C.accent or C.sub))
     row.sub:SetText(db.raid[id] and sub or "off")
     row.choose:Enable2(db.raid[id] and #members > 0)
     row.choose:Paint()
@@ -488,7 +497,18 @@ local function Done(job)
   if #(job.unbound or {}) > 0 then
     Print("some effects of this character are not simulated yet: " .. table.concat(job.unbound, ", ") .. ".")
   end
-  NS.History.Add(job.build, { label = "What you wear", value = job.dps, err = job.err, kind = "run",
+  -- a run with another setup than the standard one says so, to tell the lines of the history apart
+  local changed = 0
+  for _, t in ipairs({ db.raid_off, db.raid_extra, db.raid_choice }) do
+    for _ in pairs(t or {}) do changed = changed + 1 end
+  end
+  for _, g in ipairs(NS.Raid.Groups) do
+    if db.raid[g.id] == false then changed = changed + 1 end
+  end
+  local label = "What you wear"
+  if changed > 0 then label = label .. string.format(", %d setup change%s", changed, changed == 1 and "" or "s") end
+  if (job.fight_seconds or 180) == 120 then label = label .. ", 2 minutes" end
+  NS.History.Add(job.build, { label = label, value = job.dps, err = job.err, kind = "run",
     detail = (talents and ("Talents: " .. talents .. ". ") or "") .. "Raid: " .. tostring(db.results[job.build].raid) .. "." })
   view = "result"
   Refresh(string.format("Done in %.0f seconds (%.1f ms per fight).", job.elapsed, job.cpu / math.max(1, job.done)))
@@ -642,8 +662,21 @@ function ShowPick(group)
   local rows, title, hint = PickRows(group, build)
   ui.drawer.title:SetText(title)
   p.hint:SetText(hint)
+  -- a list longer than the panel scrolls; a list just opened starts where its ticked choice is
+  local view = group .. "/" .. tostring(pick.kind)
+  if pick.view ~= view then
+    pick.view, pick.offset = view, 0
+    if pick.kind then
+      for i, r in ipairs(rows) do
+        if r.on and i > PICK_ROWS then pick.offset = i - PICK_ROWS end
+      end
+    end
+  end
+  pick.offset = math.max(0, math.min(pick.offset or 0, #rows - PICK_ROWS))
+  pick.total = #rows
+  p.scroll:Set(pick.offset, PICK_ROWS, #rows)
   for i, line in ipairs(p.rows) do
-    local r = rows[i]
+    local r = rows[pick.offset + i]
     line.row = r or false
     if r then
       line.check:SetLabel(r.text)
@@ -704,7 +737,7 @@ local function BuildPick(parent, width)
     line.check:SetPoint("LEFT")
     line.note = W.Text(line, 11, C.sub)
     line.note:SetPoint("LEFT", 256, 0)
-    line.note:SetWidth(width - 256 - 70)
+    line.note:SetWidth(width - 256 - 82)
     line.note:SetWordWrap(false)
     line.change = W.Button(line, "Change", 62, "plain", function()
       if line.row and line.row.kind then
@@ -713,11 +746,19 @@ local function BuildPick(parent, width)
       end
     end)
     line.change:SetHeight(20)
-    line.change:SetPoint("RIGHT")
+    line.change:SetPoint("RIGHT", -12, 0)
     W.SetFont(line.change.label, 11, true)
     line:Hide()
     p.rows[i] = line
   end
+  local function scroll_to(at)
+    pick.offset = math.max(0, math.min(at, (pick.total or 0) - PICK_ROWS))
+    if pick.group then ShowPick(pick.group) end
+  end
+  p.scroll = W.ScrollBar(p, PICK_ROWS * PICK_H, scroll_to)
+  p.scroll:SetPoint("TOPRIGHT", 2, -84)
+  p:EnableMouseWheel(true)
+  p:SetScript("OnMouseWheel", function(_, delta) scroll_to((pick.offset or 0) - delta * 3) end)
   local function all(off)
     local b = CurrentBuild()
     for _, m in ipairs(b and NS.Raid.Members(b.id, pick.group) or {}) do
@@ -1409,6 +1450,8 @@ SlashCmdList.SPECSIM = function(msg)
     Print("build " .. tostring(db.build) .. ", class " .. tostring(NS.player_class))
     for _, line in ipairs(NS.Talents.Debug(db.build)) do Print(line) end
     if NS.Compare and NS.Compare.Debug then NS.Compare.Debug() end
+    local engineer = NS.Raid.Engineer()
+    Print("engineering: " .. ((engineer == true and "yes") or (engineer == false and "no") or "the game did not say, so explosives stay as the build has them"))
   elseif cmd == "minimap" then
     db.minimap_hidden = not db.minimap_hidden or nil
     PlaceMinimapButton()

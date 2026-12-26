@@ -1,4 +1,4 @@
-Forever-Sim 0.1.0-dev24 (test build)
+Forever-Sim 0.1.0-dev25 (test build)
 ================================
 
 Simulates your character inside the game, in the background, a few milliseconds per frame.

@@ -93,6 +93,8 @@ local THEIRS = {
 }
 -- What a WoWSims rotation casts itself, so its export does not list it.
 local OWN = { huntersMark = true }
+-- Yes-or-no consumables of this addon that the export lists as an item id.
+local AS_ITEM = { goblinSapper = 10646 }
 
 local function on(v)
   return v == true or (type(v) == "number" and v > 0) or (type(v) == "string" and v ~= "" and not v:find("Unknown") and not v:find("None"))
@@ -162,8 +164,9 @@ function Import.Apply(text, build, db)
   for _, m in ipairs(NS.Raid.Members(build.id, "consumables")) do
     if not kind_keys[m.key] and not m.extra then
       -- a consumable without a choice of its own (a yes or no in the export)
-      local is_on = on(cons[m.key])
+      local is_on = on(cons[m.key]) or (AS_ITEM[m.key] and have[AS_ITEM[m.key]]) or false
       if type(cons[m.key]) == "number" then used[cons[m.key]] = true end
+      if AS_ITEM[m.key] and have[AS_ITEM[m.key]] then used[AS_ITEM[m.key]] = true end
       off[m.key] = (not is_on) or nil
       if is_on then counts.consumables = counts.consumables + 1 end
     end

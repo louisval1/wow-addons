@@ -43,10 +43,28 @@ function Armory.Item(class, id)
   return by_id[class] and by_id[class][id] or nil
 end
 
-local function fits(item, slot, class)
+-- Whether a build fights with a weapon in each hand. A two-hander cannot stand in for that
+-- (the run would be refused), so such builds are not offered two-handers.
+local two_hands = {}
+local function fights_with_two(build_id)
+  if two_hands[build_id] == nil then
+    local make = NS.Data and NS.Data[build_id]
+    local ok, data = pcall(function() return make and make() end)
+    local m = ok and data and data.melee
+    local off = m and m.off_hand
+    two_hands[build_id] = (m and m.dual_wielding and type(off) == "table" and next(off) ~= nil) and true or false
+  end
+  return two_hands[build_id]
+end
+
+local function fits(item, slot, class, build_id)
   local kind = item[3]
   for _, s in ipairs(SLOTS) do
     if s[1] == slot then
+      if kind == "two" and build_id and fights_with_two(build_id) then
+        local build = NS.FindBuild(build_id)
+        if not (build and build.ranged) then return false end
+      end
       if s[3][kind] then return true end
       return slot == 17 and kind == "one" and DUAL_WIELD[class] == true
     end
@@ -140,7 +158,7 @@ function Armory.Candidates(slot, build, filter)
   -- the list holds items of later phases too: the player says how high the game goes for now
   local cap = NS.db and tonumber(NS.db.gear_cap) or nil
   for _, item in ipairs(items) do
-    if item[1] ~= worn and fits(item, slot, build.class) and (not filter or item[2]:lower():find(filter, 1, true))
+    if item[1] ~= worn and fits(item, slot, build.class, build.id) and (not filter or item[2]:lower():find(filter, 1, true))
       and in_game(item[1]) and (not cap or item[4] <= cap) then
       local row = { item = item }
       if weights then

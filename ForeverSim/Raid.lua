@@ -123,8 +123,26 @@ end
 
 -- Whether you are an engineer: true, false, or nil when the game does not say.
 -- 202 is the game's number for Engineering.
+-- Engineering's own spells, Apprentice to Artisan: a second way to ask, for a client without the
+-- profession calls.
+local ENGINEERING = { 4036, 4037, 4038, 12656 }
+local function knows_engineering()
+  local ask = (C_SpellBook and C_SpellBook.IsSpellKnown) or rawget(_G, "IsPlayerSpell") or rawget(_G, "IsSpellKnown")
+  if type(ask) ~= "function" then return nil end
+  local answered = false
+  for _, id in ipairs(ENGINEERING) do
+    local ok, known = pcall(ask, id)
+    if ok and known ~= nil then
+      answered = true
+      if known then return true end
+    end
+  end
+  if answered then return false end
+  return nil
+end
+
 function Raid.Engineer()
-  if type(GetProfessions) ~= "function" or type(GetProfessionInfo) ~= "function" then return nil end
+  if type(GetProfessions) ~= "function" or type(GetProfessionInfo) ~= "function" then return knows_engineering() end
   local ok, first, second = pcall(GetProfessions)
   if not ok then return nil end
   local answered = false
@@ -138,8 +156,8 @@ function Raid.Engineer()
     end
   end
   -- no profession at all is a clear answer too, but only when the call itself worked
-  if answered or (first == nil and second == nil) then return false end
-  return nil
+  if answered then return false end
+  return knows_engineering()
 end
 
 local function spell_name(id)

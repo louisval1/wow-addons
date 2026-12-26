@@ -57,6 +57,18 @@ local function refresh()
     end
   end
 end
+local refresh_raw, sheet_broken = refresh, false
+refresh = function()
+  if sheet_broken then return end
+  local ok, err = pcall(refresh_raw)
+  if not ok then
+    sheet_broken = true
+    local chat = DEFAULT_CHAT_FRAME
+    if chat and chat.AddMessage then
+      chat:AddMessage("|cfff2d27aForever-Sim|r: the item values on the character sheet met an error and are off until you reload. Please report this line: " .. tostring(err))
+    end
+  end
+end
 NS.SheetRefresh = refresh
 
 local loader = CreateFrame("Frame")

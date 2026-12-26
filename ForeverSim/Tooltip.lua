@@ -105,7 +105,7 @@ local function item_value(link, weights, sheet, weapon_slot)
 end
 NS.ItemValue = item_value
 
-local function on_item(tip)
+local function on_item_raw(tip)
   local db = NS.db
   if not db or not db.tooltip then return end
   local result = db.results and db.results[db.build]
@@ -189,6 +189,21 @@ local function on_item(tip)
     tip:AddLine("Forever-Sim: its special effect is not in that number. Shift + right-click the item to simulate it.", 0.62, 0.62, 0.62)
   end
   tip:Show()
+end
+
+-- The game calls this on every item tooltip, so a fault here would repeat on every hover:
+-- the first one is reported once in chat and the tooltip line is then left out until a reload.
+local broken = false
+local function on_item(tip)
+  if broken then return end
+  local ok, err = pcall(on_item_raw, tip)
+  if not ok then
+    broken = true
+    local chat = DEFAULT_CHAT_FRAME
+    if chat and chat.AddMessage then
+      chat:AddMessage("|cfff2d27aForever-Sim|r: the tooltip line met an error and is off until you reload. Please report this line: " .. tostring(err))
+    end
+  end
 end
 
 local function hook(tip)

@@ -106,6 +106,11 @@ for cls in sorted(CLASSES):
             if int(index) in STATS and value:
                 name, per = STATS[int(index)]
                 stats[name] = stats.get(name, 0) + value / per
+        # developer leftovers in the game's data, which no player can own: placeholder names
+        # ("[TMP] ...", "[DNT] ...") and test items with an absurd stat (15% crit on a dagger)
+        if item["name"].startswith("[") or any(
+                "Percent" in k and v >= 5 and not k.startswith(("Block", "Dodge", "Parry")) for k, v in stats.items()):
+            continue
         parts = ["%d" % item["id"], lua(item["name"]), lua(where), "%d" % option["ilvl"],
                  "{" + ",".join("%s=%s" % (k, lua(float(v))) for k, v in sorted(stats.items())) + "}"]
         if option.get("weapon_damage_max") and item.get("weapon_speed"):
