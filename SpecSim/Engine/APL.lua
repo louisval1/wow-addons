@@ -521,6 +521,7 @@ function APL.compile(F, rotation)
       elseif a.move then
         local n = compile(F, a.move.rangeFromTarget)
         item = { kind = "move", range = n and as(n, "float") or function() return 0 end }
+        F.rotation_has_move = true
       end
     end
     if item then

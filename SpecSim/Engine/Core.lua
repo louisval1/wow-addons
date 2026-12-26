@@ -1178,7 +1178,10 @@ function Fight:do_next_action()
   end
   self.in_rotation = false
   if P.rotation_timer <= self.now then
-    self:wait_until(self.now + self.reaction)
+    -- with nothing to do, wake up when the global cooldown ends (a rotation that walks keeps looking)
+    local nxt = self.now + self.reaction
+    if not P.moving and not self.rotation_has_move and P.gcd > nxt then nxt = P.gcd end
+    self:wait_until(nxt)
   end
 end
 
@@ -1614,7 +1617,20 @@ function Fight:run_one()
     local ev = heap[1]
     local next_t = ev and ev.t or INF
     local auto_t = self.auto_min or INF
-    if auto_t <= next_t and auto_t ~= INF then
+    -- A fading buff is noticed at the next energy tick, not only at the next cast or swing.
+    local tick_t = INF
+    local exp_t = self.min_expire
+    if exp_t < next_t and exp_t < auto_t and self.energy_next ~= INF then
+      tick_t = self.energy_next
+      if tick_t < exp_t then
+        local dur = self.energy_tick
+        tick_t = tick_t + math.ceil((exp_t - tick_t) / dur) * dur
+      end
+    end
+    if tick_t <= next_t and tick_t < auto_t then
+      if tick_t > duration then break end
+      self:advance_to(tick_t)
+    elseif auto_t <= next_t and auto_t ~= INF then
       if auto_t > duration then break end
       if auto_t > self.now then self:advance_to(auto_t) end
       self:advance_autos()
