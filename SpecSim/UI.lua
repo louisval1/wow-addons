@@ -685,7 +685,7 @@ SlashCmdList.SPECSIM = function(msg)
     if NS.SheetRefresh then NS.SheetRefresh() end
   elseif cmd == "debug" then
     Print("build " .. tostring(db.build) .. ", class " .. tostring(NS.player_class))
-    for _, line in ipairs(NS.Talents.Debug()) do Print(line) end
+    for _, line in ipairs(NS.Talents.Debug(db.build)) do Print(line) end
   elseif cmd == "click" then
     Flip("click", "comparing an item with Shift + right-click is")
   else

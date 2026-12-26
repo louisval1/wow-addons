@@ -26,7 +26,8 @@ function Talents.Table(build_id)
 end
 
 local function plain(name)
-  return (tostring(name):lower():gsub("[^%a%d]+", "_"):gsub("^_", ""):gsub("_$", ""))
+  -- "Hunter's Mark" and hunters_mark are the same talent
+  return (tostring(name):lower():gsub("['\226\128\153]", ""):gsub("[^%a%d]+", "_"):gsub("^_", ""):gsub("_$", ""))
 end
 
 -- The talents on the character: { { { name =, rank =, tier =, column = }, ... } per tree }, in the
@@ -46,7 +47,82 @@ local function talent_at(tab, i)
   end
 end
 
-function Talents.Read()
+-- Forever keeps talents as one "trait" tree per class, with one group of nodes for each of the
+-- three trees on the talent window. Returns the trees and a few facts for /specsim debug.
+local function read_traits(facts)
+  local S, T = C_SpecializationInfo, C_Traits
+  if not (S and T and T.GetConfigInfo and T.GetTreeNodes and T.GetNodeInfo) then
+    facts[#facts + 1] = "no trait functions"
+    return nil
+  end
+  local function call(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, a = pcall(fn, ...)
+    if ok then return a end
+  end
+  local spec_group = call(S.GetActiveSpecGroup) or 1
+  local config = call(S.GetCombatConfigIDForSpecGroup, spec_group)
+  if not config and C_ClassTalents then config = call(C_ClassTalents.GetActiveConfigID) end
+  facts[#facts + 1] = "spec group " .. tostring(spec_group) .. ", config " .. tostring(config)
+  if not config then return nil end
+  local info = call(T.GetConfigInfo, config)
+  local tree_id = info and info.treeIDs and info.treeIDs[1]
+  facts[#facts + 1] = "tree " .. tostring(tree_id)
+  if not tree_id then return nil end
+  -- the groups that have a header on the talent window are the three trees, left to right
+  local tab_of, trees, labels = {}, {}, {}
+  for i, d in ipairs(call(T.GetGroupDisplayInfoByTreeID, tree_id) or {}) do
+    if d.groupID then
+      tab_of[d.groupID] = i
+      trees[i] = {}
+      labels[i] = tostring(d.displayName or d.groupID)
+    end
+  end
+  facts[#facts + 1] = #trees .. " groups: " .. table.concat(labels, ", ")
+  local nodes = call(T.GetTreeNodes, tree_id) or {}
+  local loose = 0
+  for _, node_id in ipairs(nodes) do
+    local node = call(T.GetNodeInfo, config, node_id)
+    if node and node.ID and node.ID ~= 0 and node.isVisible ~= false then
+      local tab
+      for _, g in ipairs(node.groupIDs or {}) do tab = tab or tab_of[g] end
+      local entry = (node.activeEntry and node.activeEntry.entryID) or (node.entryIDs and node.entryIDs[1])
+      local e = entry and call(T.GetEntryInfo, config, entry)
+      local def = e and e.definitionID and call(T.GetDefinitionInfo, e.definitionID)
+      local name = def and def.overrideName
+      local spell = def and (def.spellID or def.overriddenSpellID)
+      if (not name or name == "") and spell then
+        name = (C_Spell and call(C_Spell.GetSpellName, spell)) or call(GetSpellInfo, spell)
+      end
+      if not tab then
+        if #trees == 0 then tab = 1 trees[1] = trees[1] or {} else loose = loose + 1 end
+      end
+      if tab then
+        local list = trees[tab]
+        list[#list + 1] = {
+          name = name or ("node " .. node_id), rank = tonumber(node.ranksPurchased or node.activeRank) or 0,
+          tier = tonumber(node.posY) or 0, column = tonumber(node.posX) or 0,
+        }
+      end
+    end
+  end
+  facts[#facts + 1] = #nodes .. " nodes" .. (loose > 0 and (", " .. loose .. " in no group") or "")
+  local total = 0
+  for _, list in ipairs(trees) do
+    total = total + #list
+    table.sort(list, function(a, b)
+      if a.tier ~= b.tier then return a.tier < b.tier end
+      return a.column < b.column
+    end)
+  end
+  if total == 0 then return nil end
+  return trees
+end
+
+function Talents.Read(facts)
+  facts = facts or {}
+  local traits = read_traits(facts)
+  if traits then return traits end
   local tabs = type(GetNumTalentTabs) == "function" and GetNumTalentTabs() or nil
   if type(tabs) ~= "number" or tabs < 1 then tabs = 3 end   -- every class has three trees
   local trees, total = {}, 0
@@ -74,22 +150,38 @@ function Talents.Read()
 end
 
 -- For /specsim debug: what the game answers when asked for talents, in a few chat lines.
-function Talents.Debug()
+function Talents.Debug(build_id)
   local lines = {}
   local C = C_SpecializationInfo
-  lines[1] = string.format("talent functions: GetNumTalentTabs %s, GetNumTalents %s, GetTalentInfo %s, C_SpecializationInfo.GetTalentInfo %s",
-    type(GetNumTalentTabs), type(GetNumTalents), type(GetTalentInfo), C and type(C.GetTalentInfo) or "no C_SpecializationInfo")
-  local trees = Talents.Read()
+  lines[1] = string.format("talent functions: GetTalentInfo %s, C_SpecializationInfo.GetTalentInfo %s, C_Traits %s",
+    type(GetTalentInfo), C and type(C.GetTalentInfo) or "none", type(C_Traits))
+  local facts = {}
+  local trees = Talents.Read(facts)
+  if #facts > 0 then lines[#lines + 1] = table.concat(facts, "; ") end
   if not trees then
-    lines[2] = "no talents could be read"
-  else
-    for tab, list in ipairs(trees) do
-      local points = 0
-      for _, x in ipairs(list) do points = points + x.rank end
-      local first = list[1]
-      lines[#lines + 1] = string.format("tree %d: %d talents, %d points, first is %s (row %d, column %d)",
-        tab, #list, points, first and tostring(first.name) or "none", first and first.tier or 0, first and first.column or 0)
+    lines[#lines + 1] = "no talents could be read"
+    return lines
+  end
+  for tab, list in ipairs(trees) do
+    local points, names = 0, {}
+    for i, x in ipairs(list) do
+      points = points + x.rank
+      if i <= 3 then names[#names + 1] = tostring(x.name) .. " " .. x.rank end
     end
+    lines[#lines + 1] = string.format("tree %d: %d talents, %d points, starts %s", tab, #list, points, table.concat(names, ", "))
+  end
+  local plan, why, unknown = Talents.Plan(build_id, trees)
+  if plan then
+    lines[#lines + 1] = "matched: " .. #plan.keys .. " talents differ from the standard build, " .. plan.points .. " points counted"
+      .. (plan.by_place and " (by place, not by name)" or "")
+  else
+    lines[#lines + 1] = "not matched: " .. tostring(why)
+  end
+  unknown = unknown or (plan and plan.unknown)
+  if unknown and #unknown > 0 then
+    local some = {}
+    for i = 1, math.min(#unknown, 8) do some[i] = unknown[i] end
+    lines[#lines + 1] = #unknown .. " names this version expects but did not find: " .. table.concat(some, ", ")
   end
   return lines
 end
@@ -100,28 +192,41 @@ function Talents.Plan(build_id, mine)
   local data = Talents.Table(build_id)
   if not data then return nil, "the talent tables for this build are not installed" end
   if not mine then return nil, "your talents could not be read from the game (type /specsim debug and send me the lines)" end
+  -- By name where the client speaks English: the game's trees need not come in the same order
+  -- or hold the same number of talents as the ones this version knows.
+  local by_name = {}
+  for t, have in ipairs(mine) do
+    for _, x in ipairs(have) do by_name[plain(x.name)] = by_name[plain(x.name)] or x end
+  end
+  local unknown, known = {}, 0
+  for _, tree in ipairs(data.trees) do
+    for _, x in ipairs(tree) do
+      if not x.name:find("^talent_%d") then
+        if by_name[x.name] then known = known + 1 else unknown[#unknown + 1] = x.name end
+      end
+    end
+  end
+  local named = known > 0 and #unknown <= known / 10   -- a few renamed talents do not spoil it
+  local same_shape = true
+  for t, tree in ipairs(data.trees) do
+    if not mine[t] or #mine[t] ~= #tree then same_shape = false end
+  end
+  if not named and not same_shape then
+    return nil, "your talent trees are laid out differently from the ones this version knows (type /specsim debug and send me the lines)", unknown
+  end
   local keys, points = {}, 0
   for t, tree in ipairs(data.trees) do
-    local have = mine[t]
-    if not have or #have ~= #tree then
-      return nil, "your talent trees are laid out differently from the ones this version knows"
-    end
-    -- by name where the client speaks English and every name is known, by position otherwise
-    local by_name = {}
-    for _, x in ipairs(have) do by_name[plain(x.name)] = x end
-    local named = true
-    for _, x in ipairs(tree) do
-      if not by_name[x.name] and not x.name:find("^talent_%d") then named = false end
-    end
     for k, x in ipairs(tree) do
-      local m = (named and by_name[x.name]) or have[k]
-      local rank = m and m.rank or 0
+      local m
+      if named then m = by_name[x.name] end
+      if not m and same_shape then m = mine[t][k] end
+      local rank = m and m.rank or x.std   -- a talent that cannot be found stays as the build has it
       if rank > x.max then rank = x.max end
       points = points + rank
       if rank ~= x.std then keys[#keys + 1] = t .. "." .. k .. "." .. rank end
     end
   end
-  return { keys = keys, same = #keys == 0, points = points }
+  return { keys = keys, same = #keys == 0, points = points, by_place = not named, unknown = named and unknown or nil }
 end
 
 local function relocate(x, base)

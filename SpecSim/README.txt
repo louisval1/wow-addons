@@ -1,4 +1,4 @@
-SpecSim 0.1.0-dev7 (test build)
+SpecSim 0.1.0-dev8 (test build)
 ================================
 
 Simulates your character inside the game, in the background, a few milliseconds per frame.

@@ -97,7 +97,47 @@ if talent_string then
     local k = n - i + 1
     return "Talent " .. k, nil, math.floor((k - 1) / 4) + 1, (k - 1) % 4 + 1, tonumber(trees[tab]:sub(k, k)), 5
   end
-  if os.getenv("NEWAPI") then
+  if os.getenv("TRAITS") then
+    -- Forever: no talent calls at all, one trait tree with a group of nodes per talent tree. The
+    -- groups come in another order than the tables know, with one extra talent, and the names are
+    -- real ones (TRAITS=names file: one tree per line, names separated by commas).
+    local names = {}
+    for line in io.lines(os.getenv("TRAITS")) do
+      local row = {}
+      for name in line:gmatch("[^,]+") do row[#row + 1] = name end
+      names[#names + 1] = row
+    end
+    GetNumTalentTabs, GetNumTalents, GetTalentInfo = nil, nil, nil
+    local nodes, order = {}, { 3, 1, 2 }
+    for place, t in ipairs(order) do
+      for k = 1, #trees[t] do
+        nodes[#nodes + 1] = { ID = #nodes + 1, group = 100 + place, name = names[t][k],
+          rank = tonumber(trees[t]:sub(k, k)), posY = math.floor((k - 1) / 4) * 600, posX = ((k - 1) % 4) * 600 + place * 9000 }
+      end
+    end
+    nodes[#nodes + 1] = { ID = #nodes + 1, group = 101, name = "Something New", rank = 1, posY = 9000, posX = 0 }
+    C_SpecializationInfo = {
+      GetTalentInfo = function() return nil end,
+      GetActiveSpecGroup = function() return 1 end,
+      GetCombatConfigIDForSpecGroup = function() return 77 end,
+    }
+    C_Traits = {
+      GetConfigInfo = function(c) return c == 77 and { treeIDs = { 1485 } } or nil end,
+      GetGroupDisplayInfoByTreeID = function()
+        return { { groupID = 101, displayName = "Third" }, { groupID = 102, displayName = "First" }, { groupID = 103, displayName = "Second" } }
+      end,
+      GetTreeNodes = function() local ids = {} for i = #nodes, 1, -1 do ids[#ids + 1] = i end return ids end,
+      GetNodeInfo = function(_, id)
+        local n = nodes[id]
+        return { ID = n.ID, posX = n.posX, posY = n.posY, isVisible = true, ranksPurchased = n.rank, activeRank = n.rank,
+          maxRanks = 5, entryIDs = { 5000 + id }, groupIDs = { 1, n.group } }
+      end,
+      GetEntryInfo = function(_, entry) return { definitionID = entry + 1000 } end,
+      GetDefinitionInfo = function(def) return { spellID = def + 1000 } end,
+    }
+    C_Spell = C_Spell or {}
+    C_Spell.GetSpellName = function(spell) local n = nodes[spell - 7000] return n and n.name end
+  elseif os.getenv("NEWAPI") then
     -- a client that only has the newer call, and no way to ask how many trees or talents
     local old = GetTalentInfo
     GetNumTalentTabs, GetNumTalents, GetTalentInfo = nil, nil, nil
@@ -175,6 +215,9 @@ end
 print("GEAR " .. tostring(r.gear))
 for id, e in pairs(r.effects or {}) do print(string.format("  ITEM %d effect %+.1f +/- %.1f DPS", id, e.value, e.err * 2)) end
 print("TALENTS " .. tostring(r.talents))
+if os.getenv("TRAITS") then
+  for _, line in ipairs(NS.Talents.Debug(want_build)) do print("DEBUG " .. line) end
+end
 print("RAID " .. tostring(r.raid))
 if os.getenv("TRY") then
   HandleModifiedItemClick("|cffa335ee|Hitem:" .. os.getenv("TRY") .. ":0:0:0|h[Tried]|h|r")
