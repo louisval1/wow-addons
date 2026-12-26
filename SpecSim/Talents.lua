@@ -31,31 +31,67 @@ end
 
 -- The talents on the character: { { { name =, rank =, tier =, column = }, ... } per tree }, in the
 -- game's own order (row, then column), which is the order the records are written in.
+-- One talent by tree and place. Newer clients (Forever 1.60.1 on) answer through
+-- C_SpecializationInfo with one table; older ones through GetTalentInfo with a list.
+local function talent_at(tab, i)
+  local C = C_SpecializationInfo
+  if C and type(C.GetTalentInfo) == "function" then
+    local ok, t = pcall(C.GetTalentInfo, { specializationIndex = tab, talentIndex = i })
+    if ok and type(t) == "table" and t.name then return t.name, t.tier, t.column, t.rank end
+  end
+  if type(GetTalentInfo) == "function" then
+    local ok, name, _, tier, column, rank = pcall(GetTalentInfo, tab, i)
+    if ok and type(name) == "table" then return name.name, name.tier, name.column, name.rank end
+    if ok and name then return name, tier, column, rank end
+  end
+end
+
 function Talents.Read()
-  local tabs = type(GetNumTalentTabs) == "function" and GetNumTalentTabs() or 0
-  if not tabs or tabs < 1 then return nil end
-  local trees = {}
+  local tabs = type(GetNumTalentTabs) == "function" and GetNumTalentTabs() or nil
+  if type(tabs) ~= "number" or tabs < 1 then tabs = 3 end   -- every class has three trees
+  local trees, total = {}, 0
   for tab = 1, tabs do
     local list = {}
-    local count = type(GetNumTalents) == "function" and GetNumTalents(tab) or 0
-    for i = 1, count or 0 do
-      local ok, name, _, tier, column, rank = pcall(GetTalentInfo, tab, i)
-      if ok and type(name) == "table" then
-        -- newer clients hand back one table
-        local t = name
-        name, tier, column, rank = t.name, t.tier, t.column, t.rank
-      end
-      if ok and name then
+    local count = type(GetNumTalents) == "function" and GetNumTalents(tab) or nil
+    if type(count) ~= "number" or count < 1 then count = nil end
+    for i = 1, count or 40 do
+      local name, tier, column, rank = talent_at(tab, i)
+      if name then
         list[#list + 1] = { name = name, rank = tonumber(rank) or 0, tier = tonumber(tier) or 0, column = tonumber(column) or 0 }
+      elseif not count then
+        break   -- no count from the game: the first gap ends the tree
       end
     end
+    total = total + #list
     table.sort(list, function(a, b)
       if a.tier ~= b.tier then return a.tier < b.tier end
       return a.column < b.column
     end)
     trees[tab] = list
   end
+  if total == 0 then return nil end
   return trees
+end
+
+-- For /specsim debug: what the game answers when asked for talents, in a few chat lines.
+function Talents.Debug()
+  local lines = {}
+  local C = C_SpecializationInfo
+  lines[1] = string.format("talent functions: GetNumTalentTabs %s, GetNumTalents %s, GetTalentInfo %s, C_SpecializationInfo.GetTalentInfo %s",
+    type(GetNumTalentTabs), type(GetNumTalents), type(GetTalentInfo), C and type(C.GetTalentInfo) or "no C_SpecializationInfo")
+  local trees = Talents.Read()
+  if not trees then
+    lines[2] = "no talents could be read"
+  else
+    for tab, list in ipairs(trees) do
+      local points = 0
+      for _, x in ipairs(list) do points = points + x.rank end
+      local first = list[1]
+      lines[#lines + 1] = string.format("tree %d: %d talents, %d points, first is %s (row %d, column %d)",
+        tab, #list, points, first and tostring(first.name) or "none", first and first.tier or 0, first and first.column or 0)
+    end
+  end
+  return lines
 end
 
 -- Which ranks differ from the build's standard talents.
@@ -63,7 +99,7 @@ end
 function Talents.Plan(build_id, mine)
   local data = Talents.Table(build_id)
   if not data then return nil, "the talent tables for this build are not installed" end
-  if not mine then return nil, "the game did not give your talents" end
+  if not mine then return nil, "your talents could not be read from the game (type /specsim debug and send me the lines)" end
   local keys, points = {}, 0
   for t, tree in ipairs(data.trees) do
     local have = mine[t]

@@ -1,4 +1,4 @@
-SpecSim 0.1.0-dev6 (test build)
+SpecSim 0.1.0-dev7 (test build)
 ================================
 
 Simulates your character inside the game, in the background, a few milliseconds per frame.
@@ -27,6 +27,8 @@ Use
 /specsim tooltip      turn the line on item tooltips on or off
 /specsim sheet        turn the item values on your character sheet on or off
 /specsim click        turn Shift + right-click comparing on or off
+/specsim debug        print what the game says about your talents, to send along when
+                      the window says they could not be read
 
 Pick a build, press Run, wait for the bar. The run pauses while you are in combat.
 

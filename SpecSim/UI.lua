@@ -293,6 +293,8 @@ function Refresh(status)
     b.fill:SetColorTexture(1, 0.82, 0.25, chosen and 0.35 or 0.08)
     local own = Own(b.build)
     b.label:SetTextColor(own and 1 or 0.75, own and 1 or 0.75, own and 1 or 0.75)
+    -- another class's build says whose it is: "Holy (Priest)"
+    b.label:SetText(own and b.build.name or (b.build.name .. " (" .. (NS.ClassNames[b.build.class] or "?") .. ")"))
   end
   Layout()
   local own = Own(build)
@@ -515,6 +517,7 @@ local function Build()
     b.label:SetWidth(94)
     b.label:SetJustifyH("CENTER")
     b.label:SetWordWrap(false)
+    b.label:SetText(build.name)
     b.build = build
     b:SetScript("OnClick", function()
       if NS.Runner.Job() then return end
@@ -680,6 +683,9 @@ SlashCmdList.SPECSIM = function(msg)
   elseif cmd == "sheet" then
     Flip("sheet_values", "the item values on your character sheet are")
     if NS.SheetRefresh then NS.SheetRefresh() end
+  elseif cmd == "debug" then
+    Print("build " .. tostring(db.build) .. ", class " .. tostring(NS.player_class))
+    for _, line in ipairs(NS.Talents.Debug()) do Print(line) end
   elseif cmd == "click" then
     Flip("click", "comparing an item with Shift + right-click is")
   else

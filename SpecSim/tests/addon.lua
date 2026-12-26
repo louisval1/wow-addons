@@ -97,6 +97,17 @@ if talent_string then
     local k = n - i + 1
     return "Talent " .. k, nil, math.floor((k - 1) / 4) + 1, (k - 1) % 4 + 1, tonumber(trees[tab]:sub(k, k)), 5
   end
+  if os.getenv("NEWAPI") then
+    -- a client that only has the newer call, and no way to ask how many trees or talents
+    local old = GetTalentInfo
+    GetNumTalentTabs, GetNumTalents, GetTalentInfo = nil, nil, nil
+    C_SpecializationInfo = { GetTalentInfo = function(q)
+      local tree = trees[q.specializationIndex]
+      if not tree or q.talentIndex > #tree then return nil end
+      local name, _, tier, column, rank = old(q.specializationIndex, q.talentIndex)
+      return { name = name, tier = tier, column = column, rank = rank, maxRank = 5 }
+    end }
+  end
 end
 function GetItemStats(link)
   if link:find("Tried") then return { ITEM_MOD_STRENGTH_SHORT = 25, ITEM_MOD_CRIT_RATING_SHORT = 14 } end
