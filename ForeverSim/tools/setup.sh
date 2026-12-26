@@ -40,7 +40,7 @@ command -v protoc-gen-go > /dev/null || go install google.golang.org/protobuf/cm
 )
 
 # The reference engine: WoWSims' newer foods are added to its data first (tools/wowsims_data.py)
-ENG="$REF/mythicsim-forever-engine" WS="$REF/wowsims-forever" python3 "$HERE/wowsims_data.py"
+ENGINE="$REF/mythicsim-forever-engine" WOWSIMS="$REF/wowsims-forever" python3 "$HERE/wowsims_data.py"
 (cd mythicsim-forever-engine && cargo build --release -q)
 
 # The spec defaults that WoWSims keeps in TypeScript are read out with esbuild

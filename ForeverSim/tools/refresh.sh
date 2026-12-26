@@ -44,4 +44,9 @@ if [ "$bad" -gt 0 ]; then
   echo "$bad builds differ by more than $LIMIT%: not packaged" | tee -a "$WORKDIR/report.txt"
   exit 1
 fi
+# which versions of the two engines these tables come from (the scheduled check reads this)
+{
+  echo "wowsims $(cd "$WOWSIMS" && git rev-parse HEAD) $(cd "$WOWSIMS" && git log -1 --format=%cd --date=short)"
+  echo "reference $(cd "$ENGINE" && git rev-parse HEAD) $(cd "$ENGINE" && git log -1 --format=%cd --date=short)"
+} > "$HERE/SOURCES.txt"
 bash tools/package.sh | tee -a "$WORKDIR/report.txt"
