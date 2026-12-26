@@ -714,6 +714,8 @@ end
 
 local function travel_arrive(self, sp, res, dot)
   sp.in_flight = sp.in_flight - 1
+  local b = sp.before_arrive
+  if b then b(self, sp, res) end
   self:deal_damage(sp, res, false)
   if dot and landed(res) then self:apply_dot(dot) end
   local f = sp.after_travel

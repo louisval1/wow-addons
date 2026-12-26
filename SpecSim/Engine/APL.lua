@@ -287,7 +287,16 @@ end
 
 local function dot_of(F, v)
   local sp = find_spell(F, v)
-  return sp and sp.dot, sp
+  if sp and sp.dot then return sp.dot, sp end
+  -- the dot may live on a companion spell that shares the id (for example Moonfire's)
+  local id = v.spellId
+  local k = id and E.key({ spell_id = id.spellId, item_id = id.itemId })
+  if k then
+    for _, x in ipairs(F.spells) do
+      if x.dot and x.key and x.key:match("^" .. k .. ":") then return x.dot, x end
+    end
+  end
+  return nil, sp
 end
 
 function values.dotIsActive(F, v)

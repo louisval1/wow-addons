@@ -144,9 +144,7 @@ FX.judgement_of_wisdom = function(F, e)
     if not aura.active or sp.unit ~= F2.P then return end
     if e.landed_only and not landed(res) then return end
     if not has_mask(sp, mask) then return end
-    if sp.flags.SpellFlagProc and not e.procs_from_procs then
-      -- procs still trigger it; the reference only filters by mask
-    end
+    if sp.flags.SpellFlagProc then return end
     if random() < e.proc_chance then
       if e.delay and e.delay > 0 then
         F2:schedule(F2.now + e.delay, E.PRI_GCD, jow_gain, e.mana)
@@ -224,4 +222,17 @@ function E.index_set(F, list)
     if sp then s[sp] = true end
   end
   return s
+end
+
+-- An on-use spell or item that only turns on a stat aura (the stats come from stat_auras).
+FX.temporary_stats = function(F, e)
+  local aura = F.P.auras[e.aura]
+  if not aura then return end
+  local sp = (e.spell_id and e.spell_id ~= 0 and F.spell_by_key["s" .. e.spell_id])
+    or (e.item_id and e.item_id ~= 0 and F.spell_by_key["i" .. e.item_id])
+  if sp and not sp.apply then sp.apply = function(F2) F2:activate(aura) end end
+end
+
+function E.multiply_cast_speed(F, amount)
+  F.P.cast_speed = F.P.cast_speed / amount
 end
