@@ -775,20 +775,25 @@ FX.goblin_sapper = function(F, e)
   end
 end
 
--- The first ability of a fight costs less.
-FX.poised = function(F, e)
-  local aura = F.P.auras[e.aura]
-  if not aura then return end
+-- A buff that makes the next ability of a kind cheaper, and goes away when one is used.
+function E.discount_aura(F, aura, class_spells, reduction)
   local set = {}
-  for _, c in ipairs(e.class_spells or {}) do set[c] = true end
+  for _, c in ipairs(class_spells or {}) do set[c] = true end
   local spells = F:spells_with_class(set)
-  local mod = F:register_mod("power_cost_flat", -e.cost_reduction, spells)
+  local mod = F:register_mod("power_cost_flat", -reduction, spells)
   local member = {}
   for _, sp in ipairs(spells) do member[sp] = true end
   F:aura_hook(aura, "on_gain", function(F2) F2:activate_mod(mod) end)
   F:aura_hook(aura, "on_expire", function(F2) F2:deactivate_mod(mod) end)
-  F:hook("reset", function(F2) F2:activate(aura) end)
   F:hook("apply_effects", function(F2, sp)
     if aura.active and member[sp] then F2:deactivate(aura) end
   end)
+end
+
+-- The first ability of a fight costs less.
+FX.poised = function(F, e)
+  local aura = F.P.auras[e.aura]
+  if not aura then return end
+  E.discount_aura(F, aura, e.class_spells, e.cost_reduction)
+  F:hook("reset", function(F2) F2:activate(aura) end)
 end

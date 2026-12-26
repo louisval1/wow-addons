@@ -260,7 +260,9 @@ local function expire_due(self, now)
       self.min_expire = best
       return
     end
+    found.by_duration = true
     self:deactivate(found)
+    found.by_duration = false
   end
 end
 
