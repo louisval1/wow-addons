@@ -1408,9 +1408,13 @@ function E.new(data, opts)
   F.cooldowns = {}
   for i, c in ipairs(pd.major_cooldowns or {}) do
     local sp = F.spell_by_key[key(c.action_id)]
-    if sp then
-      local explosive = false
-      for _, t in ipairs(c.type or {}) do if t == "explosive" then explosive = true end end
+    local explosive, survival = false, false
+    for _, t in ipairs(c.type or {}) do
+      if t == "explosive" then explosive = true end
+      if t == "survival" then survival = true end
+    end
+    -- survival cooldowns wait for low health, which a damage sim never reaches
+    if sp and not (survival and not (c.timings and #c.timings > 0)) then
       F.cooldowns[#F.cooldowns + 1] = { sp = sp, priority = c.priority or 0, timings = (c.timings and #c.timings > 0) and c.timings or nil,
         explosive = explosive, index = i, uses = 0 }
     end

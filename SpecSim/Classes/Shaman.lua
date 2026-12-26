@@ -8,11 +8,13 @@ local random = E.random
 
 E.agents.ClassShaman = {
   reset = function(F)
+    F.totem_expires = nil
     local s = F.shaman
     if s then s.fire_totem_distance = 0; s.focus_spell = nil; s.focus_time = nil end
   end,
 }
 
+local set_totem
 local function SH(F)
   local s = F.shaman
   if not s then s = { fire_totem_distance = 0 }; F.shaman = s end
@@ -114,6 +116,7 @@ FX.searing_totem = function(F, e)
     if flametongue then F2:deactivate(flametongue) end
     F2:apply_dot(sp.dot)
     drop_fire_totem(F2)
+    set_totem(F2, "Fire", e.duration)
   end
   totem.dot.on_tick = function(F2, dot)
     if fire_totem_reaches(F2, e.attack_range_yards) then F2:cast(attack, dot.target or F2.T) end
@@ -134,6 +137,7 @@ FX.magma_totem = function(F, e)
     if searing then F2:deactivate(searing.dot.aura) end
     drop_fire_totem(F2)
     F2:apply_dot(sp.dot)
+    set_totem(F2, "Fire", e.duration)
   end
   totem.dot.on_tick = function(F2, dot)
     if fire_totem_reaches(F2, e.radius_yards) then F2:periodic_tick(dot, e.pulse_damage, "tickcrit") end
@@ -164,19 +168,28 @@ FX.lightning_shield = function(F, e)
   end
 end
 
-local function party_totem(F, e)
-  local aura = F.P.auras[e.aura]
-  local sp = F.spell_by_key["s" .. e.spell_id]
-  if aura and sp then
-    sp.apply = function(F2)
-      F2:deactivate(aura)
-      F2:activate(aura)
+set_totem = function(F, school, duration)
+  local t = F.totem_expires
+  if not t then t = {}; F.totem_expires = t end
+  t[school] = F.now + (duration or 0)
+end
+
+local function party_totem(school)
+  return function(F, e)
+    local aura = F.P.auras[e.aura]
+    local sp = F.spell_by_key["s" .. e.spell_id]
+    if aura and sp then
+      sp.apply = function(F2)
+        F2:deactivate(aura)
+        F2:activate(aura)
+        set_totem(F2, school, e.duration)
+      end
     end
   end
 end
-FX.grace_of_air_totem = party_totem
-FX.mana_spring_totem = party_totem
-FX.strength_of_earth_totem = party_totem
+FX.grace_of_air_totem = party_totem("Air")
+FX.mana_spring_totem = party_totem("Water")
+FX.strength_of_earth_totem = party_totem("Earth")
 FX.windfury_totem_self = FX.windfury_totem_self or E.noop
 FX.flametongue_totem = FX.flametongue_totem or E.noop
 
@@ -220,6 +233,174 @@ FX.elemental_focus = function(F, e)
     if clear.active and FOCUS_CONSUMERS[class]
       and not (S.focus_spell == sp and S.focus_time == F2.now) then
       F2:remove_stack(clear)
+    end
+  end)
+end
+
+-- enhancement ---------------------------------------------------------------------
+local landed = E.landed
+local OUT_CRIT = E.OUT_CRIT
+local random = E.random
+local BATCH = E.BATCH
+
+local function is_melee(sp)
+  local pm = sp.proc_mask
+  return pm.ProcMaskMeleeMHAuto or pm.ProcMaskMeleeOHAuto or pm.ProcMaskMeleeMHSpecial or pm.ProcMaskMeleeOHSpecial
+end
+
+FX.blood_fury = FX.temporary_stats
+FX.shatter_curse = FX.temporary_stats
+FX.rockbiter_weapon = E.noop
+FX.rockbiter_threat = E.noop
+FX.weapon_sync = E.noop
+
+local SS_BOOSTED = { lightning_bolt = true, chain_lightning = true, earth_shock = true,
+  lightning_bolt_overload = true, chain_lightning_overload = true }
+local SS_SPENDS = { lightning_bolt = true, chain_lightning = true, lightning_bolt_overload = true,
+  chain_lightning_overload = true }
+
+FX.stormstrike = function(F, e)
+  local debuff = F.T.auras[e.aura]
+  if not debuff then return end
+  local main = e.has_main_hand and F.spell_by_key["s" .. e.spell_id .. ":1"]
+  local mult = e.damage_multiplier
+  for _, sp in ipairs(F:spells_with_class({ stormstrike_cast = true })) do
+    sp.extra_condition = function() return e.has_main_hand or e.has_off_hand end
+    sp.apply = function(F2, s, target)
+      local res = F2:calc_outcome(s, target, "special_hit_quiet")
+      F2:deal_damage(s, res, false)
+      if landed(res) then
+        F2:activate(debuff)
+        F2:set_stacks(debuff, debuff.max_stacks)
+        if main then F2:cast(main, target) end
+      end
+    end
+  end
+  for _, sp in ipairs(F:spells_with_class({ stormstrike_damage = true })) do
+    local off = sp.tag == 2
+    sp.apply = function(F2, s, target)
+      local ap = F2:melee_attack_power(F2.P)
+      local base = off and F2:oh_weapon_damage(ap) or F2:mh_weapon_damage(ap)
+      F2:deal_damage(s, F2:calc_physical(s, target, base, "special_block_crit"), false)
+    end
+  end
+  F.caster_damage_multiplier = function(F2, sp)
+    if debuff.active and SS_BOOSTED[sp.class_spell] then return mult end
+    return 1
+  end
+  F:hook("spell_hit", function(F2, sp, res)
+    if debuff.active and SS_SPENDS[sp.class_spell] and landed(res) and res.damage ~= 0 then
+      F2:remove_stack(debuff)
+    end
+  end)
+end
+
+FX.flurry = function(F, e)
+  local aura = F.P.auras[e.aura]
+  if not aura then return end
+  local speed = e.melee_speed_multiplier
+  F:aura_hook(aura, "on_gain", function(F2) F2:multiply_melee_speed(speed) end)
+  F:aura_hook(aura, "on_expire", function(F2) F2:multiply_melee_speed(1 / speed) end)
+  SH(F)
+  for _, k in ipairs({ "oOtherActionAttack:25584", "oOtherActionAttack:10610" }) do
+    local sp = F.spell_by_key[k]
+    if sp then sp.windfury_totem_strike = true end
+  end
+  F:hook("reset", function(F2) F2.shaman.flurry_icd = -E.INF end)
+  local function handle(F2, sp, crit)
+    if crit then
+      F2:activate(aura)
+      F2:set_stacks(aura, aura.max_stacks)
+      return
+    end
+    if e.totem_strike_spends_none and sp.windfury_totem_strike then return end
+    local white = sp.proc_mask.ProcMaskMeleeMHAuto or sp.proc_mask.ProcMaskMeleeOHAuto
+    local s = F2.shaman
+    if aura.active and white and s.flurry_icd <= F2.now then
+      s.flurry_icd = F2.now + e.charge_icd
+      F2:remove_stack(aura)
+    end
+  end
+  F:hook("spell_hit", function(F2, sp, res)
+    if sp.unit == F2.P and is_melee(sp) and (e.can_proc_from_procs or not sp.flags.SpellFlagProc) then
+      F2:schedule(F2.now + BATCH, E.PRI_DOT, handle, sp, res.outcome == OUT_CRIT)
+    end
+  end)
+end
+
+FX.rage_of_the_farseer = function(F, e)
+  local aura = F.P.auras[e.aura]
+  if not aura then return end
+  local speed = e.melee_speed_multiplier
+  F:aura_hook(aura, "on_gain", function(F2) F2:multiply_melee_speed(speed) end)
+  F:aura_hook(aura, "on_expire", function(F2) F2:multiply_melee_speed(1 / speed) end)
+  local sp = F.spell_by_key["s" .. e.spell_id]
+  if sp and not sp.apply then sp.apply = function(F2) F2:activate(aura) end end
+end
+
+FX.maelstrom_weapon = function(F, e)
+  local aura = F.P.auras[e.aura]
+  if not aura then return end
+  local bolts = F:spells_with_class({ lightning_bolt = true })
+  local cast = F:register_mod("cast_time_percent", 0, bolts)
+  local cost = F:register_mod("power_cost_percent_add", 0, bolts)
+  local damage = (e.damage_per_stack or 0) ~= 0 and F:register_mod("damage_done_percent", 0, bolts)
+  local chances = {}
+  for _, c in ipairs(e.chances or {}) do
+    local sp = F.spells[c.spell + 1]
+    if sp then chances[sp] = c.chance end
+  end
+  F:aura_hook(aura, "on_stacks", function(F2, a, old, new)
+    local v = e.per_stack * new
+    F2:update_mod(cast, v); F2:update_mod(cost, v)
+    F2:activate_mod(cast); F2:activate_mod(cost)
+    if damage then F2:update_mod(damage, e.damage_per_stack * new); F2:activate_mod(damage) end
+  end)
+  F:aura_hook(aura, "on_expire", function(F2)
+    F2:deactivate_mod(cast); F2:deactivate_mod(cost)
+    if damage then F2:deactivate_mod(damage) end
+  end)
+  local function grant(F2) F2:activate(aura); F2:add_stack(aura) end
+  F:hook("spell_hit", function(F2, sp, res)
+    local chance = chances[sp]
+    if chance and landed(res) and F2:proc(chance) then F2:schedule(F2.now + BATCH, E.PRI_DOT, grant) end
+  end)
+  F:hook("cast_complete", function(F2, sp)
+    if aura.active and sp.class_spell == "lightning_bolt" then F2:deactivate(aura) end
+  end)
+end
+
+FX.elemental_devastation = function(F, e)
+  local aura = F.P.auras[e.aura]
+  if not aura then return end
+  local melee = {}
+  for _, sp in ipairs(F.spells) do
+    if is_melee(sp) and not sp.flags.SpellFlagNoSpellMods then melee[#melee + 1] = sp end
+  end
+  local mod = F:register_mod("bonus_crit_percent", e.melee_crit, melee)
+  F:aura_hook(aura, "on_gain", function(F2) F2:activate_mod(mod) end)
+  F:aura_hook(aura, "on_expire", function(F2) F2:deactivate_mod(mod) end)
+  local excluded = {}
+  for _, k in ipairs(e.excluded_class_spells or {}) do excluded[k] = true end
+  local function grant(F2) F2:activate(aura) end
+  F:hook("spell_hit", function(F2, sp, res)
+    if res.outcome == OUT_CRIT and sp.proc_mask.ProcMaskSpellDamage and not excluded[sp.class_spell]
+      and (e.can_proc_from_procs or not sp.flags.SpellFlagProc) then
+      F2:schedule(F2.now + BATCH, E.PRI_DOT, grant)
+    end
+  end)
+end
+
+FX.improved_stormstrike = function(F, e)
+  local aura = F.P.auras[e.aura]
+  if not aura then return end
+  local rate = e.spirit_regen_rate_casting or 0
+  F:aura_hook(aura, "on_gain", function(F2) F2.P.spirit_rate_casting = F2.P.spirit_rate_casting + rate end)
+  F:aura_hook(aura, "on_expire", function(F2) F2.P.spirit_rate_casting = F2.P.spirit_rate_casting - rate end)
+  local function grant(F2) F2:activate(aura) end
+  F:hook("cast_complete", function(F2, sp)
+    if sp.class_spell == "stormstrike_cast" and (e.proc_chance == 1 or random() <= e.proc_chance) then
+      F2:schedule(F2.now + BATCH, E.PRI_DOT, grant)
     end
   end)
 end
