@@ -149,6 +149,42 @@ function Talents.Read(facts)
   return trees
 end
 
+-- Which of the three trees holds most of the player's points: 1 to 3 in the order the talent
+-- tables use, or nil when it cannot be told. `build_id` is any build of the player's class.
+function Talents.MainTree(build_id, mine)
+  local data = Talents.Table(build_id)
+  mine = mine or Talents.Read()
+  if not data or not mine then return nil end
+  local by_name, total = {}, 0
+  for _, have in ipairs(mine) do
+    for _, x in ipairs(have) do
+      by_name[plain(x.name)] = x
+      total = total + x.rank
+    end
+  end
+  if total == 0 then return nil end
+  local points, matched = {}, 0
+  for t, tree in ipairs(data.trees) do
+    points[t] = 0
+    for _, x in ipairs(tree) do
+      local m = by_name[x.name]
+      if m then points[t] = points[t] + m.rank; matched = matched + m.rank end
+    end
+  end
+  if matched < total / 2 then
+    -- names in another language: the trees are taken in the order the game gives them
+    for t in ipairs(data.trees) do
+      points[t] = 0
+      for _, x in ipairs(mine[t] or {}) do points[t] = points[t] + x.rank end
+    end
+  end
+  local best
+  for t, n in ipairs(points) do
+    if n > 0 and (not best or n > points[best]) then best = t end
+  end
+  return best
+end
+
 -- For /specsim debug: what the game answers when asked for talents, in a few chat lines.
 function Talents.Debug(build_id)
   local lines = {}

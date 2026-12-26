@@ -14,7 +14,7 @@ local Refresh
 
 local DEFAULTS = {
   fights = 400, budget = 4, my_stats = true, my_talents = true, tooltip = true, sheet_values = true, click = true,
-  all_classes = false, results = {},
+  results = {},
 }
 
 local function Print(msg) DEFAULT_CHAT_FRAME:AddMessage("|cffffd040SpecSim|r: " .. msg) end
@@ -245,6 +245,24 @@ local function ShowResult(result)
   end
 end
 
+-- The talent tree most of your points are in (1 to 3), looked up again when the window opens or
+-- the talents change.
+local my_spec, my_spec_known
+local function MySpec()
+  if not my_spec_known then
+    my_spec_known = true
+    my_spec = nil
+    for _, b in ipairs(NS.Builds) do
+      if b.class == player_class then
+        my_spec = NS.Talents.MainTree(b.id)
+        break
+      end
+    end
+  end
+  return my_spec
+end
+local function ForgetSpec() my_spec_known = false end
+
 local function Layout()
   -- builds: your own class first, the others only when asked for
   local shown = 0
@@ -258,16 +276,27 @@ local function Layout()
       b:Hide()
     end
   end
-  for _, b in ipairs(ui.builds) do if Own(b.build) then place(b, true) end end
-  for _, b in ipairs(ui.builds) do if not Own(b.build) then place(b, db.all_classes or shown == 0) end end
+  -- only the spec your talents are in (two buttons where one tree has two builds, such as
+  -- Feral cat and bear); every build of your class while the talents cannot tell
+  local tree = MySpec()
+  local any = false
+  for _, b in ipairs(ui.builds) do
+    if Own(b.build) and b.build.tree == tree then any = true end
+  end
+  for _, b in ipairs(ui.builds) do
+    place(b, Own(b.build) and (not any or b.build.tree == tree))
+  end
+  -- a character of a class with no build yet would see nothing: then every build is listed
+  if shown == 0 then
+    for _, b in ipairs(ui.builds) do place(b, true) end
+  end
   local y = -44 - math.ceil(shown / 3) * 25 - 2
   local function put(frame, height, x)
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", x or (LEFT - 4), y)
     y = y - height
   end
-  put(ui.others, 24)
-  y = y - 6
+  y = y - 4
   put(ui.mine, 22)
   put(ui.talents, 22)
   put(ui.raid.buffs, 22)
@@ -289,6 +318,17 @@ end
 
 function Refresh(status)
   if not ui then return end
+  -- the chosen build follows your spec, unless a run is going
+  local tree = MySpec()
+  local now = CurrentBuild()
+  if tree and not NS.Runner.Job() and not (Own(now) and now.tree == tree) then
+    for _, b in ipairs(NS.Builds) do
+      if b.class == player_class and b.tree == tree then
+        db.build = b.id
+        break
+      end
+    end
+  end
   local build = CurrentBuild()
   for _, b in ipairs(ui.builds) do
     local chosen = b.build.id == db.build
@@ -300,7 +340,6 @@ function Refresh(status)
   end
   Layout()
   local own = Own(build)
-  ui.others:SetChecked(db.all_classes)
   ui.mine:SetChecked(db.my_stats and own)
   ui.talents:SetChecked(db.my_talents and own)
   for _, box in ipairs({ ui.mine, ui.talents }) do
@@ -535,9 +574,6 @@ local function Build()
     end)
     ui.builds[i] = b
   end
-  ui.others = Check("Show the builds of other classes", "Other classes",
-    "Builds of other classes are simulated on a standard level 60 character, since your own stats do not fit them.",
-    function(on) db.all_classes = on end)
   ui.mine = Check("Use my character: stats, weapons and gear", "Use my character",
     "On: the fights use the attack power or spell power, crit, hit, Intellect, Spirit and mana on your character sheet right now, "
     .. "the damage and speed of the weapons you hold, and the procs, on-use effects, enchants and set bonuses of what you wear. "
@@ -651,7 +687,16 @@ local function Build()
     ui.stats[i] = row
   end
   ui:Hide()
-  ui:SetScript("OnShow", function() Refresh() end)
+  ui:SetScript("OnShow", function() ForgetSpec() Refresh() end)
+  -- talents changed: these events have had several names, so each is tried
+  local watcher = CreateFrame("Frame")
+  for _, event in ipairs({ "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED", "CHARACTER_POINTS_CHANGED" }) do
+    pcall(watcher.RegisterEvent, watcher, event)
+  end
+  watcher:SetScript("OnEvent", function()
+    ForgetSpec()
+    if ui:IsShown() then Refresh() end
+  end)
 end
 
 local function Toggle()
