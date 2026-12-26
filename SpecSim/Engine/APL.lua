@@ -91,6 +91,12 @@ end
 local function find_spell(F, v)
   local id = v.spellId
   if not id then return nil end
+  if id.otherId == "OtherActionPotion" then
+    for _, x in ipairs(F.spells) do
+      if x.flags.SpellFlagCombatPotion then return x end
+    end
+    return nil
+  end
   local sp = F.spell_by_key[E.key(id)]
   if not sp and id.tag == nil then
     local k = E.key(id)
