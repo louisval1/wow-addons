@@ -260,6 +260,24 @@ if os.getenv("TRY") then
 end
 -- PICK=buffs: open that group's list, untick its first entry as a click would, tick all again.
 -- For consumables also: open the options of the food, choose the second one, and run.
+-- IMPORT=<file>: a WoWSims export pasted into the import panel
+if os.getenv("IMPORT") then
+  local f = assert(io.open(os.getenv("IMPORT")))
+  local text = f:read("*a")
+  f:close()
+  local lines, why = NS.Import.Apply(text, NS.FindBuild(SpecSimDB.build), SpecSimDB)
+  for _, line in ipairs(lines or { "REFUSED " .. tostring(why) }) do print("IMPORT", line) end
+  local t = {}
+  for k in pairs(SpecSimDB.raid_off) do t[#t + 1] = "-" .. k end
+  for k in pairs(SpecSimDB.raid_extra) do t[#t + 1] = "+" .. k end
+  for k, v in pairs(SpecSimDB.raid_choice) do t[#t + 1] = k .. "=" .. v end
+  table.sort(t)
+  print("IMPORT", table.concat(t, " "), "seconds", tostring(SpecSimDB.fight_seconds))
+  local bad = NS.Import.Apply("{\"class\":\"hunter\",\"gear\":{}}", NS.FindBuild(SpecSimDB.build), {})
+  SlashCmdList.SPECSIM("import")
+  print("IMPORT short export refused:", tostring(bad == nil), "garbage refused:", tostring(NS.Import.Apply("hello {", NS.FindBuild(SpecSimDB.build), {}) == nil))
+end
+
 if os.getenv("PICK") then
   local group = os.getenv("PICK")
   local pick = NS.ShowPick(group)

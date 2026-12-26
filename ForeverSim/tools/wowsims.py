@@ -227,6 +227,215 @@ def translate(ws, std, name, n=2000):
     p.pop('itemSwap',None)
     r,d,pl=_translate2(ws,std,name,n); return r,notes+d,pl
 
+POISON_IMBUE = {"Instant": 26891, "Deadly": 27186, "Wound": 27188}
+_translate3 = translate
+
+
+def translate(ws, std, name, n=2000):
+    """Forever's class weapon imbues, which WoWSims lists beside the stone or oil on the weapon.
+
+    A Rogue's poison takes the reference's one imbue per hand, and the stone under it is counted
+    as bonus stats. A Mage's scroll and a Warlock's stone are class options in the reference.
+    Goblin Sapper Charge is a switch there, not an item id."""
+    ws = copy.deepcopy(ws)
+    p = P(ws)
+    c = p.setdefault("consumables", {})
+    notes, extra = [], [0.0] * 41
+    for hand in ("mh", "oh"):
+        wid = c.pop(hand + "WeaponImbueId", None)
+        if not wid:
+            continue
+        label = WCONS[wid]["name"]
+        kind = label.split()[0]
+        if "Poison" in label and kind in POISON_IMBUE:
+            stone = c.get(hand + "ImbueId")
+            c[hand + "ImbueId"] = POISON_IMBUE[kind]
+            if stone:
+                w = ws_plain_stats(stone)
+                if w and any(w):
+                    extra = [a + b for a, b in zip(extra, w)]
+                    notes.append("as bonus stats: %s under the poison" % WCONS[stone]["name"])
+                else:
+                    notes.append("not counted: %s under the poison" % WCONS[stone]["name"])
+        elif "Scroll of Imbue" in label and "mage" in p:
+            p["mage"].setdefault("options", {}).setdefault("classOptions", {})["staffImbueId"] = wid
+        elif "stone" in label and "warlock" in p:
+            p["warlock"].setdefault("options", {}).setdefault("classOptions", {})["weaponStone"] = \
+                "Firestone" if "Firestone" in label else "Spellstone"
+        else:
+            notes.append("no place: weapon imbue %s" % label)
+    c.pop("swapMhImbueId", None)
+    if 10646 in (c.get("extraIds") or []):
+        c["extraIds"] = [i for i in c["extraIds"] if i != 10646]
+        c["goblinSapper"] = True
+    debuffs = ws["raid"].get("debuffs") or {}
+    for k, v in list(debuffs.items()):
+        if isinstance(v, str) and k == "judgementOfTheCrusader":
+            debuffs[k] = True
+    if (p.get("rotation") or {}).get("priorityList"):
+        # variables first, so that a talent question inside one is answered too
+        rot = flatten(p["rotation"]) if False else p["rotation"]
+        p["rotation"], more = adapt_rotation(rot, ws)
+        notes += more
+    r, d, pl = _translate3(ws, std, name, n)
+    if any(extra) and pl:
+        bs = P(r).setdefault("bonusStats", {})
+        old = bs.get("stats") or [0.0] * 41
+        bs["stats"] = [a + b for a, b in zip(old + [0.0] * (41 - len(old)), extra)]
+        pl = run(name + "-stone", r, n, quiet=True)
+    return r, notes + d, pl
+
+
+_TREES = {}
+
+
+def talent_ranks(cls, talents):
+    """{talent spell id: points} for a WoWSims talents string ("5-3050-505")."""
+    name = cls.replace("Class", "").lower()
+    if name not in _TREES:
+        _TREES[name] = json.load(open("%s/ui/sim/talents/trees/%s.json" % (WS, name)))
+    out = {}
+    for tree, digits in zip(_TREES[name], (talents or "").split("-") + ["", "", ""]):
+        for i, t in enumerate(tree["talents"]):
+            out[t["spellId"]] = int(digits[i]) if i < len(digits) else 0
+    return out
+
+
+def _num(x):
+    if isinstance(x, dict) and list(x.keys()) == ["const"]:
+        v = x["const"]["val"]
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+_CMP = {"OpEq": lambda a, b: a == b, "OpNe": lambda a, b: a != b, "OpGe": lambda a, b: a >= b,
+        "OpGt": lambda a, b: a > b, "OpLe": lambda a, b: a <= b, "OpLt": lambda a, b: a < b}
+
+
+def adapt_rotation(rot, ws):
+    """Words of WoWSims' rotations the reference does not know, answered from the request itself.
+
+    Talent questions are answered from the talents string, potion questions from the consumables,
+    the target's kind from the encounter. What asks about a cast in progress is answered "no":
+    the reference only looks at the rotation between casts. Returns (rotation, notes)."""
+    p = P(ws)
+    ranks = talent_ranks(p.get("class", ""), p.get("talentsString", ""))
+    c = p.get("consumables", {})
+    potion = c.get("resourcePotId") or c.get("offensivePotId")
+    target = (ws.get("encounter", {}).get("targets") or [{}])[0]
+    notes = set()
+    yes = lambda b: {"const": {"val": "true" if b else "false"}}
+
+    def walk(x):
+        if isinstance(x, list):
+            return [walk(v) for v in x]
+        if not isinstance(x, dict):
+            return x
+        if len(x) == 1:
+            k, v = next(iter(x.items()))
+            if k in ("talentIsKnown", "talentRank"):
+                sid = (v.get("talentId") or {}).get("spellId")
+                if sid not in ranks:
+                    notes.add("talent %s not found in WoWSims' trees: taken as not learned" % sid)
+                n = ranks.get(sid, 0)
+                return yes(n > 0) if k == "talentIsKnown" else {"const": {"val": str(n)}}
+            if k in ("spellIsCasting", "spellIsHitCapped", "targetIsBleedImmune"):
+                notes.add("answered no: " + k)
+                return yes(False)
+            if k == "targetIsMobType":
+                return yes(v.get("mobType") == target.get("mobType"))
+            if k == "timeUntilTargetDies":
+                return {"remainingTime": {}}
+            if k == "selectedPotion":
+                return yes((v.get("potionId") or {}).get("itemId") == potion)
+            if k == "selectedConjured":
+                return yes((v.get("conjuredId") or {}).get("itemId") == c.get("conjuredId"))
+
+            if k == "cmp":
+                v = walk(v)
+                a, b = _num(v.get("lhs")), _num(v.get("rhs"))
+                if a is not None and b is not None and v.get("op") in _CMP:
+                    return yes(_CMP[v["op"]](a, b))
+                return {"cmp": v}
+        out = {}
+        for k, v in x.items():
+            if k == "includeReactionTime":
+                continue
+            out[k] = {"const": {"val": "0ms"}} if (k == "maxOverlap" and v == {}) else walk(v)
+        return out
+
+    rot = walk(copy.deepcopy(rot))
+    def keep(it):
+        a = it.get("action", {})
+        if it.get("hide"):
+            return False
+        if "petAttack" in a:
+            notes.add("dropped: pet attack order")
+            return False
+        sid = (a.get("castSpell") or {}).get("spellId") or {}
+        if "otherId" in sid or "itemId" in sid:
+            # potions, runes and explosives: the reference uses the request's consumables by itself
+            notes.add("dropped: item or potion line, left to the engine's own use of consumables")
+            return False
+        return True
+
+    for part in ("prepullActions", "priorityList"):
+        kept = [it for it in rot.get(part, []) if keep(it)]
+        if part in rot:
+            rot[part] = kept
+    return rot, sorted(notes)
+
+
+OWN_BUFFS = {
+    "ClassWarrior": ("battleShout", "sunderArmor"),
+    "ClassDruid": ("leaderOfThePack", "moonkinAura", "faerieFire"),
+    "ClassHunter": ("trueshotAura", "huntersMark"),
+    "ClassShaman": ("strengthOfEarthTotem", "graceOfAirTotem", "windfuryTotem", "manaSpringTotem", "flametongueTotem"),
+    "ClassPaladin": ("judgementOfWisdom", "judgementOfTheCrusader", "sanctityAura"),
+    "ClassWarlock": ("curseOfElements", "curseOfRecklessness", "curseOfShadow", "bloodPact"),
+    "ClassRogue": ("exposeArmor",),
+    "ClassPriest": ("shadowWeaving",),
+}
+
+
+def setup_only(build, std, name, n=2000):
+    """The addon's own standard character with WoWSims' fight setup for that spec.
+
+    Raid buffs, boss debuffs, the player's own buffs, consumables and the fight length come from
+    WoWSims' defaults; gear, talents, class options and the rotation stay, because the reference
+    cannot run WoWSims' rotation for this spec yet."""
+    ws = standard(build)
+    mine, theirs = copy.deepcopy(P(std)), P(ws)
+    for k in ("consumables", "buffs"):
+        if k in theirs:
+            mine[k] = copy.deepcopy(theirs[k])
+        else:
+            mine.pop(k, None)
+    mine.pop("rotation", None)
+    for field in ("mage", "warlock"):
+        if field in theirs and field in mine:
+            pass   # class options stay the addon's: the imbue layer adds what the consumables name
+    ws["raid"]["parties"][0]["players"][0] = mine
+    r, d, _ = translate(ws, std, name + "-probe", 20)
+    P(r)["rotation"] = copy.deepcopy(P(std)["rotation"])
+    # What a class brings itself is not among WoWSims' raid defaults for it: its rotation casts
+    # it. The addon's rotation does not, so the standard character keeps those as it had them.
+    own = OWN_BUFFS.get(P(std).get("class", ""), ())
+    places = (("raid", lambda q: q["raid"].setdefault("buffs", {})),
+              ("party", lambda q: q["raid"]["parties"][0].setdefault("buffs", {})),
+              ("debuffs", lambda q: q["raid"].setdefault("debuffs", {})))
+    for label, at in places:
+        was, now = at(copy.deepcopy(std)), at(r)
+        for k in own:
+            if k in was and k not in now:
+                now[k] = was[k]
+                d.append("kept its own: %s" % k)
+    return r, [x for x in d if not x.startswith("STOP")], run(name, r, n, quiet=True)
+
+
 def siml(path):
     return json.loads(subprocess.run([WS+'/bin/wowsimcli','siml','parse','-json',path],capture_output=True,text=True).stdout)
 def compose(defaults, build=None):

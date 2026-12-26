@@ -740,6 +740,9 @@ local function BuildPick(parent, width)
     Refresh()
   end)
   p.back:SetPoint("BOTTOMLEFT", 0, 0)
+  p.import = W.Button(p, "From WoWSims", 120, "quiet", function() OpenDrawer("import") end)
+  p.import:SetPoint("TOPRIGHT", -30, 6)
+  W.Tip(p.import, "Setup from WoWSims", "Paste a WoWSims export to take its raid buffs, boss debuffs, consumables and fight length.")
   return p
 end
 
@@ -755,11 +758,12 @@ function OpenDrawer(mode, group)
     d.gear:SetShown(mode == "gear")
     d.pick:SetShown(mode == "pick")
     d.history:SetShown(mode == "history")
+    d.import:SetShown(mode == "import")
     if mode == "pick" then
       pick.kind = pick.group == group and pick.kind or false
       pick.group = group
     else
-      d.title:SetText(mode == "history" and "History" or "Gear")
+      d.title:SetText((mode == "history" and "History") or (mode == "import" and "Setup from WoWSims") or "Gear")
     end
     -- room on the screen: the window moves left by what the panel would stick out
     local right, screen = ui:GetRight(), UIParent:GetWidth()
@@ -777,6 +781,58 @@ function OpenDrawer(mode, group)
 end
 NS.OpenDrawer = function(mode, group) OpenDrawer(mode, group) end
 NS.DrawerMode = function() return ui and ui.drawer.target == 1 and ui.drawer.mode or nil end
+
+-- The panel that takes a WoWSims export: paste, press the button, read what was taken.
+local function BuildImport(parent, width)
+  local p = CreateFrame("Frame", nil, parent)
+  p:SetAllPoints()
+  p.hint = W.Text(p, 12, C.sub)
+  p.hint:SetPoint("TOPLEFT", 0, -44)
+  p.hint:SetWidth(width)
+  p.hint:SetJustifyH("LEFT")
+  p.hint:SetText("In WoWSims, press Export and choose JSON, copy all of it, click the box below and press Ctrl + V. "
+    .. "Forever-Sim takes the raid buffs, boss debuffs, consumables and fight length from it. "
+    .. "Your gear, talents and stats are still read from your character.")
+  p.box = W.Field(p, width, 12)
+  p.box:SetPoint("TOPLEFT", 0, -124)
+  p.box:SetMaxLetters(0)
+  p.count = W.Text(p, 11, C.sub)
+  p.count:SetPoint("TOPLEFT", p.box, "BOTTOMLEFT", 2, -6)
+  p.box:SetScript("OnTextChanged", function(self)
+    local n = #(self:GetText() or "")
+    p.count:SetText(n == 0 and "Nothing pasted yet." or (n .. " characters pasted."))
+  end)
+  p.count:SetText("Nothing pasted yet.")
+  p.result = W.Text(p, 13, C.text)
+  p.result:SetPoint("TOPLEFT", 0, -236)
+  p.result:SetWidth(width)
+  p.result:SetJustifyH("LEFT")
+  p.use = W.Button(p, "Use this setup", 150, "main", function()
+    local b = CurrentBuild()
+    if not b then return end
+    local lines, why = NS.Import.Apply(p.box:GetText(), b, db)
+    if lines then
+      db.raid.buffs, db.raid.debuffs, db.raid.consumables = true, true, true
+      p.result:SetTextColor(unpack(C.text))
+      p.result:SetText(table.concat(lines, "\n\n") .. "\n\nPress Run to simulate with it.")
+      p.box:SetText("")
+      p.box:ClearFocus()
+    else
+      p.result:SetTextColor(1, 0.55, 0.45)
+      p.result:SetText(why)
+    end
+    Refresh()
+  end)
+  p.use:SetPoint("TOPLEFT", 0, -184)
+  p.reset = W.Button(p, "Back to the standard setup", 200, "quiet", function()
+    db.raid_off, db.raid_extra, db.raid_choice, db.fight_seconds = {}, {}, {}, nil
+    p.result:SetTextColor(unpack(C.text))
+    p.result:SetText("The standard setup is back: every choice of the three boxes and a 3 minute fight.")
+    Refresh()
+  end)
+  p.reset:SetPoint("LEFT", p.use, "RIGHT", 10, 0)
+  return p
+end
 
 local function BuildDrawer()
   local d = CreateFrame("Frame", nil, ui)
@@ -798,6 +854,8 @@ local function BuildDrawer()
   d.gear = NS.Armory.Build(d.inner, width, WIN_H - 24 - 36)
   d.history = NS.History.Build(d.inner, width, WIN_H - 24 - 36)
   d.history:Hide()
+  d.import = BuildImport(d.inner, width)
+  d.import:Hide()
   -- it comes out from under the window, quickly at first and then slowing
   local function place(self)
     local e = 1 - (1 - self.at) * (1 - self.at)
@@ -1341,6 +1399,10 @@ SlashCmdList.SPECSIM = function(msg)
     if not ui then Build() end
     ui:Show()
     OpenDrawer("gear")
+  elseif cmd == "import" or cmd == "wowsims" then
+    if not ui then Build() end
+    ui:Show()
+    OpenDrawer("import")
   elseif cmd == "ui" then
     TextReport()
   elseif cmd == "debug" then

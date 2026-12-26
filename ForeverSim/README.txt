@@ -1,4 +1,4 @@
-Forever-Sim 0.1.0-dev22 (test build)
+Forever-Sim 0.1.0-dev23 (test build)
 ================================
 
 Simulates your character inside the game, in the background, a few milliseconds per frame.
@@ -30,8 +30,20 @@ Use
 /fsim tooltip      turn the line on item tooltips on or off
 /fsim sheet        turn the item values on your character sheet on or off
 /fsim click        turn Shift + right-click comparing on or off
+/fsim import       paste a WoWSims export (Export, then JSON) to take its raid buffs,
+                      boss debuffs, consumables and fight length. Also reached with
+                      "From WoWSims" in each Choose panel. Gear, talents and stats still
+                      come from your character, and the rotation stays this addon's own.
+/fsim minimap      show or hide the minimap button (a click on it opens the window,
+                      dragging moves it around the minimap)
 /fsim debug        print what the game says about your talents, to send along when
                       the window says they could not be read
+
+The standard setup of every build (raid buffs, boss debuffs, consumables, fight length) is
+the one WoWSims Forever uses for that spec. Marksmanship and Beast Mastery also use WoWSims'
+rotation; the other specs use the reference engine's rotation until WoWSims' can be run.
+The big number is in the ring; hover the ring for the longer account of the result, and the
+"Your character" box for everything that was read from your character.
 
 Press Run and wait for the bar. The run pauses while you are in combat.
 The window shows the spec your talent points are in, and follows it when you respec.
@@ -54,8 +66,8 @@ Choose                beside each of those three: slides a panel out of the righ
                       that are "not in the standard set" (Leader of the Pack, Curse of the
                       Elements, Gift of Arthas and others, by build). They are off until
                       you tick them, for matching another simulator's setup.
-Fight length          click "2 minutes" to switch to a fight of about three minutes and
-                      back. Two minutes is what the builds were checked with. Healing
+Fight length          click "3 minutes" to switch to a fight of about two minutes and
+                      back. Three minutes is what WoWSims uses, and the default. Healing
                       builds always fight three minutes.
                       The choices are kept between sessions.
 
