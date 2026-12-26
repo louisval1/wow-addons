@@ -1,4 +1,4 @@
-SpecSim 0.1.0-dev14 (test build)
+SpecSim 0.1.0-dev15 (test build)
 ================================
 
 Simulates your character inside the game, in the background, a few milliseconds per frame.
@@ -60,8 +60,9 @@ Left: what you wear in each slot. Click a slot to list the items your class can 
 (item level 45 and up), best first by the stat values of your last run. Type in the search
 box to find one by name. Click an item to pick it for that slot (click it again to take it
 back); the pick shows on the left in green, with a dot. Pick in as many slots as you like, then press
-"Simulate my picks": one run fights with all of them in place of what you wear, and the
-result is written under the list. "Reset to worn" puts every slot back to what you wear. "Try the 8 best" fights with
+"Simulate my picks": one run fights with all of them in place of what you wear. The big
+number of the window then shows the result with your picks on, with the gain over what you
+wear beside it, until you reset or change the picks. "Reset to worn" puts every slot back to what you wear. "Try the 8 best" fights with
 each of the top items of the list on its own and writes the real change beside each.
 Grey numbers are estimates from stat values, which leave out special effects (those items
 are marked with *). Your enchant on a slot is kept for the new item. The item list follows

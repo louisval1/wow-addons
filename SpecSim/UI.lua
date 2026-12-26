@@ -197,6 +197,13 @@ local function ShowResult(result)
   end
   ui.detail:SetText(string.format("Give or take %.1f. %d fights of about %s minutes on one raid boss.%s",
     (result.err or 0) * 2, result.fights or 0, build and build.role == "healer" and "three" or "two", more))
+  -- gear picks that were simulated: the big number is the result with them on
+  local set = NS.Armory and NS.Armory.Shown and NS.Armory.Shown(build)
+  if set then
+    ui.dps:SetText(string.format("%.0f", (set.base or result.dps) + set.value))
+    ui.detail:SetText(string.format("With your %s: %+.1f %s against what you wear (%.0f). Give or take %.1f.",
+      set.count == 1 and "gear pick" or (set.count .. " gear picks"), set.value, unit, set.base or result.dps, set.err * 2))
+  end
   ui.notes:SetText(Notes(result, build))
   local rows = {}
   local first = result.spells and result.spells[1]

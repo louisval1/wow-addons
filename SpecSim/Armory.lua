@@ -322,7 +322,8 @@ function Armory.SimulateSet(picks)
     else
       local c = job.compared and job.compared[1]
       if c then
-        Armory.set_result = { build = job.build, value = c.value, err = c.err, dtps = c.other and c.other.dtps, count = #v.slots }
+        Armory.set_result = { build = job.build, value = c.value, err = c.err, dtps = c.other and c.other.dtps, count = #v.slots,
+          base = job.dps }
         -- one pick alone is also that item's own result
         if #v.slots == 1 then
           local slot, item = v.slots[1], picks[v.slots[1]]
@@ -506,8 +507,8 @@ function Armory.Refresh()
     line, color = state.note, C.warn
   elseif n > 0 and r and build and r.build == build.id then
     color = r.value > r.err * 2 and W.GOOD or (r.value < -r.err * 2 and W.BAD or C.text)
-    line = string.format("Your %s together: %+.1f %s, give or take %.1f.%s", r.count == 1 and "pick" or (r.count .. " picks"),
-      r.value, unit, r.err * 2, r.dtps and string.format(" Damage taken %+.1f per second.", r.dtps) or "")
+    line = string.format("With your %s: %+.1f %s (give or take %.1f)%s", r.count == 1 and "pick" or (r.count .. " picks"),
+      r.value, unit, r.err * 2, r.dtps and string.format(", damage taken %+.1f", r.dtps) or "")
   elseif n > 0 then
     line, color = n .. (n == 1 and " item picked." or " items picked.") .. " Simulate them together when you are ready.", C.text
   elseif not state.sorted then
@@ -702,6 +703,13 @@ function Armory.Build(parent, width, height)
     end
   end)
   return ui
+end
+
+-- The simulated picks that are still picked, for the window's big number; nil when there are none.
+function Armory.Shown(build)
+  local r = Armory.set_result
+  if r and build and r.build == build.id and pick_count() > 0 then return r end
+  return nil
 end
 
 -- For /specsim ui: two of the panel's texts, one that showed in the first test and one that did not.
