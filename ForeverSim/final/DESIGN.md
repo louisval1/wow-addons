@@ -2,8 +2,7 @@
 
 Picture: /mnt/project-files/addons/ForeverSim/mockups/grove-colours/1-moon-violet.jpg
 (drawn at 2x). Exact layout: `a2-window` and `SETS["1-moon-violet"]` in
-mockup-tools/build.py. The numbers in the picture are samples. The logo and minimap
-button are not decided yet.
+mockup-tools/build.py. The numbers in the picture are samples. The logo is chosen too, see below.
 
 ## Decided by Tsuda
 Moonlit grove background, damage ring in the left panel, moon violet colours, the game's
@@ -62,3 +61,12 @@ The first arc uses the class colour. Classes whose colour is close to another ar
 ## Fonts (OFL, licences beside them)
 Fredoka SemiBold for headings, numbers in the ring and buttons; Hanken Grotesk for the
 rest: 14 px, 12 to 12.5 px for small text.
+
+## Logo and minimap button: "Forever branch"
+Picture: /mnt/project-files/addons/ForeverSim/mockups/logo-options/2-forever-branch.jpg
+- art/logo.png (512): the large logo, for the options page and anywhere it is 64 px or more.
+- art/minimap.png (128, transparent): the sign for the minimap button, on a #221b42 disc in
+  a #b08045 ring, or inside the game's own minimap button border.
+- art/icon.png (128, square): for IconTexture in the .toc and the addon menu.
+- Options page header: art/grove.png or art-source/bg/2.png dimmed with #2d2653, with
+  art/wordmark.png on it.
