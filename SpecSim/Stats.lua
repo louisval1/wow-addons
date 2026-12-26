@@ -271,11 +271,14 @@ function Stats.Read()
     if type(v) == "number" and (not crit or v < crit) then crit = v end
   end
   s.SpellCritPercent = crit
-  local hit
-  if CR_HIT_SPELL then hit = try(GetCombatRatingBonus, CR_HIT_SPELL) end
-  local modifier = try(GetSpellHitModifier)
-  if type(modifier) == "number" and (type(hit) ~= "number" or hit == 0) then hit = modifier end
-  if type(hit) == "number" then s.SpellHitPercent = hit end
+  -- Hit is what the character sheet shows: the part from hit rating plus the part from talents
+  -- and "+1% hit" gear. The numbers 6, 7 and 8 are the game's own for melee, ranged and spell.
+  local function hit_of(rating_id, modifier_fn)
+    local rating, modifier = try(GetCombatRatingBonus, rating_id), try(modifier_fn)
+    if type(rating) ~= "number" and type(modifier) ~= "number" then return nil end
+    return (type(rating) == "number" and rating or 0) + (type(modifier) == "number" and modifier or 0)
+  end
+  s.SpellHitPercent = hit_of(CR_HIT_SPELL or 8, GetSpellHitModifier)
   local _, int = try(UnitStat, "player", 4)
   local _, spi = try(UnitStat, "player", 5)
   s.Intellect, s.Spirit = int, spi
@@ -291,20 +294,19 @@ function Stats.Read()
   local melee_crit, ranged_crit = try(GetCritChance), try(GetRangedCritChance)
   if type(melee_crit) == "number" then s.PhysicalCritPercent = melee_crit end
   if type(ranged_crit) == "number" then s.RangedCrit = ranged_crit end
-  local melee_hit
-  if CR_HIT_MELEE then melee_hit = try(GetCombatRatingBonus, CR_HIT_MELEE) end
-  local hit_modifier = try(GetHitModifier)
-  if type(hit_modifier) == "number" and (type(melee_hit) ~= "number" or melee_hit == 0) then melee_hit = hit_modifier end
-  if type(melee_hit) == "number" then s.PhysicalHitPercent = melee_hit end
+  s.PhysicalHitPercent = hit_of(CR_HIT_MELEE or 6, GetHitModifier)
+  s.RangedHit = hit_of(CR_HIT_RANGED or 7, GetRangedHitModifier) or s.PhysicalHitPercent
   s.weapons = Stats.ReadWeapons()
-  if CR_CRIT_SPELL then
-    local rating, bonus = try(GetCombatRating, CR_CRIT_SPELL), try(GetCombatRatingBonus, CR_CRIT_SPELL)
+  do
+    local id = CR_CRIT_SPELL or 11
+    local rating, bonus = try(GetCombatRating, id), try(GetCombatRatingBonus, id)
     if type(rating) == "number" and type(bonus) == "number" and rating > 0 and bonus > 0 then
       s.crit_rating_per_percent = rating / bonus
     end
   end
-  if CR_HIT_SPELL then
-    local rating, bonus = try(GetCombatRating, CR_HIT_SPELL), try(GetCombatRatingBonus, CR_HIT_SPELL)
+  do
+    local id = CR_HIT_SPELL or 8
+    local rating, bonus = try(GetCombatRating, id), try(GetCombatRatingBonus, id)
     if type(rating) == "number" and type(bonus) == "number" and rating > 0 and bonus > 0 then
       s.hit_rating_per_percent = rating / bonus
     end
@@ -331,7 +333,7 @@ function Stats.Describe(s, build)
       add("Attack power", s.AttackPower)
       add("crit", s.PhysicalCritPercent, "%.1f%%")
     end
-    add("hit", s.PhysicalHitPercent, "%.1f%%")
+    add("hit", build.ranged and s.RangedHit or s.PhysicalHitPercent, "%.1f%%")
     if not build.no_weapon and NS.Data and NS.Data[build.id] then
       local plan, why = Stats.WeaponPlan(layout_of(build), s.weapons, build)
       local function weapon(label, w)
@@ -490,7 +492,7 @@ function Stats.Apply(data, sheet, delta, build)
       else
         set("PhysicalCritPercent", sheet.PhysicalCritPercent)
       end
-      set("PhysicalHitPercent", sheet.PhysicalHitPercent)
+      set("PhysicalHitPercent", build.ranged and sheet.RangedHit or sheet.PhysicalHitPercent)
       local plan = Stats.WeaponPlan(data, sheet.weapons, build)
       if plan then
         local m = data.melee

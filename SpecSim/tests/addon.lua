@@ -53,7 +53,12 @@ if sheet == "1" then
   function UnitRangedAttackPower() return 1700, 100, 0 end
   function GetCritChance() return 30 end
   function GetRangedCritChance() return 27 end
-  function GetHitModifier() return 8 end
+  function GetHitModifier() return 3 end          -- the part from talents
+  function GetRangedHitModifier() return 3 end
+  function GetCombatRatingBonus(id)               -- the part from hit rating: melee 6, ranged 7, spell 8
+    if id == 6 then return 5 elseif id == 7 then return 5.7 elseif id == 8 then return 2 end
+    return 0
+  end
   -- weapons, as the tooltip prints them
   local held = {
     [16] = { "Test Blade", "150 - 250 Damage", "Speed 3,40", "INVTYPE_2HWEAPON", 1 },
