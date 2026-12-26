@@ -577,6 +577,111 @@ function E.bind_melee(F)
   end
 end
 
+E.melee_internal.auto_apply = auto_apply
+
+---------------------------------------------------------------------------
+-- rage
+---------------------------------------------------------------------------
+function Fight:add_rage(amount)
+  local P = self.P
+  if not P.has_rage then return end
+  local r = P.rage + amount
+  P.rage = r < P.max_rage and r or P.max_rage
+  self:react_to_event()
+end
+
+function Fight:spend_rage(amount)
+  local P = self.P
+  P.rage = P.rage - amount
+end
+
+-- White swings build rage: a fixed amount per landed swing of each hand, doubled on a crit.
+FX.rage_bar = function(F, e)
+  local P = F.P
+  P.has_rage = true
+  P.max_rage = e.max_rage
+  P.rage = e.starting_rage or 0
+  for _, sp in ipairs(F.spells) do
+    local n, only = 0, nil
+    for k in pairs(sp.proc_mask) do n = n + 1; only = k end
+    if n == 1 then
+      if only == "ProcMaskMeleeMHAuto" then sp.white_hand = "mh" elseif only == "ProcMaskMeleeOHAuto" then sp.white_hand = "oh" end
+    end
+  end
+  F:hook("reset", function(F2)
+    F2.P.rage = e.starting_rage or 0
+    F2.rage_in_use = F2.druid == nil
+  end)
+  F:hook("hit_taken", function(F2, damage, crit, is_spell)
+    if not F2.rage_in_use then return end
+    local gain = damage * (e.damage_taken_rage_per_damage or 0)
+    if is_spell then gain = gain * (e.spell_damage_taken_rage_multiplier or 1) end
+    if gain > 0 then F2:add_rage(gain) end
+  end)
+  F:hook("spell_hit", function(F2, sp, res)
+    local hand = sp.white_hand
+    if not hand or not F2.rage_in_use or sp.unit ~= F2.P or not landed(res) then return end
+    local gain, crit = e.main_hand_rage, e.main_hand_crit_rage
+    if hand == "oh" then gain, crit = e.off_hand_rage, e.off_hand_crit_rage end
+    if res.outcome == E.OUT_CRIT then
+      if e.crit_multiplies_swing then gain = gain * 2 else gain = gain + crit end
+    end
+    F2:add_rage(gain)
+  end)
+end
+
+-- A potion that fills a bar other than mana (Mighty Rage), with its buff.
+FX.potion_resource = function(F, e)
+  local sp = F.spell_by_key["i" .. e.item_id]
+  if not sp then return end
+  local aura = e.aura and F.P.auras[e.aura]
+  sp.apply = function(F2)
+    if aura then F2:activate(aura) end
+    for _, g in ipairs(e.gains or {}) do
+      local gain = (g.min + random() * g.spread) * (e.stone_multiplier or 1)
+      if g.resource == "ResourceTypeRage" then
+        if gain > 0 then F2:add_rage(gain / 10) end
+      elseif g.resource == "ResourceTypeMana" then
+        if gain > 0 then F2:add_mana(gain, sp.key) end
+      end
+    end
+  end
+end
+
+-- A chance on a landed melee hit to swing the main hand again at once.
+FX.extra_attack_proc = function(F, e)
+  local aura = F.P.auras[e.trigger_aura]
+  F:hook("spell_hit", function(F2, sp, res)
+    if sp.unit ~= F2.P or sp.flags.SpellFlagProc or not landed(res) then return end
+    local pm = sp.proc_mask
+    if not (pm.ProcMaskMeleeMHAuto or pm.ProcMaskMeleeOHAuto or pm.ProcMaskMeleeMHSpecial or pm.ProcMaskMeleeOHSpecial) then return end
+    if aura and not F2:icd_ready(aura) then return end
+    if e.proc_chance ~= 1 and random() > e.proc_chance then return end
+    if aura then F2:icd_use(aura) end
+    F2:extra_mh_attacks(e.attacks)
+  end)
+end
+
+-- Only one member of a category is up at a time (stances, shouts).
+FX.exclusive_category = function(F, e)
+  local unit = e.unit == "target" and F.T or F.P
+  local members = {}
+  for _, m in ipairs(e.members or {}) do
+    local a = unit.auras[m.aura]
+    if a then members[#members + 1] = a; a.exclusive_priority = m.priority end
+  end
+  if #members < 2 then return end
+  F.exclusive = F.exclusive or {}
+  F.exclusive[e.category] = members
+  for _, a in ipairs(members) do
+    F:aura_hook(a, "on_gain", function(F2)
+      for _, other in ipairs(members) do
+        if other ~= a and other.active then F2:deactivate(other) end
+      end
+    end)
+  end
+end
+
 ---------------------------------------------------------------------------
 -- energy and combo points
 ---------------------------------------------------------------------------
@@ -640,11 +745,15 @@ end
 FX.fixed_uptime_aura = function(F, e)
   local aura = F.P.auras[e.aura] or F.T.auras[e.aura]
   if not aura then return end
-  F:hook("reset", function(F2)
+  local function up(F2)
     if e.uptime >= 1 or random() < e.uptime then
       aura.duration = INF
       F2:activate(aura)
     end
+  end
+  -- it goes up a moment before the pull, after any prepull casts
+  F:hook("begin", function(F2, start)
+    if start < -1 then F2:schedule(-1, E.PRI_GCD, up) else up(F2) end
   end)
 end
 
@@ -762,6 +871,14 @@ FX.windfury_totem = function(F, e)
     F2:cast(extra, res.target or F2.T)
   end
   F.windfury.try = try
+  -- a cast that rolls the totem without being one of its usual swings (Execute)
+  F.windfury.roll = function(F2, sp, res)
+    if not landed(res) then return end
+    if trigger and not F2:icd_ready(trigger) then return end
+    if chance ~= 1 and random() > chance then return end
+    if trigger then F2:icd_use(trigger) end
+    F2:cast(extra, res.target or F2.T)
+  end
   F:hook("spell_hit", try)
 end
 
@@ -786,7 +903,7 @@ FX.goblin_sapper = function(F, e)
   sp.apply = function(F2, s, target)
     local base = F2:roll(e.min_damage, e.max_damage) * (e.aoe_cap_multiplier or 1)
     F2:deal_damage(s, F2:calc_damage(s, target, base, "hitcrit"), false)
-    random() -- the blast also hurts the player, which costs one roll and no damage to the target
+    E.self_hit(F2, F2:roll(e.min_damage, e.max_damage)) -- the blast also hurts the player
   end
 end
 

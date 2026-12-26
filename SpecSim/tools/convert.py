@@ -31,7 +31,8 @@ def conv(x):
     if isinstance(x, dict):
         out = {}
         for k, v in x.items():
-            if k in DROP or v is None:
+            # a rotation sequence is looked up by its name; other names are labels
+            if (k in DROP and not (k == "name" and "actions" in x)) or v is None:
                 continue
             if k.endswith("_ns"):
                 out[k[:-3]] = us(v)

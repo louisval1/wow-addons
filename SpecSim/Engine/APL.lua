@@ -13,6 +13,13 @@ local max, min, floor = math.max, math.min, math.floor
 local function parse_const(s)
   s = tostring(s)
   local c = { const = true }
+  if s == "true" or s == "false" then
+    c.t = "bool"
+    c.num = s == "true" and 1 or 0
+    c.dur = c.num
+    c.bool = s == "true"
+    return c
+  end
   if s:sub(-1) == "%" then
     c.t = "float"
     c.num = tonumber(s:sub(1, -2)) / 100
@@ -112,36 +119,40 @@ local function find_spell(F, v)
 end
 APL.find_spell = find_spell
 
+-- The spell a cast action presses: when the named one is not a rotation spell, its rotation twin (same id, other tag).
+local function find_cast_spell(F, v)
+  local sp = find_spell(F, v)
+  if sp and not sp.flags.SpellFlagAPL and v.spellId and v.spellId.otherId ~= "OtherActionPotion" then
+    local base = E.key({ spellId = v.spellId.spellId, itemId = v.spellId.itemId, otherId = v.spellId.otherId })
+    for _, x in ipairs(F.spells) do
+      if x.flags.SpellFlagAPL and x.key and (x.key == base or x.key:match("^" .. base:gsub("%-", "%%-") .. ":")) then return x end
+    end
+  end
+  return sp
+end
+
 local values = {}
 
 function values.const(F, v) return parse_const(v.val) end
 
-values["and"] = function(F, v)
-  local fs = {}
-  for i, x in ipairs(v.vals or {}) do
-    local n = compile(F, x)
-    if not n then return nil end
-    fs[i] = as(n, "bool")
-  end
-  local n = #fs
-  return { t = "bool", f = function(F2)
-    for i = 1, n do if not fs[i](F2) then return false end end
-    return true
-  end }
-end
-
-values["or"] = function(F, v)
+-- A value that cannot be built (a spell the build lacks, say) drops out of
+-- "and" and "or"; with nothing left there is no value at all.
+local function fold(F, v, deciding)
   local fs = {}
   for _, x in ipairs(v.vals or {}) do
     local n = compile(F, x)
     if n then fs[#fs + 1] = as(n, "bool") end
   end
   local n = #fs
+  if n == 0 then return nil end
+  if n == 1 then return { t = "bool", f = fs[1] } end
   return { t = "bool", f = function(F2)
-    for i = 1, n do if fs[i](F2) then return true end end
-    return false
+    for i = 1, n do if fs[i](F2) == deciding then return deciding end end
+    return not deciding
   end }
 end
+values["and"] = function(F, v) return fold(F, v, false) end
+values["or"] = function(F, v) return fold(F, v, true) end
 
 values["not"] = function(F, v)
   local n = compile(F, v.val)
@@ -337,25 +348,25 @@ function values.spellIsKnown(F, v) return K(find_spell(F, v) ~= nil, "bool") end
 
 function values.spellIsReady(F, v)
   local sp = find_spell(F, v)
-  if not sp then return K(false, "bool") end
+  if not sp then return nil end
   return { t = "bool", f = function(F2) return F2:time_to_ready(sp) <= QUEUE_WINDOW end }
 end
 
 function values.spellCanCast(F, v)
   local sp = find_spell(F, v)
-  if not sp then return K(false, "bool") end
+  if not sp then return nil end
   return { t = "bool", f = function(F2) return F2:can_cast_or_queue(sp) end }
 end
 
 function values.spellTimeToReady(F, v)
   local sp = find_spell(F, v)
-  if not sp then return K(INF, "dur") end
+  if not sp then return nil end
   return { t = "dur", f = function(F2) return F2:time_to_ready(sp) end }
 end
 
 function values.spellCastTime(F, v)
   local sp = find_spell(F, v)
-  if not sp then return K(0, "dur") end
+  if not sp then return nil end
   return { t = "dur", f = function(F2)
     local b = sp.behavior
     local t = b and b.cast_time and b.cast_time(F2, sp)
@@ -366,19 +377,19 @@ end
 
 function values.spellTravelTime(F, v)
   local sp = find_spell(F, v)
-  if not sp then return K(0, "dur") end
+  if not sp then return nil end
   return { t = "dur", f = function(F2) return F2:travel_time(sp) end }
 end
 
 function values.spellInFlight(F, v)
   local sp = find_spell(F, v)
-  if not sp then return K(false, "bool") end
+  if not sp then return nil end
   return { t = "bool", f = function() return sp.in_flight > 0 end }
 end
 
 function values.spellCurrentCost(F, v)
   local sp = find_spell(F, v)
-  if not sp then return K(0, "float") end
+  if not sp then return nil end
   return { t = "float", f = function(F2) return F2:current_cost(sp) end }
 end
 
@@ -462,7 +473,7 @@ local function steps_of(F, actions)
   local steps = {}
   for _, a in ipairs(actions or {}) do
     if a.castSpell then
-      local sp = find_spell(F, a.castSpell)
+      local sp = find_cast_spell(F, a.castSpell)
       if not sp then return nil end
       local cond
       if a.condition then
@@ -488,11 +499,12 @@ function APL.compile(F, rotation)
     local ok = true
     if a.condition then
       local n = compile(F, a.condition)
-      if n then cond = as(n, "bool") else ok = false end
+      -- a condition with no value at all counts as no condition
+      if n then cond = as(n, "bool") end
     end
     if ok then
       if a.castSpell then
-        local sp = find_spell(F, a.castSpell)
+        local sp = find_cast_spell(F, a.castSpell)
         if sp then item = { kind = "cast", sp = sp } end
       elseif a.autocastOtherCooldowns then
         item = { kind = "autocast" }
@@ -537,9 +549,13 @@ function APL.compile(F, rotation)
     local a = it.action
     local at = parse_const(it.doAtValue and it.doAtValue.const and it.doAtValue.const.val or "0s").dur
     if a.castSpell then
-      local sp = find_spell(F, a.castSpell)
+      local sp = find_cast_spell(F, a.castSpell)
       if sp then
-        R.prepull[#R.prepull + 1] = { at = at, fn = function(F2) F2:cast(sp, F2.T) end }
+        local cond = a.condition and compile(F, a.condition)
+        R.prepull[#R.prepull + 1] = { at = at, fn = function(F2)
+          if cond and not cond.f(F2) then return end
+          F2:cast(sp, F2.T)
+        end }
       end
     elseif a.activateAura then
       local aura = find_aura(F, a.activateAura)

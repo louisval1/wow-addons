@@ -791,6 +791,23 @@ function Fight:apply_dot(dot)
   self:activate(aura)
 end
 
+-- Applies the dot again without moving its next tick (Deep Wounds rolls its damage over this way).
+function Fight:apply_dot_keeping_tick_timer(dot)
+  local aura = dot.aura
+  if not aura.active or not dot.tick_ev then return self:apply_dot(dot) end
+  local until_next = dot.tick_next_at - self.now
+  if dot.tick_base then self:snapshot_dot(dot, dot.tick_base) end
+  local period = self:calc_tick_period(dot)
+  dot.tick_period = period
+  dot.ticks_done = 0
+  local base_duration = floor(dot.base_tick_count * dot.base_tick_length * dot.base_duration_multiplier) + dot.base_duration_flat
+  local length = (dot.affected_by_haste and not dot.haste_reduces_duration) and period or dot.base_tick_length
+  local duration = period * round_even(base_duration / length)
+  dot.remaining_ticks = floor((duration - until_next) / period) + 1
+  aura.duration = duration
+  self:activate(aura)
+end
+
 local dot_tick
 
 function Fight:tick_once(dot)
@@ -1351,7 +1368,7 @@ function E.new(data, opts)
   F.opts = opts
   F.heap, F.heap_n, F.seq = {}, 0, 0
   F.hooks = { apply_effects = {}, cast_complete = {}, spell_hit = {}, periodic = {}, reset = {}, execute = {},
-    melee_swing = {}, hit_taken = {}, start = {} }
+    melee_swing = {}, hit_taken = {}, start = {}, begin = {} }
   F.mods, F.dots, F.timers, F.damage_taken_mods = {}, {}, {}, {}
   F.timed = {}
   F.gains = {}
@@ -1407,7 +1424,7 @@ function E.new(data, opts)
   -- major cooldowns
   F.cooldowns = {}
   for i, c in ipairs(pd.major_cooldowns or {}) do
-    local sp = F.spell_by_key[key(c.action_id)]
+    local sp = (c.spell and F.spells[c.spell + 1]) or F.spell_by_key[key(c.action_id)]
     local explosive, survival = false, false
     for _, t in ipairs(c.type or {}) do
       if t == "explosive" then explosive = true end
@@ -1630,6 +1647,9 @@ function Fight:run_one()
     self:schedule(0, PRI_PREPULL + 1, encounter_start)
   end
   if self.P.has_mana then self:schedule(start + 2 * US, PRI_REGEN, mana_tick) end
+  self.prepull_start = start
+  local begin = self.hooks.begin
+  for i = 1, #begin do begin[i](self, start) end
   local heap = self.heap
   local steps = 0
   while true do

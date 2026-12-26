@@ -12,8 +12,34 @@ E.noop = noop
 
 -- kinds that only matter when the player is being hit, or that only label things
 for _, k in ipairs({ "inert_listener", "inert_pet", "parry_haste", "chance_of_death", "mage_armor",
-  "player_damage_taken", "exclusive_category" }) do
+  "exclusive_category" }) do
   FX[k] = noop
+end
+
+-- Buffs that make the player take more damage. Only the player's own
+-- explosives hurt the player in these fights.
+FX.player_damage_taken = function(F, e)
+  local list = {}
+  for _, a in ipairs(e.auras or {}) do
+    local aura = F.P.auras[a.aura]
+    if aura then list[#list + 1] = { aura = aura, multiplier = a.multiplier } end
+  end
+  F.self_damage_taken = list
+end
+
+-- Damage the player does to themselves with a spell-like effect.
+function E.self_hit(F, base)
+  local P = F.P
+  local st = P.stats
+  if random() < max(0.05 - (st.SpellHitPercent or 0) / 100, 0.01) then return end
+  local crit = random() < (st.SpellCritPercent or 0) / 100
+  local level = F.data.player.level or 60
+  local damage = base * (1 - 0.75 * math.min((st.FireResistance or 0) / (5 * level), 1))
+  for _, m in ipairs(F.self_damage_taken or {}) do
+    if m.aura.active then damage = damage * m.multiplier end
+  end
+  if F.self_damage_taken_extra then damage = damage * F.self_damage_taken_extra(F) end
+  for _, fn in ipairs(F.hooks.hit_taken) do fn(F, damage, crit, true) end
 end
 
 local function has_mask(sp, list)
