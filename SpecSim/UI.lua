@@ -110,6 +110,9 @@ end
 
 local function Notes(result, build)
   local lines = {}
+  if result.mine and build and build.role == "tank" then
+    lines[#lines + 1] = "Tank: armor, defense, dodge, parry and block are the standard character's, not yours."
+  end
   if result.gear then
     lines[#lines + 1] = "Gear: " .. result.gear .. "."
   elseif result.mine then
@@ -117,9 +120,6 @@ local function Notes(result, build)
   end
   if result.talents then lines[#lines + 1] = "Talents: " .. result.talents .. "." end
   if result.raid then lines[#lines + 1] = "Raid: " .. result.raid .. "." end
-  if result.mine and build and build.role == "tank" then
-    lines[#lines + 1] = "Tank: your attack power, crit, hit and weapon are read. Armor, defense, dodge, parry and block are the standard character's."
-  end
   return table.concat(lines, "\n")
 end
 
@@ -187,11 +187,11 @@ local function ShowResult(result)
   local more = ""
   local m = result.measures
   if m and build and build.role == "tank" then
-    more = string.format(" %.0f damage dealt and %.0f damage taken per second.", m.dps or 0, m.dtps or 0)
+    more = string.format(" Damage dealt %.0f, taken %.0f per second.", m.dps or 0, m.dtps or 0)
   elseif build and build.role == "healer" then
-    more = " Heals that would only top up a full health bar are left out, by the usual share for each spell."
+    more = " Overhealing is left out."
   end
-  ui.detail:SetText(string.format("Give or take %.1f, from %d fights of about %s minutes on one raid boss%s.%s",
+  ui.detail:SetText(string.format("Give or take %.1f. %d fights of about %s minutes on one raid boss%s.%s",
     (result.err or 0) * 2, result.fights or 0, build and build.role == "healer" and "three" or "two",
     result.mine and ", with your stats" or ", standard character", more))
   ui.notes:SetText(Notes(result, build))

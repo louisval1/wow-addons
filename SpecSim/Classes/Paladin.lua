@@ -310,6 +310,18 @@ FX.exorcism = E.noop
 FX.holy_wrath = E.noop
 
 FX.consecration = function(F, e)
+  -- Consecrated Ground (talent): a tick marks the boss, and Holy spells hit a marked boss harder.
+  local ground = e.consecrated_ground
+  local mark = ground and F.T.auras[ground.aura]
+  if mark then
+    local holy = {}
+    for _, sp in ipairs(F.spells) do
+      if (sp.school or 0) % 4 >= 2 then holy[#holy + 1] = sp end
+    end
+    local mod = F:register_mod("damage_done_percent", ground.multiplier - 1, holy)
+    F:aura_hook(mark, "on_gain", function(F2) F2:activate_mod(mod) end)
+    F:aura_hook(mark, "on_expire", function(F2) F2:deactivate_mod(mod) end)
+  end
   for _, rank in ipairs(e.ranks or {}) do
     local sp = nth_spell(F, rank.spell_id)
     if sp and sp.dot then
@@ -319,6 +331,7 @@ FX.consecration = function(F, e)
       end
       sp.dot.on_tick = function(F2, d)
         local damage = rank.tick + rank.bonus + rank.bonus_coefficient * F2:bonus_damage(d.sp, d.target)
+        if mark then F2:activate(mark) end
         F2:periodic_tick(d, damage, "tickhitcrit")
       end
     end
