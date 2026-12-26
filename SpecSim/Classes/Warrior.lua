@@ -272,6 +272,22 @@ FX.rend = function(F, e)
   end
 end
 
+-- Sunder Armor: no damage, a stack of the armor debuff when it lands. A raid that keeps its own
+-- up leaves nothing for ours to add.
+FX.sunder_armor = function(F, e)
+  local sp = spell(F, e.spell_id)
+  local own = F.T.auras[e.aura]
+  if not sp or not own then return end
+  sp.apply = function(F2, s, target)
+    local res = F2:calc_outcome(s, target, "special_hit")
+    F2:deal_damage(s, res, false)
+    if not landed(res) then F2:refund(s) return end
+    if e.blocked and not own.active then return end
+    F2:activate(own)
+    if own.active then F2:add_stack(own) end
+  end
+end
+
 -- rage tools --------------------------------------------------------------------------
 FX.bloodrage = function(F, e)
   local sp = spell(F, e.spell_id)
@@ -550,7 +566,7 @@ FX.retaliation = never
 FX.shield_wall = never
 
 for _, k in ipairs({ "thunder_clap", "revenge", "retaliation", "shield_wall", "taunt", "challenging_shout",
-  "demoralizing_shout", "intimidating_shout", "sunder_armor", "warrior_charge", "warrior_intercept",
+  "demoralizing_shout", "intimidating_shout", "warrior_charge", "warrior_intercept",
   "warrior_disarm", "victory_rush", "pseudo_stat_auras" }) do
   FX[k] = FX[k] or E.noop
 end

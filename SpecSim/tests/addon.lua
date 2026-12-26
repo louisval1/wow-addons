@@ -83,6 +83,29 @@ if sheet == "1" then
   end }
 end
 
+-- TALENTS="30303213002000000-050530045122100231-000000000000000000": the character's talents
+local talent_string = os.getenv("TALENTS")
+if talent_string then
+  local trees = {}
+  for part in (talent_string .. "-"):gmatch("([^-]*)-") do trees[#trees + 1] = part end
+  function GetNumTalentTabs() return #trees end
+  function GetNumTalents(tab) return #trees[tab] end
+  function GetTalentInfo(tab, i)
+    -- handed out in a scrambled order, as the game may: tier and column say where each one sits
+    local n = #trees[tab]
+    local k = n - i + 1
+    return "Talent " .. k, nil, math.floor((k - 1) / 4) + 1, (k - 1) % 4 + 1, tonumber(trees[tab]:sub(k, k)), 5
+  end
+end
+function GetItemStats(link)
+  if link:find("Tried") then return { ITEM_MOD_STRENGTH_SHORT = 25, ITEM_MOD_CRIT_RATING_SHORT = 14 } end
+  return { ITEM_MOD_STRENGTH_SHORT = 10 }
+end
+function IsShiftKeyDown() return true end
+function GetMouseButtonClicked() return "RightButton" end
+function HandleModifiedItemClick() end
+function hooksecurefunc(name, fn) local old = _G[name]; _G[name] = function(...) old(...) fn(...) end end
+
 local NS = {}
 -- the load-on-demand gear addons: here, the Gear/ files of that class
 function LoadAddOn(name)
@@ -90,6 +113,8 @@ function LoadAddOn(name)
   for _, b in ipairs(NS.Builds or {}) do
     if b.class == cls then
       local f = loadfile(root .. "/Gear/" .. b.id .. ".lua")
+      if f then f(name, {}) end
+      f = loadfile(root .. "/Talents/" .. b.id .. ".lua")
       if f then f(name, {}) end
     end
   end
@@ -136,10 +161,26 @@ for _, w in ipairs(r.weights) do
 end
 print("GEAR " .. tostring(r.gear))
 for id, e in pairs(r.effects or {}) do print(string.format("  ITEM %d effect %+.1f +/- %.1f DPS", id, e.value, e.err * 2)) end
+print("TALENTS " .. tostring(r.talents))
+print("RAID " .. tostring(r.raid))
 if os.getenv("TRY") then
-  SlashCmdList.SPECSIM("try |cffa335ee|Hitem:" .. os.getenv("TRY") .. ":0:0:0|h[Tried]|h|r")
+  HandleModifiedItemClick("|cffa335ee|Hitem:" .. os.getenv("TRY") .. ":0:0:0|h[Tried]|h|r")
   while NS.Runner.Job() do driver.scripts.OnUpdate(driver, 0.016) end
-  for id, e in pairs(SpecSimDB.results[SpecSimDB.build].tried or {}) do print(string.format("  TRIED %d %+.1f +/- %.1f DPS", id, e.value, e.err * 2)) end
+  for id, e in pairs(SpecSimDB.results[SpecSimDB.build].compared or {}) do
+    print(string.format("  COMPARED %d %+.1f +/- %.1f in slot %d against %d", id, e.value, e.err * 2, e.slot, e.against))
+  end
+end
+if os.getenv("RANK") then
+  SlashCmdList.SPECSIM("rank")
+  while NS.Runner.Job() do driver.scripts.OnUpdate(driver, 0.016) end
+  for _, row in ipairs(SpecSimDB.ranking and SpecSimDB.ranking.rows or {}) do print(string.format("  RANK %-22s %.1f", row.build, row.dps)) end
+end
+if NS.SheetValues then
+  local values = NS.SheetValues() or {}
+  local parts = {}
+  for slot, v in pairs(values) do parts[#parts + 1] = slot .. "=" .. string.format("%.1f", v) end
+  table.sort(parts)
+  print("SHEETVALUES " .. table.concat(parts, " "))
 end
 print("SHEET " .. NS.Stats.Describe(NS.Stats.Read(), NS.FindBuild(SpecSimDB.build)))
 print("STATUS " .. tostring(SpecSimFrame == nil and "window ok" or "window global set"))

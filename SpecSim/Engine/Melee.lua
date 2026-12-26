@@ -717,6 +717,14 @@ FX.exclusive_category = function(F, e)
     local a = unit.auras[m.aura]
     if a then members[#members + 1] = a; a.exclusive_priority = m.priority end
   end
+  -- the armor each stack of the one armor debuff leaves on the target
+  if e.armor_by_stacks and members[1] and not F.armor_by_stacks then
+    F.armor_by_stacks = e.armor_by_stacks
+    F.armor_stack_aura = members[1]
+    F:aura_hook(members[1], "on_stacks", function(F2) update_armor(F2) end)
+    F:aura_hook(members[1], "on_expire", function(F2) update_armor(F2) end)
+    F:hook("reset", function(F2) update_armor(F2) end)
+  end
   if #members < 2 then return end
   F.exclusive = F.exclusive or {}
   F.exclusive[e.category] = members

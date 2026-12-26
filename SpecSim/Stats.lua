@@ -71,10 +71,15 @@ end
 -- left and "Speed 2.90" on the right in every language, so only the numbers are looked for.
 local scan_tip
 local layout_of
-local function tooltip_lines(slot)
+local function tooltip_lines(slot, link)
   local lines = {}
-  if C_TooltipInfo and C_TooltipInfo.GetInventoryItem then
-    local ok, info = pcall(C_TooltipInfo.GetInventoryItem, "player", slot)
+  if C_TooltipInfo and (link and C_TooltipInfo.GetHyperlink or C_TooltipInfo.GetInventoryItem) then
+    local ok, info
+    if link then
+      ok, info = pcall(C_TooltipInfo.GetHyperlink, link)
+    else
+      ok, info = pcall(C_TooltipInfo.GetInventoryItem, "player", slot)
+    end
     if ok and type(info) == "table" and type(info.lines) == "table" then
       for _, line in ipairs(info.lines) do
         lines[#lines + 1] = { line.leftText, line.rightText }
@@ -91,7 +96,7 @@ local function tooltip_lines(slot)
   local ok = pcall(function()
     scan_tip:SetOwner(WorldFrame, "ANCHOR_NONE")
     scan_tip:ClearLines()
-    scan_tip:SetInventoryItem("player", slot)
+    if link then scan_tip:SetHyperlink(link) else scan_tip:SetInventoryItem("player", slot) end
   end)
   if not ok then return lines end
   for i = 1, (scan_tip:NumLines() or 0) do
@@ -105,11 +110,11 @@ local function number(text)
   return tonumber((tostring(text):gsub(",", ".")))
 end
 
-local function read_weapon(slot)
-  local link = try(GetInventoryItemLink, "player", slot)
+local function read_weapon(slot, other_link)
+  local link = other_link or try(GetInventoryItemLink, "player", slot)
   if not link then return nil end
   local low, high, speed
-  for _, line in ipairs(tooltip_lines(slot)) do
+  for _, line in ipairs(tooltip_lines(slot, other_link)) do
     local left, right = line[1], line[2]
     if type(left) == "string" and type(right) == "string" then
       local a, b = left:match("^(%d+[%.,]?%d*)%s*%-%s*(%d+[%.,]?%d*)")
@@ -137,6 +142,9 @@ local function read_weapon(slot)
   w.two_hand = equip == "INVTYPE_2HWEAPON"
   return w
 end
+
+-- The weapon an item link would be in that slot (16, 17 or 18), for trying it before it is worn.
+function Stats.ReadWeaponLink(link, slot) return read_weapon(slot, link) end
 
 function Stats.ReadWeapons()
   return { main = read_weapon(16), off = read_weapon(17), ranged = read_weapon(18) }
@@ -188,6 +196,12 @@ function layout_of(build)
     layouts[build.id] = l
   end
   return l
+end
+
+-- Can these weapons stand in for the build's? Returns the plan, or nil and the reason.
+function Stats.WeaponsFit(weapons, build)
+  if not build or not NS.Data or not NS.Data[build.id] then return nil end
+  return Stats.WeaponPlan(layout_of(build), weapons, build)
 end
 
 local function put_weapon(target, w)
@@ -306,6 +320,23 @@ local function shift_combos(data, diff)
       for _, combo in ipairs(e.combos or {}) do
         for k, d in pairs(diff) do
           if combo[k] ~= nil then combo[k] = combo[k] + d end
+        end
+      end
+    end
+  end
+end
+
+-- After the player's stats moved by `diff`: the stat tables of buffs move with them, and pets
+-- take their share of the owner's stats when they are called.
+function Stats.Shift(data, diff)
+  if not next(diff) then return end
+  shift_combos(data, diff)
+  for _, pet in ipairs(data.pets or {}) do
+    if type(pet.stats) == "table" then
+      for _, t in ipairs(pet.inheritance or {}) do
+        local d = diff[t.owner]
+        if d and d ~= 0 and type(t.coefficient) == "number" then
+          pet.stats[t.pet] = (pet.stats[t.pet] or 0) + t.coefficient * d
         end
       end
     end
@@ -454,17 +485,6 @@ function Stats.Apply(data, sheet, delta, build)
       end
     end
   end
-  shift_combos(data, diff)
-  -- pets take their share of the owner's stats when they are called
-  for _, pet in ipairs(data.pets or {}) do
-    if type(pet.stats) == "table" then
-      for _, t in ipairs(pet.inheritance or {}) do
-        local d = diff[t.owner]
-        if d and d ~= 0 and type(t.coefficient) == "number" then
-          pet.stats[t.pet] = (pet.stats[t.pet] or 0) + t.coefficient * d
-        end
-      end
-    end
-  end
+  Stats.Shift(data, diff)
   return data
 end

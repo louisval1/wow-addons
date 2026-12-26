@@ -19,8 +19,12 @@ local function load_class(class)
   if type(load) == "function" then pcall(load, "SpecSimGear_" .. class) end
 end
 
+Worn.Load = load_class
+
 local LOCAL = -1000000000  -- a spell a bundle brings itself (see tools/gear.py)
 local ROLE = { [16] = "main", [17] = "off", [18] = "ranged" }
+
+function Worn.Role(slot) return ROLE[slot] or "other" end
 
 -- What is in each slot: { { id =, enchant =, role = }, ... }
 function Worn.Read()
@@ -80,6 +84,8 @@ local function patch(data, p, undo)
     t[name] = cur + (new - old)
   end
 end
+
+Worn.Patch = patch
 
 local function relocate(x, base)
   if type(x) ~= "table" then return end

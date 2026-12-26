@@ -42,6 +42,16 @@ local function item_stats(link)
   return raw
 end
 
+NS.ItemStats, NS.ItemStatMap = item_stats, MAP
+function NS.SlotsOf(link)
+  local _, _, _, _, _, _, _, _, equip = GetItemInfo(link)
+  if (not equip or equip == "") and type(GetItemInfoInstant) == "function" then
+    local ok, _, _, _, loc = pcall(GetItemInfoInstant, link)
+    if ok then equip = loc end
+  end
+  return equip and SLOTS[equip] or nil, equip
+end
+
 -- DPS value of an item under the measured stat values.
 local function item_value(link, weights, sheet, weapon_slot)
   local raw = item_stats(link)
@@ -97,9 +107,24 @@ local function on_item(tip)
   local function effect_of(item_link)
     local id = tonumber((item_link or ""):match("item:(%d+)"))
     if not id then return 0, true end
-    local e = (result.effects and result.effects[id]) or (result.tried and result.tried[id])
+    local e = result.effects and result.effects[id]
     if e then return e.value, true end
     return 0, not (NS.Worn and NS.Worn.Has(build.id, id))
+  end
+  -- an item that was simulated in place of what is worn: that result stands, while the same
+  -- item is still worn in that slot
+  local link_id = tonumber(link:match("item:(%d+)"))
+  local c = result.compared and link_id and result.compared[link_id]
+  if c then
+    local current = GetInventoryItemLink("player", c.slot)
+    local current_id = current and tonumber(current:match("item:(%d+)")) or 0
+    if current_id == (c.against or 0) then
+      local r, g, b = 0.62, 0.62, 0.62
+      if c.value > c.err * 2 then r, g, b = 0.5, 0.83, 0.36 elseif c.value < -c.err * 2 then r, g, b = 1, 0.42, 0.35 end
+      tip:AddLine(string.format("SpecSim: %+.1f %s simulated in place of what you wear (%s)", c.value, NS.Unit(build), build.name), r, g, b)
+      tip:Show()
+      return
+    end
   end
   local effect, known = effect_of(link)
   if effect ~= 0 then value, counted = value + effect, true end
@@ -116,9 +141,9 @@ local function on_item(tip)
   if not counted and change == 0 and known then return end
   local r, g, b = 0.62, 0.62, 0.62
   if change > 0.05 then r, g, b = 0.5, 0.83, 0.36 elseif change < -0.05 then r, g, b = 1, 0.42, 0.35 end
-  tip:AddLine(string.format("SpecSim: %+.1f DPS against what you wear (%s)", change, build.name), r, g, b)
+  tip:AddLine(string.format("SpecSim: about %+.1f %s against what you wear (%s)", change, NS.Unit(build), build.name), r, g, b)
   if not known then
-    tip:AddLine("SpecSim: its special effect is not counted yet. Type /specsim try and shift-click it.", 0.62, 0.62, 0.62)
+    tip:AddLine("SpecSim: its special effect is not in that number. Shift + right-click the item to simulate it.", 0.62, 0.62, 0.62)
   end
   tip:Show()
 end

@@ -24,9 +24,14 @@ for class in $(grep -o 'class = "[A-Z]*"' Builds.lua | sed 's/.*"\(.*\)"/\1/' | 
       cp "Gear/$id.lua" "$dir/$id.lua"
       files="$files$id.lua\n"
     fi
+    if [ -f "Talents/$id.lua" ]; then
+      mkdir -p "$dir"
+      cp "Talents/$id.lua" "$dir/talents-$id.lua"
+      files="${files}talents-$id.lua\n"
+    fi
   done
   if [ -n "$files" ]; then
-    printf '## Interface: %s\n## Title: SpecSim gear tables (%s)\n## Notes: Item, enchant and set effects for SpecSim. Loads by itself when needed.\n## Version: %s\n## Dependencies: SpecSim\n## LoadOnDemand: 1\n\n%b' \
+    printf '## Interface: %s\n## Title: SpecSim gear and talent tables (%s)\n## Notes: Item, enchant, set and talent effects for SpecSim. Loads by itself when needed.\n## Version: %s\n## Dependencies: SpecSim\n## LoadOnDemand: 1\n\n%b' \
       "$(grep '^## Interface:' SpecSim.toc | sed 's/.*: *//' | tr -d '\r')" "$class" "$version" "$files" > "$dir/SpecSimGear_$class.toc"
     cp LICENSE-THIRD-PARTY.txt "$dir/"
     folders="$folders SpecSimGear_$class"

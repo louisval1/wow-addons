@@ -59,13 +59,31 @@ end
 
 local function work(j)
   local build = NS.FindBuild(j.build)
-  local function make(delta, change)
+  -- delta: a stat test; change: one worn item left out; v: an item tried in a slot
+  local function make(delta, change, v)
     local data = NS.Data[j.build]()
-    if j.sheet or delta then NS.Stats.Apply(data, j.sheet, delta, build) end
+    local sheet = (v and v.sheet) or j.sheet
+    if v and v.delta then
+      local d = {}
+      for k, x in pairs(v.delta) do d[k] = x end
+      for k, x in pairs(delta or {}) do d[k] = (d[k] or 0) + x end
+      delta = d
+    end
+    if sheet or delta then NS.Stats.Apply(data, sheet, delta, build) end
+    local plain = not delta and not change and not v
+    if j.talents and NS.Talents then
+      local report = NS.Talents.Apply(data, build, j.talents, sheet ~= nil)
+      if plain then j.talent_report = report end
+    end
+    if j.raid and NS.Raid then
+      local report = NS.Raid.Apply(data, build, j.raid, sheet and (j.mine or { ids = {}, names = {} }) or nil)
+      if plain then j.raid_report = report end
+    end
     -- after the stats: proc chances follow the speed of the weapons now in hand
-    if j.worn and NS.Worn then
-      local report = NS.Worn.Apply(data, j.worn, build, change)
-      if not change then j.gear = report end
+    local worn = (v and v.worn) or j.worn
+    if worn and NS.Worn then
+      local report = NS.Worn.Apply(data, worn, build, change)
+      if plain then j.gear = report end
     end
     local F = E.new(data)
     F.pause = pause
@@ -74,38 +92,47 @@ local function work(j)
   local n = j.fights
   local F = make(nil)
   local base, sum, sumsq = {}, 0, 0
+  local extra = {}
   j.stage = "Fights"
   for i = 1, n do
     E.seed(seed_of(i))
     local dps = F:run_one()
     base[i] = dps
     sum, sumsq = sum + dps, sumsq + dps * dps
+    for k, x in pairs(F.measures or {}) do extra[k] = (extra[k] or 0) + x end
     j.done = j.done + 1
     j.dps = sum / i
   end
   local mean = sum / n
   j.dps = mean
   j.err = n > 1 and math.sqrt(math.max(0, sumsq / n - mean * mean) / (n - 1)) or 0
+  j.measures = {}
+  for k, x in pairs(extra) do j.measures[k] = x / n end
   j.spells = spell_table(F, n)
   j.unbound = F.unbound
   -- the same fights again with one thing changed: the difference is what that thing is worth
   local function against(F2)
     local dsum, dsq = 0, 0
+    local more = {}
     for i = 1, n do
       E.seed(seed_of(i))
       local d = F2:run_one() - base[i]
       dsum, dsq = dsum + d, dsq + d * d
+      for k, x in pairs(F2.measures or {}) do more[k] = (more[k] or 0) + x end
       j.done = j.done + 1
     end
     local dmean = dsum / n
-    return dmean, n > 1 and math.sqrt(math.max(0, dsq / n - dmean * dmean) / (n - 1)) or 0
+    local other = {}
+    for k, x in pairs(more) do other[k] = x / n - (j.measures[k] or 0) end
+    return dmean, n > 1 and math.sqrt(math.max(0, dsq / n - dmean * dmean) / (n - 1)) or 0, other
+  end
+  j.compared = {}
+  for _, v in ipairs(j.variants or {}) do
+    j.stage = v.label or "Item"
+    local value, err, other = against(make(nil, nil, v))
+    j.compared[#j.compared + 1] = { key = v.key, value = value, err = err, other = other, variant = v }
   end
   j.effects = {}
-  if j.try_item then
-    j.stage = "Item effect"
-    local v, e = against(make(nil, { with = j.try_item }))
-    j.effects[j.try_item] = { value = v, err = e }
-  end
   for _, id in ipairs(j.pieces or {}) do
     j.stage = "Item effects"
     local v, e = against(make(nil, { without = id }))
@@ -114,11 +141,13 @@ local function work(j)
   if not j.want_weights then return end
   for _, stat in ipairs(NS.Stats.List(build)) do
     j.stage = stat.label
-    local dmean, derr = against(make({ [stat.key] = stat.step }))
-    j.weights[#j.weights + 1] = {
+    local dmean, derr, other = against(make({ [stat.key] = stat.step }))
+    local w = {
       key = stat.key, label = stat.label, unit = stat.unit,
       value = dmean / stat.step, err = derr / stat.step,
     }
+    for k, x in pairs(other) do w[k] = x / stat.step end
+    j.weights[#j.weights + 1] = w
   end
 end
 
@@ -153,18 +182,21 @@ local function step()
   end
 end
 
--- opts: build, fights, budget (ms of each frame), sheet (or nil), weights (bool), on_update, on_done
+-- opts: build, fights, budget (ms of each frame), sheet (or nil), worn, weights (bool),
+-- measure_gear (bool), raid ({ buffs =, consumables =, debuffs = }), mine (Raid.Mine()),
+-- talents (a Talents.Plan), variants ({ { key =, label =, worn =, delta =, sheet = }, ... }),
+-- on_update, on_done
 function Runner.Start(opts)
   Runner.Stop()
   local build = NS.FindBuild(opts.build)
   if not build or not NS.Data[opts.build] then return nil, "That build is not ready yet." end
   local stats = opts.weights and #NS.Stats.List(build) or 0
   local pieces = opts.worn and opts.measure_gear and NS.Worn and NS.Worn.Pieces(opts.worn, opts.build) or {}
-  stats = stats + #pieces + (opts.try_item and 1 or 0)
+  stats = stats + #pieces + #(opts.variants or {})
   job = {
-    pieces = pieces, try_item = opts.try_item,
+    pieces = pieces, variants = opts.variants,
     build = opts.build, fights = opts.fights or 300, budget = opts.budget or 4, sheet = opts.sheet,
-    worn = opts.worn,
+    worn = opts.worn, raid = opts.raid, mine = opts.mine, talents = opts.talents,
     want_weights = opts.weights, on_update = opts.on_update, on_done = opts.on_done,
     done = 0, total = (opts.fights or 300) * (1 + stats), weights = {}, running = true,
     started = clock(), cpu = 0, stage = "Starting",

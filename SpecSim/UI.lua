@@ -1,16 +1,28 @@
 -- SpecSim: the window (/specsim), the slash command and the saved settings.
 local ADDON, NS = ...
 
-local WIDTH, HEIGHT = 464, 772
+local WIDTH = 772
+local LEFT, LEFT_W, RIGHT, RIGHT_W = 16, 300, 334, 422
 local GOLD, GREY, GREEN, RED = { 1, 0.82, 0.25 }, { 0.62, 0.62, 0.62 }, { 0.5, 0.83, 0.36 }, { 1, 0.42, 0.35 }
-local SPELL_ROWS, STAT_ROWS = 9, 6
+local SPELL_ROWS, STAT_ROWS = 9, 9
 local ui, db
 local player_class
+local view = "result"   -- or "rank": the ranking of your builds takes the place of the damage table
+local ranking            -- a ranking in progress: { queue = { build, ... }, rows = {} }
+local Refresh
 
-local DEFAULTS = { fights = 400, budget = 4, my_stats = true, tooltip = true, results = {} }
+local DEFAULTS = {
+  fights = 400, budget = 4, my_stats = true, my_talents = true, tooltip = true, sheet_values = true, click = true,
+  all_classes = false, results = {},
+}
 
 local function Print(msg) DEFAULT_CHAT_FRAME:AddMessage("|cffffd040SpecSim|r: " .. msg) end
 NS.Print = Print
+
+-- What a build's main number is called.
+local UNITS = { damage = "DPS", tank = "TPS", healer = "HPS" }
+local UNIT_WORDS = { damage = "damage per second", tank = "threat per second", healer = "healing per second" }
+function NS.Unit(build) return UNITS[build and build.role or "damage"] or "DPS" end
 
 local function Fill(frame, r, g, b, a, layer)
   local t = frame:CreateTexture(nil, layer or "BACKGROUND")
@@ -30,7 +42,8 @@ local function Tip(frame, title, body)
   frame:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText(title)
-    if body then GameTooltip:AddLine(body, 1, 1, 1, true) end
+    local text = type(body) == "function" and body() or body
+    if text then GameTooltip:AddLine(text, 1, 1, 1, true) end
     GameTooltip:Show()
   end)
   frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -71,47 +84,116 @@ local function SpellLabel(row)
 end
 
 local function CurrentBuild() return NS.FindBuild(db.build) end
+local function Own(build) return build ~= nil and build.class == player_class end
+local function UsesMyStats(build) return db.my_stats and Own(build) end
+local function UsesMyTalents(build) return db.my_talents and Own(build) end
 
-local function UsesMyStats(build)
-  return db.my_stats and build and build.class == player_class
+-- Everything a run of this build needs to know about the character and the choices made.
+-- standard_talents: leave the player's talents out (for ranking builds against each other).
+function NS.RunOptions(build, standard_talents)
+  local o = {
+    build = build.id, fights = db.fights, budget = db.budget,
+    raid = { buffs = db.raid.buffs, consumables = db.raid.consumables, debuffs = db.raid.debuffs },
+  }
+  if UsesMyStats(build) then
+    o.sheet = NS.Stats.Read()
+    o.worn = NS.Worn.Read()
+    o.mine = NS.Raid.Mine()
+  end
+  if UsesMyTalents(build) and not standard_talents then
+    local plan, why = NS.Talents.Plan(build.id, NS.Talents.Read())
+    o.talents, o.talent_problem = plan, why
+  end
+  return o
 end
 
-local function ShowResult(result)
-  local build = CurrentBuild()
-  if not result then
-    ui.dps:SetText("")
-    ui.detail:SetText("Press Run to simulate this build.")
-    ui.gear:SetText("")
-    for _, row in ipairs(ui.spells) do row:Hide() end
-    for _, row in ipairs(ui.stats) do row:Hide() end
-    return
-  end
-  ui.dps:SetText(string.format("%.0f DPS", result.dps))
-  ui.detail:SetText(string.format("Give or take %.1f, from %d fights of about two minutes on one raid boss%s.",
-    (result.err or 0) * 2, result.fights or 0, result.mine and ", with your stats" or ", standard character"))
+local function Notes(result)
+  local lines = {}
   if result.gear then
-    ui.gear:SetText("Your gear: " .. result.gear .. ".")
+    lines[#lines + 1] = "Gear: " .. result.gear .. "."
   elseif result.mine then
-    ui.gear:SetText("Your gear's special effects are not known for this build, so the standard ones were used.")
-  else
-    ui.gear:SetText("")
+    lines[#lines + 1] = "Gear: no table of special effects for this build, so the standard ones were used."
   end
+  if result.talents then lines[#lines + 1] = "Talents: " .. result.talents .. "." end
+  if result.raid then lines[#lines + 1] = "Raid: " .. result.raid .. "." end
+  return table.concat(lines, "\n")
+end
+
+local function ShowRows(list, header)
+  ui.head:SetText(header)
   for i, row in ipairs(ui.spells) do
-    local s = result.spells and result.spells[i]
+    local s = list[i]
     if s then
-      local name, icon = SpellLabel(s)
-      row.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
-      row.name:SetText(name)
-      row.bar:SetWidth(math.max(1, 150 * s.share / math.max(result.spells[1].share, 0.0001)))
-      row.value:SetText(string.format("%.1f%%", s.share * 100))
+      row.icon:SetTexture(s.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+      row.name:SetText(s.name)
+      row.bar:SetWidth(math.max(1, 150 * s.share))
+      row.value:SetText(s.value)
       row:Show()
     else
       row:Hide()
     end
   end
-  local top = 0
+end
+
+local function ShowRanking()
+  local r = ranking or db.ranking
+  local rows, top = {}, 0
+  for _, x in ipairs(r and r.rows or {}) do if x.dps > top then top = x.dps end end
+  for _, x in ipairs(r and r.rows or {}) do
+    local b = NS.FindBuild(x.build)
+    rows[#rows + 1] = {
+      name = (b and b.name or x.build) .. (x.build == db.build and "  (chosen)" or ""),
+      icon = "Interface\\Icons\\INV_Misc_Dice_01", share = top > 0 and x.dps / top or 0,
+      value = string.format("%.0f DPS", x.dps),
+    }
+  end
+  ShowRows(rows, "Your damage builds, ranked on your gear")
+  ui.dps:SetText("")
+  ui.detail:SetText(ranking and "Ranking: each build is simulated in turn."
+    or "Each build with its own standard talents and rotation, on your stats and gear. Click a build to see it.")
+  ui.notes:SetText("")
+  for _, row in ipairs(ui.stats) do row:Hide() end
+  ui.head2:SetText("")
+end
+
+local function ShowResult(result)
+  local build = CurrentBuild()
+  local unit = NS.Unit(build)
+  ui.head2:SetText("What each stat is worth")
+  if not result then
+    ui.dps:SetText("")
+    ui.detail:SetText("Press Run to simulate this build.")
+    ui.notes:SetText("")
+    ShowRows({}, "Damage by spell")
+    for _, row in ipairs(ui.stats) do row:Hide() end
+    return
+  end
+  ui.dps:SetText(string.format("%.0f %s", result.dps, unit))
+  local more = ""
+  local m = result.measures
+  if m and build and build.role == "tank" then
+    more = string.format(" %.0f damage dealt and %.0f damage taken per second.", m.dps or 0, m.dtps or 0)
+  elseif m and build and build.role == "healer" and m.overheal then
+    more = string.format(" %.0f%% of it was overhealing.", m.overheal * 100)
+  end
+  ui.detail:SetText(string.format("Give or take %.1f, from %d fights of about two minutes on one raid boss%s.%s",
+    (result.err or 0) * 2, result.fights or 0, result.mine and ", with your stats" or ", standard character", more))
+  ui.notes:SetText(Notes(result))
+  local rows = {}
+  local first = result.spells and result.spells[1]
+  for i, s in ipairs(result.spells or {}) do
+    local name, icon = SpellLabel(s)
+    rows[i] = { name = name, icon = icon, share = s.share / math.max(first.share, 0.0001), value = string.format("%.1f%%", s.share * 100) }
+  end
+  ShowRows(rows, build and build.role == "healer" and "Healing by spell" or "Damage by spell")
+  local top, top_name = 0, nil
   for _, w in ipairs(result.weights or {}) do
-    if w.key == "SpellDamage" then top = w.value end
+    if w.key == "SpellDamage" or w.key == "Healing" then top, top_name = w.value, w.label:lower() end
+  end
+  if top == 0 then
+    for _, w in ipairs(result.weights or {}) do
+      if w.key == "AttackPower" then top, top_name = w.value, "attack power" end
+    end
   end
   for i, row in ipairs(ui.stats) do
     local w = result.weights and result.weights[i]
@@ -119,11 +201,11 @@ local function ShowResult(result)
       row.name:SetText(w.label)
       local color = w.value > w.err * 2 and GREEN or GREY
       row.value:SetTextColor(color[1], color[2], color[3])
-      row.value:SetText(string.format("%+.2f DPS per %s", w.value, w.unit))
-      if top > 0 and w.unit == "point" then
-        row.ratio:SetText(string.format("= %.2f spell power", w.value / top))
-      elseif top > 0 then
-        row.ratio:SetText(string.format("= %.0f spell power", w.value / top))
+      row.value:SetText(string.format("%+.2f %s per %s", w.value, unit, w.unit))
+      if build and build.role == "tank" and w.dtps then
+        row.ratio:SetText(string.format("%+.2f damage taken", w.dtps))
+      elseif top > 0 and w.label:lower() ~= top_name then
+        row.ratio:SetText(string.format(w.unit == "point" and "= %.2f %s" or "= %.0f %s", w.value / top, top_name))
       else
         row.ratio:SetText("")
       end
@@ -134,41 +216,104 @@ local function ShowResult(result)
   end
 end
 
-local function Refresh()
+local function Layout()
+  -- builds: your own class first, the others only when asked for
+  local shown = 0
+  local function place(b, show)
+    if show then
+      b:ClearAllPoints()
+      b:SetPoint("TOPLEFT", LEFT + (shown % 3) * 100, -44 - math.floor(shown / 3) * 25)
+      b:Show()
+      shown = shown + 1
+    else
+      b:Hide()
+    end
+  end
+  for _, b in ipairs(ui.builds) do if Own(b.build) then place(b, true) end end
+  for _, b in ipairs(ui.builds) do if not Own(b.build) then place(b, db.all_classes or shown == 0) end end
+  local y = -44 - math.ceil(shown / 3) * 25 - 2
+  local function put(frame, height, x)
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", x or (LEFT - 4), y)
+    y = y - height
+  end
+  put(ui.others, 24)
+  y = y - 6
+  put(ui.mine, 22)
+  put(ui.talents, 22)
+  put(ui.raid.buffs, 22)
+  put(ui.raid.consumables, 22)
+  put(ui.raid.debuffs, 26)
+  ui.run:ClearAllPoints()
+  ui.run:SetPoint("TOPLEFT", LEFT, y)
+  ui.rank:ClearAllPoints()
+  ui.rank:SetPoint("LEFT", ui.run, "RIGHT", 8, 0)
+  y = y - 32
+  put(ui.progress, 10, LEFT)
+  put(ui.status, 18, LEFT)
+  put(ui.sheet, 92, LEFT)
+  put(ui.hint, 30, LEFT)
+  ui:SetHeight(math.max(-y + 14, 500))
+end
+
+function Refresh(status)
   if not ui then return end
   local build = CurrentBuild()
   for _, b in ipairs(ui.builds) do
     local chosen = b.build.id == db.build
     b.fill:SetColorTexture(1, 0.82, 0.25, chosen and 0.35 or 0.08)
-    local own = b.build.class == player_class
+    local own = Own(b.build)
     b.label:SetTextColor(own and 1 or 0.75, own and 1 or 0.75, own and 1 or 0.75)
   end
-  local own = build and build.class == player_class
+  Layout()
+  local own = Own(build)
+  ui.others:SetChecked(db.all_classes)
   ui.mine:SetChecked(db.my_stats and own)
-  if own then ui.mine:Enable() else ui.mine:Disable() end
-  ui.mine.label:SetTextColor(own and 1 or 0.5, own and 1 or 0.5, own and 1 or 0.5)
-  if UsesMyStats(build) then
-    ui.sheet:SetText("Your stats now: " .. NS.Stats.Describe(NS.Stats.Read(), build) .. ".")
-  elseif build then
-    ui.sheet:SetText("Using the standard level 60 raid character for this build"
-      .. (own and "." or ", because it is not your class."))
-  else
-    ui.sheet:SetText("")
+  ui.talents:SetChecked(db.my_talents and own)
+  for _, box in ipairs({ ui.mine, ui.talents }) do
+    if own then box:Enable() else box:Disable() end
+    box.label:SetTextColor(own and 1 or 0.5, own and 1 or 0.5, own and 1 or 0.5)
   end
+  for id, box in pairs(ui.raid) do box:SetChecked(db.raid[id]) end
+  if own then ui.rank:Enable() else ui.rank:Disable() end
+  local lines = {}
+  if UsesMyStats(build) then
+    lines[#lines + 1] = "Your stats now: " .. NS.Stats.Describe(NS.Stats.Read(), build) .. "."
+  elseif build then
+    lines[#lines + 1] = "Using the standard level 60 character for this build" .. (own and "." or ", because it is not your class.")
+  end
+  if UsesMyTalents(build) then
+    local plan, why = NS.Talents.Plan(build.id, NS.Talents.Read())
+    if plan then
+      lines[#lines + 1] = plan.same and "Your talents are this build's standard ones."
+        or (#plan.keys .. " of your talents differ from this build's standard ones and will be counted.")
+    else
+      lines[#lines + 1] = "Standard talents are used: " .. (why or "yours could not be read") .. "."
+    end
+  end
+  ui.sheet:SetText(table.concat(lines, "\n"))
   local job = NS.Runner.Job()
   if job then
     ui.run:SetText("Stop")
     ui.progress:SetValue(job.done / math.max(1, job.total))
     if job.waiting then
       ui.status:SetText("Paused while you are in combat.")
+    elseif ranking then
+      ui.status:SetText(string.format("Ranking, build %d of %d: %d of %d fights", #ranking.rows + 1,
+        #ranking.rows + #ranking.queue + 1, job.done, job.total))
     else
       ui.status:SetText(string.format("%s: %d of %d fights", job.stage, job.done, job.total))
     end
-    if job.dps then ui.dps:SetText(string.format("%.0f DPS", job.dps)) end
+    if view == "rank" then
+      ShowRanking()
+    elseif job.dps and not job.variants then
+      ui.dps:SetText(string.format("%.0f %s", job.dps, NS.Unit(build)))
+    end
   else
     ui.run:SetText("Run")
     ui.progress:SetValue(0)
-    ShowResult(build and db.results[build.id])
+    if status then ui.status:SetText(status) end
+    if view == "rank" and (db.ranking or ranking) then ShowRanking() else ShowResult(build and db.results[build.id]) end
   end
 end
 NS.Refresh = Refresh
@@ -176,96 +321,125 @@ NS.Refresh = Refresh
 local function Done(job)
   if job.error then
     Print("the simulation stopped on an error: " .. job.error)
-    ui.status:SetText("Stopped on an error. See the chat window.")
-    Refresh()
-    return
-  end
-  if job.try_item then
-    -- a single item was tried on top of the last run: keep that run, add this item's value
-    local e = job.effects and job.effects[job.try_item]
-    local result = db.results[job.build]
-    if e and result then
-      result.tried = result.tried or {}
-      result.tried[job.try_item] = e
-      Print(string.format("%s's special effect is worth %+.1f DPS (give or take %.1f) for %s. Its tooltip now counts it.",
-        job.try_link or "that item", e.value, e.err * 2, (NS.FindBuild(job.build) or {}).name or job.build))
-    end
-    Refresh()
-    ui.status:SetText("Item tried.")
+    Refresh("Stopped on an error. See the chat window.")
     return
   end
   local weights = {}
   for _, w in ipairs(job.weights) do weights[#weights + 1] = w end
+  local build = NS.FindBuild(job.build)
+  local talents
+  if job.talents then
+    talents = NS.Talents.Describe(job.talent_report, job.talents)
+  elseif job.talent_problem then
+    talents = "standard ones, because " .. job.talent_problem
+  end
   db.results[job.build] = {
     dps = job.dps, err = job.err, fights = job.fights, spells = job.spells, weights = weights,
+    measures = job.measures,
     mine = job.sheet ~= nil, sheet = job.sheet, seconds = job.elapsed, cpu = job.cpu,
     gear = job.gear and NS.Worn.Describe(job.gear) or nil, effects = job.effects or {},
+    talents = talents, raid = NS.Raid.Describe(job.raid_report, job.sheet ~= nil),
   }
-  Refresh()
-  ui.status:SetText(string.format("Done in %.0f seconds (%.1f ms per fight).", job.elapsed, job.cpu / math.max(1, job.done)))
-end
-
--- Measure the special effect of one item you do not wear, on top of your gear.
-local function Try(link)
-  local id = tonumber((link or ""):match("item:(%d+)"))
-  local build = CurrentBuild()
-  if not id then
-    Print("type /specsim try, then shift-click an item so its link lands in the chat line, and press Enter.")
-    return
+  if #(job.unbound or {}) > 0 then
+    Print("some effects of this character are not simulated yet: " .. table.concat(job.unbound, ", ") .. ".")
   end
-  if not build or build.class ~= player_class or not db.results[build.id] then
-    Print("run the simulation for one of your own builds first.")
-    return
-  end
-  if not NS.Worn.Has(build.id, id) then
-    Print("that item has no special effect that changes damage for " .. build.name .. ". Its stats are all that count.")
-    return
-  end
-  if NS.Runner.Job() then
-    Print("a run is going. Try the item when it is done.")
-    return
-  end
-  local sheet = UsesMyStats(build) and NS.Stats.Read() or nil
-  local job, problem = NS.Runner.Start({
-    build = build.id, fights = db.fights, budget = db.budget, sheet = sheet, weights = false,
-    worn = sheet and NS.Worn.Read() or NS.Worn.Standard(build.id), try_item = id,
-    on_update = Refresh, on_done = Done,
-  })
-  if not job then Print(problem) return end
-  job.try_link = link:match("(|c.-|r)") or link
-  Print("trying " .. job.try_link .. " in " .. db.fights * 2 .. " fights.")
-  if ui then Refresh() end
+  view = "result"
+  Refresh(string.format("Done in %.0f seconds (%.1f ms per fight).", job.elapsed, job.cpu / math.max(1, job.done)))
+  if NS.SheetRefresh then NS.SheetRefresh() end
 end
 
 local function Run()
   if NS.Runner.Job() then
     NS.Runner.Stop()
-    ui.status:SetText("Stopped.")
-    Refresh()
+    ranking = nil
+    Refresh("Stopped.")
     return
   end
   local build = CurrentBuild()
   if not build then return end
-  local sheet = UsesMyStats(build) and NS.Stats.Read() or nil
-  local job, problem = NS.Runner.Start({
-    build = build.id, fights = db.fights, budget = db.budget, sheet = sheet, weights = true,
-    worn = sheet and NS.Worn.Read() or nil, measure_gear = true,
-    on_update = Refresh, on_done = Done,
-  })
+  local opts = NS.RunOptions(build)
+  opts.weights, opts.measure_gear = true, true
+  opts.on_update, opts.on_done = function() Refresh() end, Done
+  local job, problem = NS.Runner.Start(opts)
   if not job then
     ui.status:SetText(problem)
     return
   end
+  job.talent_problem = opts.talent_problem
+  view = "result"
   for _, row in ipairs(ui.spells) do row:Hide() end
   for _, row in ipairs(ui.stats) do row:Hide() end
   ui.detail:SetText("")
+  ui.notes:SetText("")
   Refresh()
 end
 NS.Run = Run
 
+-- Every damage build of your class in turn, each with its own standard talents, on your gear.
+local function RankNext()
+  local build = table.remove(ranking.queue, 1)
+  if not build then
+    table.sort(ranking.rows, function(a, b) return a.dps > b.dps end)
+    db.ranking = { rows = ranking.rows, class = player_class }
+    ranking = nil
+    view = "rank"
+    Refresh("Ranking done.")
+    local best = db.ranking.rows[1]
+    local b = best and NS.FindBuild(best.build)
+    if b then Print(string.format("on your gear, %s comes out on top with %.0f DPS.", b.name, best.dps)) end
+    return
+  end
+  local opts = NS.RunOptions(build, true)
+  opts.weights, opts.measure_gear = false, false
+  opts.on_update = function() Refresh() end
+  opts.on_done = function(job)
+    if not ranking then return end
+    if job.error then
+      Print("the ranking stopped on an error in " .. build.name .. ": " .. job.error)
+      ranking = nil
+      Refresh("Stopped on an error. See the chat window.")
+      return
+    end
+    ranking.rows[#ranking.rows + 1] = { build = build.id, dps = job.dps, err = job.err }
+    RankNext()
+  end
+  local job, problem = NS.Runner.Start(opts)
+  if not job then
+    Print(problem)
+    ranking = nil
+  end
+  Refresh()
+end
+
+local function Rank()
+  if NS.Runner.Job() then return end
+  local queue = {}
+  for _, b in ipairs(NS.Builds) do
+    if Own(b) and (b.role or "damage") == "damage" then queue[#queue + 1] = b end
+  end
+  if #queue == 0 then return end
+  ranking = { queue = queue, rows = {} }
+  view = "rank"
+  RankNext()
+end
+
+local function Check(label, title, body, on_click)
+  local box = CreateFrame("CheckButton", nil, ui, "UICheckButtonTemplate")
+  box:SetSize(24, 24)
+  box.label = Text(box, "GameFontHighlightSmall")
+  box.label:SetPoint("LEFT", box, "RIGHT", 2, 0)
+  box.label:SetText(label)
+  box:SetScript("OnClick", function(self)
+    on_click(self:GetChecked() and true or false)
+    Refresh()
+  end)
+  Tip(box, title, body)
+  return box
+end
+
 local function Build()
   ui = CreateFrame("Frame", "SpecSimFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-  ui:SetSize(WIDTH, HEIGHT)
+  ui:SetSize(WIDTH, 540)
   ui:SetPoint("CENTER")
   ui:SetFrameStrata("DIALOG")
   ui:SetMovable(true)
@@ -295,101 +469,108 @@ local function Build()
   version:SetText(meta and meta(ADDON, "Version") or "")
   local close = CreateFrame("Button", nil, ui, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", -2, -2)
+  local divider = ui:CreateTexture(nil, "ARTWORK")
+  divider:SetColorTexture(0.6, 0.5, 0.25, 0.35)
+  divider:SetWidth(1)
+  divider:SetPoint("TOPLEFT", RIGHT - 9, -40)
+  divider:SetPoint("BOTTOMLEFT", RIGHT - 9, 12)
 
-  -- builds, three to a row, your own class first
+  -- left column: what to simulate ---------------------------------------------------------
   ui.builds = {}
-  local order = {}
-  for _, b in ipairs(NS.Builds) do if b.class == player_class then order[#order + 1] = b end end
-  for _, b in ipairs(NS.Builds) do if b.class ~= player_class then order[#order + 1] = b end end
-  for i, build in ipairs(order) do
+  for i, build in ipairs(NS.Builds) do
     local b = CreateFrame("Button", nil, ui)
-    b:SetSize(105, 22)
-    b:SetPoint("TOPLEFT", 16 + ((i - 1) % 4) * 109, -44 - math.floor((i - 1) / 4) * 25)
+    b:SetSize(96, 22)
     b.fill = Fill(b, 1, 0.82, 0.25, 0.08)
     b.label = Text(b, "GameFontHighlightSmall")
     b.label:SetPoint("CENTER")
-    b.label:SetText(build.name .. " " .. (NS.ClassNames[build.class] or build.class))
+    b.label:SetWidth(94)
+    b.label:SetJustifyH("CENTER")
+    b.label:SetWordWrap(false)
     b.build = build
     b:SetScript("OnClick", function()
       if NS.Runner.Job() then return end
       db.build = build.id
-      ui.status:SetText("")
-      Refresh()
+      view = "result"
+      Refresh("")
+      if NS.SheetRefresh then NS.SheetRefresh() end
     end)
-    Tip(b, b.label:GetText(), "Matches the reference engine to within " .. build.checked .. "% on the same character.")
+    Tip(b, build.name .. " " .. (NS.ClassNames[build.class] or build.class), function()
+      return (build.note and (build.note .. " ") or "")
+        .. "Matches the reference engine to within " .. build.checked .. "% on the same character."
+    end)
     ui.builds[i] = b
   end
-  local y = -44 - math.ceil(#order / 4) * 25 - 4
-  local pending = Text(ui, "GameFontDisableSmall")
-  pending:SetPoint("TOPLEFT", 16, y)
-  pending:SetWidth(WIDTH - 32)
-  pending:SetText("Still to come: " .. table.concat(NS.Pending, ", ") .. ".")
-  y = y - 30
-
-  ui.mine = CreateFrame("CheckButton", nil, ui, "UICheckButtonTemplate")
-  ui.mine:SetSize(24, 24)
-  ui.mine:SetPoint("TOPLEFT", 12, y)
-  ui.mine.label = Text(ui.mine, "GameFontHighlightSmall")
-  ui.mine.label:SetPoint("LEFT", ui.mine, "RIGHT", 2, 0)
-  ui.mine.label:SetText("Use my character's stats")
-  ui.mine:SetScript("OnClick", function(self)
-    db.my_stats = self:GetChecked() and true or false
-    Refresh()
-  end)
-  Tip(ui.mine, "Use my character's stats",
-    "On: the fights use the attack power or spell power, crit, hit, Intellect, Spirit and mana on your character sheet right now, buffs included. "
-    .. "Weapon and shot builds also use the damage and speed of the weapons you hold. Talents, rotation and special gear effects are the standard ones for the build. Off: a standard raid-buffed level 60 character.")
-
+  ui.others = Check("Show the builds of other classes", "Other classes",
+    "Builds of other classes are simulated on a standard level 60 character, since your own stats do not fit them.",
+    function(on) db.all_classes = on end)
+  ui.mine = Check("Use my character: stats, weapons and gear", "Use my character",
+    "On: the fights use the attack power or spell power, crit, hit, Intellect, Spirit and mana on your character sheet right now, "
+    .. "the damage and speed of the weapons you hold, and the procs, on-use effects, enchants and set bonuses of what you wear. "
+    .. "Off: a standard level 60 character in raid gear.",
+    function(on) db.my_stats = on end)
+  ui.talents = Check("Use my talents", "Use my talents",
+    "On: every talent of yours that differs from the build's standard talents is counted. The rotation stays the build's own, "
+    .. "so pick the build closest to how you play. Off: the build's standard talents.",
+    function(on) db.my_talents = on end)
+  ui.raid = {}
+  for _, g in ipairs(NS.Raid.Groups) do
+    ui.raid[g.id] = Check(g.label, g.label, g.tip, function(on) db.raid[g.id] = on end)
+  end
   ui.run = CreateFrame("Button", nil, ui, "UIPanelButtonTemplate")
-  ui.run:SetSize(90, 24)
-  ui.run:SetPoint("TOPRIGHT", -16, y)
+  ui.run:SetSize(110, 24)
   ui.run:SetText("Run")
   ui.run:SetScript("OnClick", Run)
-  y = y - 26
-
-  ui.sheet = Text(ui, "GameFontDisableSmall")
-  ui.sheet:SetPoint("TOPLEFT", 16, y)
-  ui.sheet:SetWidth(WIDTH - 32)
-  ui.sheet:SetHeight(36)
-  ui.sheet:SetJustifyV("TOP")
-  y = y - 40
-
+  ui.rank = CreateFrame("Button", nil, ui, "UIPanelButtonTemplate")
+  ui.rank:SetSize(130, 24)
+  ui.rank:SetText("Rank my builds")
+  ui.rank:SetScript("OnClick", Rank)
+  Tip(ui.rank, "Rank my builds",
+    "Simulates every damage build of your class on your stats and gear, each with its own standard talents and rotation, and lists them by DPS.")
   ui.progress = CreateFrame("StatusBar", nil, ui)
-  ui.progress:SetSize(WIDTH - 32, 6)
-  ui.progress:SetPoint("TOPLEFT", 16, y)
+  ui.progress:SetSize(LEFT_W, 6)
   ui.progress:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
   ui.progress:SetStatusBarColor(1, 0.82, 0.25, 0.9)
   ui.progress:SetMinMaxValues(0, 1)
   Fill(ui.progress, 1, 1, 1, 0.08)
-  y = y - 10
   ui.status = Text(ui, "GameFontHighlightSmall", GREY)
-  ui.status:SetPoint("TOPLEFT", 16, y)
-  y = y - 20
+  ui.status:SetWidth(LEFT_W)
+  ui.status:SetWordWrap(false)
+  ui.sheet = Text(ui, "GameFontDisableSmall")
+  ui.sheet:SetWidth(LEFT_W)
+  ui.sheet:SetHeight(88)
+  ui.sheet:SetJustifyV("TOP")
+  ui.hint = Text(ui, "GameFontDisableSmall")
+  ui.hint:SetWidth(LEFT_W)
+  ui.hint:SetJustifyV("TOP")
+  ui.hint:SetText("Shift + right-click an item to simulate it in place of what you wear. /specsim help lists the commands.")
 
+  -- right column: the result ----------------------------------------------------------------
+  local y = -42
   ui.dps = Text(ui, "GameFontNormalHuge", GOLD)
-  ui.dps:SetPoint("TOPLEFT", 16, y)
+  ui.dps:SetPoint("TOPLEFT", RIGHT, y)
   y = y - 28
   ui.detail = Text(ui, "GameFontHighlightSmall", GREY)
-  ui.detail:SetPoint("TOPLEFT", 16, y)
-  ui.detail:SetWidth(WIDTH - 32)
-  y = y - 22
-  ui.gear = Text(ui, "GameFontDisableSmall")
-  ui.gear:SetPoint("TOPLEFT", 16, y)
-  ui.gear:SetWidth(WIDTH - 32)
-  ui.gear:SetHeight(24)
-  ui.gear:SetJustifyV("TOP")
-  ui.gear:SetJustifyH("LEFT")
-  y = y - 28
+  ui.detail:SetPoint("TOPLEFT", RIGHT, y)
+  ui.detail:SetWidth(RIGHT_W)
+  ui.detail:SetHeight(26)
+  ui.detail:SetJustifyV("TOP")
+  y = y - 30
+  ui.notes = Text(ui, "GameFontDisableSmall")
+  ui.notes:SetPoint("TOPLEFT", RIGHT, y)
+  ui.notes:SetWidth(RIGHT_W)
+  ui.notes:SetHeight(48)
+  ui.notes:SetJustifyV("TOP")
+  y = y - 52
 
-  local head = Text(ui, "GameFontNormal", GOLD)
-  head:SetPoint("TOPLEFT", 16, y)
-  head:SetText("Damage by spell")
+  ui.head = Text(ui, "GameFontNormal", GOLD)
+  ui.head:SetPoint("TOPLEFT", RIGHT, y)
+  ui.head:SetText("Damage by spell")
   y = y - 18
   ui.spells = {}
   for i = 1, SPELL_ROWS do
     local row = CreateFrame("Frame", nil, ui)
-    row:SetSize(WIDTH - 32, 18)
-    row:SetPoint("TOPLEFT", 16, y - (i - 1) * 19)
+    row:SetSize(RIGHT_W, 18)
+    row:SetPoint("TOPLEFT", RIGHT, y - (i - 1) * 19)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(16, 16)
     row.icon:SetPoint("LEFT")
@@ -409,15 +590,15 @@ local function Build()
   end
   y = y - SPELL_ROWS * 19 - 8
 
-  local head2 = Text(ui, "GameFontNormal", GOLD)
-  head2:SetPoint("TOPLEFT", 16, y)
-  head2:SetText("What each stat is worth")
+  ui.head2 = Text(ui, "GameFontNormal", GOLD)
+  ui.head2:SetPoint("TOPLEFT", RIGHT, y)
+  ui.head2:SetText("What each stat is worth")
   y = y - 18
   ui.stats = {}
   for i = 1, STAT_ROWS do
     local row = CreateFrame("Frame", nil, ui)
-    row:SetSize(WIDTH - 32, 16)
-    row:SetPoint("TOPLEFT", 16, y - (i - 1) * 17)
+    row:SetSize(RIGHT_W, 16)
+    row:SetPoint("TOPLEFT", RIGHT, y - (i - 1) * 17)
     row.name = Text(row, "GameFontHighlightSmall")
     row.name:SetPoint("LEFT")
     row.value = Text(row, "GameFontHighlightSmall")
@@ -428,12 +609,17 @@ local function Build()
     ui.stats[i] = row
   end
   ui:Hide()
-  ui:SetScript("OnShow", Refresh)
+  ui:SetScript("OnShow", function() Refresh() end)
 end
 
 local function Toggle()
   if not ui then Build() end
   if ui:IsShown() then ui:Hide() else ui:Show() end
+end
+
+local function Flip(key, label)
+  db[key] = not db[key]
+  Print(label .. " now " .. (db[key] and "on." or "off."))
 end
 
 SLASH_SPECSIM1 = "/specsim"
@@ -446,21 +632,32 @@ SlashCmdList.SPECSIM = function(msg)
     if not ui then Build() end
     ui:Show()
     if not NS.Runner.Job() then Run() end
+  elseif cmd == "rank" then
+    if not ui then Build() end
+    ui:Show()
+    Rank()
   elseif cmd == "fights" and tonumber(arg) then
     db.fights = math.max(50, math.min(5000, math.floor(tonumber(arg))))
     Print("each run now uses " .. db.fights .. " fights per measurement.")
   elseif cmd == "speed" and tonumber(arg) then
     db.budget = math.max(1, math.min(12, tonumber(arg)))
     Print("the simulation may now use " .. db.budget .. " ms of each frame.")
-  elseif cmd == "try" then
+  elseif cmd == "compare" or cmd == "try" then
     if not ui then Build() end
-    Try((msg or ""):match("^%S+%s+(.+)$"))
+    NS.Compare.Start((msg or ""):match("^%S+%s+(.+)$"))
   elseif cmd == "tooltip" then
-    db.tooltip = not db.tooltip
-    Print("the DPS line on item tooltips is now " .. (db.tooltip and "on." or "off."))
+    Flip("tooltip", "the line on item tooltips is")
+  elseif cmd == "sheet" then
+    Flip("sheet_values", "the item values on your character sheet are")
+    if NS.SheetRefresh then NS.SheetRefresh() end
+  elseif cmd == "click" then
+    Flip("click", "comparing an item with Shift + right-click is")
   else
-    Print("/specsim opens the window. /specsim run starts a run. /specsim fights 300 sets the fights per measurement "
-      .. "(more is steadier and slower). /specsim speed 4 sets the milliseconds used per frame. /specsim tooltip turns the item line on or off. /specsim try [item link] measures the special effect of an item you do not wear.")
+    Print("/specsim opens the window. /specsim run starts a run and /specsim rank ranks your builds. "
+      .. "/specsim compare [item link] simulates an item in place of what you wear (so does Shift + right-click on an item). "
+      .. "/specsim fights 400 sets the fights per measurement (more is steadier and slower). "
+      .. "/specsim speed 4 sets the milliseconds used per frame. "
+      .. "/specsim tooltip, /specsim sheet and /specsim click turn the tooltip line, the character sheet values and the click on or off.")
   end
 end
 
@@ -473,9 +670,14 @@ loader:SetScript("OnEvent", function(_, _, name)
   for k, v in pairs(DEFAULTS) do
     if db[k] == nil then db[k] = v end
   end
+  if type(db.raid) ~= "table" then db.raid = {} end
+  for _, g in ipairs(NS.Raid.Groups) do
+    if db.raid[g.id] == nil then db.raid[g.id] = true end
+  end
   NS.db = db
   player_class = select(2, UnitClass("player"))
   NS.player_class = player_class
+  if db.ranking and db.ranking.class ~= player_class then db.ranking = nil end
   if not NS.FindBuild(db.build) then
     db.build = NS.Builds[1].id
     for _, b in ipairs(NS.Builds) do
