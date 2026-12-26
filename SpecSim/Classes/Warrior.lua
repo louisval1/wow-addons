@@ -279,6 +279,9 @@ FX.sunder_armor = function(F, e)
   local own = F.T.auras[e.aura]
   if not sp or not own then return end
   sp.apply = function(F2, s, target)
+    if (e.threat_per_attack_power or 0) ~= 0 then
+      s.flat_threat_bonus = e.flat_threat + e.threat_per_attack_power * F2:melee_attack_power()
+    end
     local res = F2:calc_outcome(s, target, "special_hit")
     F2:deal_damage(s, res, false)
     if not landed(res) then F2:refund(s) return end
@@ -297,7 +300,7 @@ FX.bloodrage = function(F, e)
     if left > 1 then F2:schedule(F2.now + e.period, E.PRI_GCD, tick, left - 1) end
   end
   sp.apply = function(F2)
-    F2:add_rage(e.instant_rage)
+    F2:add_rage(e.instant_rage, e.instant_threat_unscaled)
     if e.ticks > 0 then F2:schedule(F2.now + e.period, E.PRI_GCD, tick, e.ticks) end
   end
   sp.should_activate = function(F2) return F2.P.rage < e.rage_threshold end
@@ -562,8 +565,110 @@ local function never(F, e)
   local sp = e.spell_id and spell(F, e.spell_id)
   if sp then sp.should_activate = function() return false end end
 end
-FX.retaliation = never
 FX.shield_wall = never
+
+-- ---- Protection: what a tank does while the boss hits back ----
+local OUT_BLOCK, OUT_DODGE, OUT_PARRY = E.OUT_BLOCK, E.OUT_DODGE, E.OUT_PARRY
+
+FX.retaliation = function(F, e)
+  local sp, hit, aura = spell(F, e.spell_id), spell(F, e.hit_spell_id), F.P.auras[e.aura]
+  if not F.tank or not sp or not hit or not aura then return never(F, e) end
+  sp.apply = function(F2)
+    F2:activate(aura)
+    F2:set_stacks(aura, e.charges)
+  end
+  hit.apply = function(F2, s, target)
+    local res = F2:calc_physical(s, target, e.hit_base_damage + F2:mh_weapon_damage(), "special")
+    F2:deal_damage(s, res, false)
+  end
+  F:on_struck(function(F2, res)
+    if aura.active and res.landed and res.damage > 0 then
+      F2:cast(hit, F2.T)
+      F2:remove_stack(aura)
+    end
+  end)
+end
+
+FX.revenge = function(F, e)
+  local sp, aura = spell(F, e.spell_id), F.P.auras[e.aura]
+  if not F.tank or not sp or not aura then return end
+  sp.apply = function(F2, s, target)
+    local base = F2:effect_roll(e.damage.average, e.damage.variance) + e.attack_power_share * F2:melee_attack_power()
+    local res = F2:calc_physical(s, target, base, "special")
+    F2:deal_damage(s, res, false)
+    F2:deactivate(aura)
+    if not landed(res) then F2:refund(s) end
+  end
+  F:on_struck(function(F2, res)
+    local o = res.outcome
+    if o == OUT_BLOCK or o == OUT_DODGE or o == OUT_PARRY then F2:activate(aura) end
+  end)
+end
+
+FX.shield_slam = function(F, e)
+  local sp = spell(F, e.spell_id)
+  if not F.tank or not sp then return end
+  sp.apply = function(F2, s, target)
+    local block = F2:block_reduction()
+    local base = F2:effect_roll(e.damage.average, e.damage.variance) + (e.twice_block_value and 2 or 1) * block
+    local res = F2:calc_physical(s, target, base, "special")
+    F2:deal_damage(s, res, false)
+    if not landed(res) then F2:refund(s) end
+  end
+end
+
+FX.shield_block = function(F, e)
+  local sp, aura = spell(F, e.spell_id), F.P.auras[e.aura]
+  if not F.tank or not sp or not aura then return end
+  sp.apply = function(F2)
+    F2:activate(aura)
+    F2:set_stacks(aura, aura.max_stacks)
+  end
+  F:on_struck(function(F2, res)
+    if res.outcome == OUT_BLOCK and aura.active then F2:remove_stack(aura) end
+  end)
+end
+
+FX.thunder_clap = function(F, e)
+  local sp, aura = spell(F, e.spell_id), F.T.auras[e.aura]
+  if not F.tank or not sp then return end
+  sp.apply = function(F2, s, target)
+    local res = F2:calc_damage(s, target, e.base_damage + e.attack_power_share * F2:melee_attack_power(), "hitcrit")
+    if aura and landed(res) then F2:activate(aura) end
+    F2:deal_damage(s, res, false)
+  end
+  if aura then
+    local speed = 1 - e.bid
+    F:aura_hook(aura, "on_gain", function(F2) E.multiply_enemy_speed(F2, true, speed) end)
+    F:aura_hook(aura, "on_expire", function(F2) E.multiply_enemy_speed(F2, true, 1 / speed) end)
+  end
+end
+
+FX.demoralizing_shout = function(F, e)
+  local sp, aura = F.spells[e.spell + 1], F.T.auras[e.aura]
+  if not F.tank or not sp or not aura then return end
+  sp.apply = function(F2, s, target)
+    local res = F2:calc_outcome(s, target, "hit")
+    F2:deal_damage(s, res, false)
+    if landed(res) then F2:activate(aura) end
+  end
+end
+
+FX.rage_on_avoid = function(F, e)
+  if not F.tank then return end
+  for _, t in ipairs(e.triggers or {}) do
+    if not t.needs_block or e.can_block then
+      local want = {}
+      for _, o in ipairs(t.outcomes) do want[o] = true end
+      F:on_struck(function(F2, res)
+        local o = res.outcome
+        if not ((o == OUT_BLOCK and want.block) or (o == OUT_DODGE and want.dodge) or (o == OUT_PARRY and want.parry)) then return end
+        if t.chance ~= 1 and random() > t.chance then return end
+        F2:add_rage(t.rage, t.unscaled_threat)
+      end)
+    end
+  end
+end
 
 for _, k in ipairs({ "thunder_clap", "revenge", "retaliation", "shield_wall", "taunt", "challenging_shout",
   "demoralizing_shout", "intimidating_shout", "warrior_charge", "warrior_intercept",

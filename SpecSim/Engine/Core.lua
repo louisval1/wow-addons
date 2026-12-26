@@ -734,6 +734,7 @@ function Fight:deal_damage(sp, res, periodic)
     if periodic then m.tick_damage = m.tick_damage + res.damage end
     self.total_damage = self.total_damage + res.damage
   end
+  if self.tank then self:threat_of(sp, res) end
   if not sp.flags.SpellFlagNoOnDamageDealt then
     local hooks = periodic and self.hooks.periodic or self.hooks.spell_hit
     for i = 1, #hooks do hooks[i](self, sp, res) end
@@ -1157,6 +1158,8 @@ function Fight:cast(sp, target)
   if gcd > 0 and P.gcd > now then return false end
   if P.hardcast_expires > now then return false end
   sp.cur_cast_time = cast_time
+  -- Slam without Improved Slam: no swings until a full swing after the cast ends
+  if sp.stops_swings and cast_time > 0 and self.stop_melee_until then self:stop_melee_until(now + cast_time) end
   local effective = max(gcd, cast_time)
   if effective ~= 0 then
     self:set_gcd_timer(P, max(now + effective, P.gcd))
@@ -1439,6 +1442,7 @@ function E.new(data, opts)
   for i, sp in ipairs(F.spells) do F.all_spells[i] = sp end
   if E.bind_melee then E.bind_melee(F) end
   if E.bind_pets then E.bind_pets(F) end
+  if E.bind_tank then E.bind_tank(F, data) end
   -- effects
   F.effects = {}
   F.unbound = {}
@@ -1737,6 +1741,11 @@ function Fight:run_one()
   self.sum_dps = self.sum_dps + dps
   self.sum_sq = self.sum_sq + dps * dps
   self.sum_duration = self.sum_duration + duration
+  -- tanks and healers have another main number than damage
+  if self.finish_measures then
+    local main = self:finish_measures(dps, duration)
+    if main then return main, duration end
+  end
   return dps, duration
 end
 

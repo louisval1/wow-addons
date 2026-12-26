@@ -472,6 +472,30 @@ FX.preparation = function(F, e)
   sp.should_activate = function(F2) return vanish ~= nil and vanish.cd ~= nil and F2.timers[vanish.cd] > F2.now end
 end
 
+-- Adrenaline Rush: energy comes in twice as fast for fifteen seconds. The tick under way is paid
+-- out in part when the speed changes, as the reference does.
+FX.adrenaline_rush = function(F, e)
+  local sp = spell(F, e.spell_id)
+  local aura = F.P.auras[e.aura]
+  if not sp or not aura then return end
+  local function change_speed(F2, factor)
+    local P = F2.P
+    if F2.energy_next and F2.energy_tick then
+      if F2.energy_next <= F2.now then F2:sync_energy(F2.now) end
+      local since = F2.now - (F2.energy_next - F2.energy_tick)
+      if since < 0 then since = 0 end
+      F2:add_energy(P.energy_per_tick * (P.energy_regen or 1) * since / F2.energy_tick)
+      F2.energy_next = F2.now + F2.energy_tick
+    end
+    P.energy_regen = (P.energy_regen or 1) * factor
+  end
+  sp.apply = function(F2) F2:activate(aura) end
+  sp.should_activate = function(F2) return F2.P.energy <= (e.energy_threshold or 0) end
+  F:aura_hook(aura, "on_gain", function(F2) change_speed(F2, e.regen_multiplier) end)
+  F:aura_hook(aura, "on_expire", function(F2) change_speed(F2, 1 / e.regen_multiplier) end)
+  F:hook("reset", function(F2) F2.P.energy_regen = 1 end)
+end
+
 -- Death Mark: stores part of the damage dealt while it is up and releases it when it runs out.
 FX.death_mark = function(F, e)
   local r = R(F)

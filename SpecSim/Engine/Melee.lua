@@ -317,6 +317,14 @@ function Fight:set_main_hand(weapon)
   end
 end
 
+function Fight:stop_melee_until(ready_at)
+  local A = self.autos
+  if not A or not A.mh or not A.mh.enabled then return end
+  A.mh.swing_at = ready_at + A.mh.duration
+  if A.oh and A.oh.enabled then A.oh.swing_at = ready_at + A.oh.duration end
+  recompute_min(A)
+end
+
 E.melee_internal = { set_speed = set_speed, melee_haste = melee_haste, recompute_min = recompute_min, weapon_in_range = nil }
 
 function Fight:update_swing_timers()
@@ -612,11 +620,18 @@ E.melee_internal.auto_apply = auto_apply
 ---------------------------------------------------------------------------
 -- rage
 ---------------------------------------------------------------------------
-function Fight:add_rage(amount)
+-- unscaled: the threat of this gain does not grow with the player's own threat factor
+-- quiet: rage from swings, from being hit and from refunds makes no threat of its own
+function Fight:add_rage(amount, unscaled, quiet)
   local P = self.P
   if not P.has_rage then return end
   local r = P.rage + amount
-  P.rage = r < P.max_rage and r or P.max_rage
+  if r > P.max_rage then r = P.max_rage end
+  local T = self.tank
+  if T and not quiet and T.threat_per_rage and r > P.rage then
+    self:add_threat((r - P.rage) * T.threat_per_rage * (unscaled and 1 or self:threat_multiplier()))
+  end
+  P.rage = r
   self:react_to_event()
 end
 
@@ -628,6 +643,7 @@ end
 -- White swings build rage: a fixed amount per landed swing of each hand, doubled on a crit.
 FX.rage_bar = function(F, e)
   local P = F.P
+  if F.tank and e.threat_multiplied then F.tank.threat_per_rage = e.threat_per_rage end
   P.has_rage = true
   P.max_rage = e.max_rage
   P.rage = e.starting_rage or 0
@@ -646,7 +662,7 @@ FX.rage_bar = function(F, e)
     if not F2.rage_in_use then return end
     local gain = damage * (e.damage_taken_rage_per_damage or 0)
     if is_spell then gain = gain * (e.spell_damage_taken_rage_multiplier or 1) end
-    if gain > 0 then F2:add_rage(gain) end
+    if gain > 0 then F2:add_rage(gain, nil, true) end
   end)
   F:hook("spell_hit", function(F2, sp, res)
     local hand = sp.white_hand
@@ -656,7 +672,7 @@ FX.rage_bar = function(F, e)
     if res.outcome == E.OUT_CRIT then
       if e.crit_multiplies_swing then gain = gain * 2 else gain = gain + crit end
     end
-    F2:add_rage(gain)
+    F2:add_rage(gain, nil, true)
   end)
 end
 
@@ -780,7 +796,7 @@ function Fight:refund(sp)
   if not c or c.refund == 0 then return end
   local amount = c.refund * sp.cur_cost
   if c.resource == "energy" then self:add_energy(amount)
-  elseif c.resource == "rage" and self.add_rage then self:add_rage(amount)
+  elseif c.resource == "rage" and self.add_rage then self:add_rage(amount, nil, true)
   elseif c.resource == "focus" and self.add_focus then self:add_focus(sp.unit, amount) end
 end
 

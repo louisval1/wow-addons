@@ -12,6 +12,7 @@ Engine\Common.lua
 Engine\Melee.lua
 Engine\Pets.lua
 Engine\Items.lua
+Engine\Tank.lua
 Classes\Mage.lua
 Classes\Priest.lua
 Classes\Warlock.lua
@@ -42,6 +43,7 @@ Data\bm-hunter.lua
 Data\mm-hunter.lua
 Data\sv-hunter.lua
 Data\ret-paladin.lua
+Data\prot-warrior.lua
 Builds.lua
 Convert.lua
 Stats.lua

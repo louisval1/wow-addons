@@ -4,12 +4,14 @@
 Usage: convert.py <name> <prepared.json> <out.lua>
 Times (keys ending in _ns) become whole microseconds with the suffix dropped.
 """
-import json, re, sys
+import json, os, re, sys
 
 NEVER = 9223372036854775807
 DROP = {"reference", "request_sha256", "unrepresented", "metrics_actions", "sim", "scenario_id",
         "contract", "schema_version", "threat_multiplier", "flat_threat_bonus", "pushback_resist",
         "professions", "race", "name", "index", "talents_string"}
+if os.environ.get("SPECSIM_THREAT"):   # tank builds keep what each spell does to threat
+    DROP = DROP - {"threat_multiplier", "flat_threat_bonus"}
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 KEYWORDS = {"and", "or", "not", "end", "for", "if", "in", "do", "then", "else", "nil", "true", "false",
             "while", "repeat", "until", "function", "local", "return", "break", "elseif"}
@@ -93,6 +95,20 @@ def main():
     d = conv(json.load(open(src)))
     p = d["player"]
     p["spells"] = [slim_spell(s) for s in p["spells"]]
+    # the boss's swing has a row per combination of the player's buffs, most of them alike
+    enemy = d.get("enemy")
+    if enemy:
+        for table in ("rolls", "reduced_avoidance_rolls"):
+            rows, index, seen = [], [], {}
+            for r in enemy.get(table) or []:
+                k = json.dumps(r, sort_keys=True)
+                if k not in seen:
+                    seen[k] = len(rows) + 1
+                    rows.append(r)
+                index.append(seen[k])
+            if rows:
+                enemy[table] = rows
+                enemy[table + "_index"] = index
     for pet in p.get("pets", []) or []:
         if "spells" in pet:
             pet["spells"] = [slim_spell(s) for s in pet["spells"]]

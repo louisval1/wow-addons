@@ -15,6 +15,12 @@ for _, k in ipairs({ "inert_listener", "inert_pet", "parry_haste", "chance_of_de
   "exclusive_category" }) do
   FX[k] = noop
 end
+-- talents that heal, root, or answer hits the player takes: nothing to do in a damage fight.
+-- A class file that simulates one of them (for tanks) sets its own after this.
+for _, k in ipairs({ "blood_craze", "improved_hamstring", "last_stand", "natural_reaction", "rage_on_avoid", "riposte",
+  "rapid_recuperation", "concussion_blow", "shield_slam", "blast_wave" }) do
+  FX[k] = noop
+end
 
 -- Buffs that make the player take more damage. Only the player's own
 -- explosives hurt the player in these fights.

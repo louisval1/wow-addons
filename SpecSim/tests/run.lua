@@ -7,7 +7,7 @@ local function load(path)
   local f = assert(loadfile(root .. "/" .. path))
   f("SpecSim", NS)
 end
-for _, f in ipairs({ "Engine/Core.lua", "Engine/APL.lua", "Engine/Common.lua", "Engine/Melee.lua", "Engine/Pets.lua", "Engine/Items.lua", "Classes/Mage.lua",
+for _, f in ipairs({ "Engine/Core.lua", "Engine/APL.lua", "Engine/Common.lua", "Engine/Melee.lua", "Engine/Pets.lua", "Engine/Items.lua", "Engine/Tank.lua", "Engine/Heal.lua", "Classes/Mage.lua",
   "Classes/Warlock.lua", "Classes/Priest.lua", "Classes/Druid.lua", "Classes/Shaman.lua", "Classes/Rogue.lua",
   "Classes/Warrior.lua", "Classes/Hunter.lua", "Classes/Paladin.lua" }) do
   local fh = io.open(root .. "/" .. f)
@@ -19,7 +19,18 @@ NS.Engine.seed(tonumber(arg[3]) or 12345)
 load("Data/" .. spec .. ".lua")
 local F = NS.Engine.new(NS.Data[spec]())
 local t0 = os.clock()
-for i = 1, n do F:run_one() end
+local sums = {}
+for i = 1, n do
+  F:run_one()
+  if F.measures then for k, v in pairs(F.measures) do sums[k] = (sums[k] or 0) + v end end
+end
+for k, v in pairs(sums) do print(string.format("MEASURE %s %.1f", k, v / n)) end
+if F.tank then
+  local m = F.tank.metrics
+  local t = {}
+  for k, v in pairs(m) do t[#t + 1] = string.format("%s %.1f", k, v / n) end
+  table.sort(t); print("BOSS " .. table.concat(t, " "))
+end
 local dt = os.clock() - t0
 local mean, sd = F:mean_dps()
 print(string.format("DPS %.2f sd %.2f n %d secs %.3f per_fight_ms %.3f", mean, sd, n, dt, dt / n * 1000))
@@ -29,8 +40,8 @@ print("ITEMS " .. #F.rotation.items .. " PREPULL " .. #F.rotation.prepull)
 for _, sp in ipairs(F.spells) do
   local m = sp.metrics
   if m.casts > 0 or m.damage > 0 then
-    print(string.format("SPELL %s casts %.3f hits %.3f crits %.3f misses %.3f ticks %.3f dmg %.1f class %s", sp.key, m.casts / n,
-      m.hits / n, m.crits / n, m.misses / n, (m.ticks + m.crit_ticks) / n, m.damage / n, tostring(sp.class_spell)))
+    print(string.format("SPELL %s casts %.3f hits %.3f crits %.3f misses %.3f ticks %.3f dmg %.1f thr %.0f class %s", sp.key, m.casts / n,
+      m.hits / n, m.crits / n, m.misses / n, (m.ticks + m.crit_ticks) / n, m.damage / n, (m.threat or 0) / n, tostring(sp.class_spell)))
   end
 end
 for _, U in ipairs(F.pets or {}) do
@@ -38,7 +49,7 @@ for _, U in ipairs(F.pets or {}) do
     local m = sp.metrics
     if m.casts > 0 or m.damage > 0 then
       print(string.format("SPELL pet:%s casts %.3f hits %.3f crits %.3f misses %.3f ticks %.3f dmg %.1f class %s", sp.key, m.casts / n,
-        m.hits / n, m.crits / n, m.misses / n, (m.ticks + m.crit_ticks) / n, m.damage / n, tostring(sp.class_spell)))
+        m.hits / n, m.crits / n, m.misses / n, (m.ticks + m.crit_ticks) / n, m.damage / n, (m.threat or 0) / n, tostring(sp.class_spell)))
     end
   end
 end
