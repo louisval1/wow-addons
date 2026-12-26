@@ -42,6 +42,10 @@ E.round_ms = round_ms
 
 local Fight = {}
 Fight.__index = Fight
+local function landed_(res)
+  local o = res.outcome
+  return o == OUT_HIT or o == OUT_CRIT or o == OUT_GLANCE or o == OUT_BLOCK
+end
 E.Fight = Fight
 
 function E.key(id)
@@ -582,7 +586,7 @@ end
 
 function Fight:apply_outcome(sp, res, kind)
   local m = sp.metrics
-  if kind == "hitcrit" or kind == "hit" then
+  if kind == "hitcrit" or kind == "hit" or kind == "hitnocount" then
     if self:proc(1 - self:spell_miss_chance(sp)) then
       if kind == "hitcrit" and random() < self:spell_crit_chance(sp) then
         res.outcome = OUT_CRIT
@@ -590,7 +594,7 @@ function Fight:apply_outcome(sp, res, kind)
         m.crits = m.crits + 1
       else
         res.outcome = OUT_HIT
-        m.hits = m.hits + 1
+        if kind ~= "hitnocount" then m.hits = m.hits + 1 end
       end
     else
       res.outcome = OUT_MISS
@@ -635,7 +639,11 @@ end
 function Fight:tick_crit_chance(sp)
   local c = self:spell_crit_chance(sp)
   local t = sp.tick_crit_takeback
-  if t then c = max(0, c - t(self, sp)) end
+  if t then
+    for i = 1, #t do
+      if t[i].mod.active then c = max(0, c - t[i].value) end
+    end
+  end
   return c
 end
 
@@ -643,6 +651,35 @@ function Fight:calc_damage(sp, target, base, kind)
   local coef = sp.bonus_coefficient
   if coef > 0 then base = base + coef * self:bonus_damage(sp, target) end
   return self:calc_internal(sp, target, base, self:attacker_multiplier(sp, false), kind or "hitcrit")
+end
+
+-- Rolls only the outcome (no damage): used by spells that just apply a dot or debuff.
+function Fight:calc_outcome(sp, target, kind)
+  local res = { damage = 0, outcome = 0, sp = sp, target = target, partial = false }
+  self:apply_outcome(sp, res, kind)
+  return res
+end
+
+-- Standard spell shapes shared by many classes.
+function Fight:direct_hit(sp, target, kind)
+  local res = self:calc_damage(sp, target, self:roll_damage_effect(sp), kind)
+  self:deal_damage(sp, res, false)
+  return res
+end
+
+function Fight:apply_dot_if_lands(sp, target)
+  local res = self:calc_outcome(sp, target, "hitnocount")
+  if landed_(res) then self:apply_dot(sp.dot) end
+  self:deal_damage(sp, res, false)
+  return res
+end
+
+function Fight:on_stats_changed()
+  local P = self.P
+  local st = P.stats
+  P.mp5 = st.MP5 or P.mp5
+  if st.SpiritManaRegenPerSecond then P.spirit_regen = st.SpiritManaRegenPerSecond end
+  if self.melee_stats_changed then self:melee_stats_changed() end
 end
 
 function Fight:scale_damage(res, factor)
@@ -814,6 +851,7 @@ function Fight:snapshot_tick(dot, kind)
   end
   local attacker = self:attacker_multiplier(sp, true) * dot.periodic_multiplier
   local res = self:calc_internal(sp, dot.target, base, attacker, kind or (dot.tick_can_crit and "tickcrit" or "tick"))
+  if dot.tick_scale then res.damage = res.damage * dot.tick_scale end
   self:deal_damage(sp, res, true)
   return res
 end

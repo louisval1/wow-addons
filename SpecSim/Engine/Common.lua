@@ -205,3 +205,23 @@ FX.touch_of_the_grave = function(F, e)
     F2:schedule(F2.now + (e.delay or 0), E.PRI_GCD, fire, res.target)
   end)
 end
+
+-- Many effects only carry the base tick amount of each rank's dot.
+function E.set_dot_ticks(F, ranks)
+  for _, r in ipairs(ranks or {}) do
+    local sp = F.spell_by_key["s" .. r.spell_id]
+    if sp and sp.dot then
+      sp.dot.tick_base = r.tick_base
+      sp.dot.tick_can_crit = r.tick_can_crit
+    end
+  end
+end
+
+function E.index_set(F, list)
+  local s = {}
+  for _, i in ipairs(list or {}) do
+    local sp = F.spells[i + 1]
+    if sp then s[sp] = true end
+  end
+  return s
+end
