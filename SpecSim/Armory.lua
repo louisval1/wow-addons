@@ -137,9 +137,11 @@ function Armory.Candidates(slot, build, filter)
   local out, memo = {}, {}
   local mine = weights and weights.WeaponDPS and Armory.worn_weapon_dps(slot) or 0
   filter = filter and filter ~= "" and filter:lower() or nil
+  -- the list holds items of later phases too: the player says how high the game goes for now
+  local cap = NS.db and tonumber(NS.db.gear_cap) or nil
   for _, item in ipairs(items) do
     if item[1] ~= worn and fits(item, slot, build.class) and (not filter or item[2]:lower():find(filter, 1, true))
-      and in_game(item[1]) then
+      and in_game(item[1]) and (not cap or item[4] <= cap) then
       local row = { item = item }
       if weights then
         row.estimate = Armory.Estimate(Armory.Delta(item, slot, build, nil, memo), weights)
@@ -511,7 +513,7 @@ function Armory.Refresh()
   elseif not state.sorted then
     line, color = "Sorted by item level. After a run, the list is sorted by what each item should add.", C.sub
   else
-    line, color = "Click an item to pick it for the slot. Pick in as many slots as you like.", C.sub
+    line, color = "Click an item to pick it. Items with * have an effect that only a simulation counts.", C.sub
   end
   ui.result:SetText(line)
   ui.result:SetTextColor(unpack(color))
@@ -645,9 +647,26 @@ function Armory.Build(parent, width, height)
   local y = list_top + ROWS * ROW_H + 6
   ui.count = W.Text(ui, 10, C.sub)
   ui.count:SetPoint("TOPLEFT", X, -y)
+  -- the highest item level to list, for items the game data has but the game does not hand out yet
+  ui.cap = W.Field(ui, 44, 11)
+  ui.cap:SetHeight(20)
+  ui.cap:SetPoint("TOPRIGHT", 0, -y + 5)
+  ui.cap:SetNumeric(true)
+  ui.cap:SetMaxLetters(3)
+  ui.cap:SetText(NS.db.gear_cap and tostring(NS.db.gear_cap) or "")
+  ui.cap:SetScript("OnTextChanged", function(self)
+    local n = tonumber(self:GetText())
+    NS.db.gear_cap = n and n > 0 and n or nil
+    state.offset = 0
+    rebuild_list()
+    Armory.Refresh()
+  end)
+  ui.cap:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  W.Tip(ui.cap, "Highest item level",
+    "The list comes from the game's own data, which also holds items of raids that are not open yet. Type the highest item level you can get now, for example 78, and higher items are left out. Empty lists everything.")
   local legend = W.Text(ui, 10, C.sub)
-  legend:SetPoint("TOPRIGHT", 0, -y)
-  legend:SetText("* effect counts once simulated")
+  legend:SetPoint("RIGHT", ui.cap, "LEFT", -6, 0)
+  legend:SetText("Item level up to")
   ui.result = W.Text(ui, 11, C.sub)
   ui.result:SetPoint("TOPLEFT", X, -y - 18)
   ui.result:SetWidth(LIST_W)
@@ -683,6 +702,12 @@ function Armory.Build(parent, width, height)
     end
   end)
   return ui
+end
+
+-- For /specsim ui: two of the panel's texts, one that showed in the first test and one that did not.
+function Armory.Texts()
+  if not ui then return {} end
+  return { { "slot label", ui.slots[1].label }, { "slot name", ui.slots[1].name } }
 end
 
 -- Kept for the slash command and older callers: opens or closes the gear panel.

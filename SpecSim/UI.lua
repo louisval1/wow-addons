@@ -981,6 +981,47 @@ local function Flip(key, label)
   Print(label .. " now " .. (db[key] and "on." or "off."))
 end
 
+-- /specsim ui: what the game says about a few of the window's texts, for when one does not show.
+local function TextReport()
+  if not ui then Build() end
+  ui:Show()
+  local list = {
+    { "tick label", ui.raid.buffs and ui.raid.buffs.check.label },
+    { "choose", ui.raid.buffs and ui.raid.buffs.choose.label },
+    { "spell name", ui.spells[1].name },
+    { "spell value", ui.spells[1].value },
+    { "character", ui.sheet },
+    { "hint", ui.hint },
+    { "status", ui.status },
+  }
+  if NS.Armory.Texts then
+    for _, x in ipairs(NS.Armory.Texts()) do list[#list + 1] = x end
+  end
+  local function n(v) return type(v) == "number" and string.format("%.1f", v) or tostring(v) end
+  local function call(t, method, ...)
+    local found, fn = pcall(function() return t[method] end)
+    if not found or type(fn) ~= "function" then return "?" end
+    local ok, a, b, c, d = pcall(fn, t, ...)
+    if not ok then return "error" end
+    return a, b, c, d
+  end
+  for _, x in ipairs(list) do
+    local t = x[2]
+    if t then
+      local font, size = call(t, "GetFont")
+      local r, g, b, a = call(t, "GetTextColor")
+      local left, bottom, width, height = call(t, "GetRect")
+      Print(string.format("%s: text [%s] shown %s visible %s alpha %s; size %s x %s, string %s x %s, lines %s, rect %s,%s %s x %s; font %s %s; colour %s %s %s %s; wrap %s",
+        x[1], tostring(call(t, "GetText")):sub(1, 14), tostring(call(t, "IsShown")), tostring(call(t, "IsVisible")),
+        n(call(t, "GetEffectiveAlpha")), n(call(t, "GetWidth")), n(call(t, "GetHeight")), n(call(t, "GetStringWidth")),
+        n(call(t, "GetStringHeight")), n(call(t, "GetNumLines")), n(left), n(bottom), n(width), n(height),
+        tostring(font):match("[^\\]*$") or "?", n(size), n(r), n(g), n(b), n(a), tostring(call(t, "CanWordWrap"))))
+    else
+      Print(x[1] .. ": not made")
+    end
+  end
+end
+
 SLASH_SPECSIM1 = "/specsim"
 SLASH_SPECSIM2 = "/ssim"
 SlashCmdList.SPECSIM = function(msg)
@@ -1013,6 +1054,8 @@ SlashCmdList.SPECSIM = function(msg)
     if not ui then Build() end
     ui:Show()
     OpenDrawer("gear")
+  elseif cmd == "ui" then
+    TextReport()
   elseif cmd == "debug" then
     Print("build " .. tostring(db.build) .. ", class " .. tostring(NS.player_class))
     for _, line in ipairs(NS.Talents.Debug(db.build)) do Print(line) end

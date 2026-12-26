@@ -15,7 +15,7 @@ local methods = {}
 local NOTHING = [[SetFrameStrata SetToplevel SetMovable SetClampedToScreen RegisterForDrag StartMoving
     StopMovingOrSizing EnableMouse SetAutoFocus SetMaxLetters SetTextInsets HighlightText
     RegisterForClicks AddMaskTexture SetOwner SetSpellByID SetSpacing EnableMouseWheel EnableKeyboard
-    SetJustifyV SetHyperlink UnregisterEvent SetNonSpaceWrap]]
+    SetJustifyV SetHyperlink UnregisterEvent SetNonSpaceWrap SetNumeric]]
 for name in NOTHING:gmatch("%S+") do methods[name] = function() end end
 
 local function New(kind, name, parent, layer)

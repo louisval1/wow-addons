@@ -333,5 +333,6 @@ if os.getenv("UITEST") then
     if f.ftype == "EditBox" and M.Visible(f) then f:SetText("of the") f:SetText("") end
     if f.scripts.OnMouseWheel and M.Visible(f) then f.scripts.OnMouseWheel(f, -1) f.scripts.OnMouseWheel(f, 1) end
   end
+  SlashCmdList.SPECSIM("ui")
   print("UITEST pressed " .. pressed .. " buttons without an error")
 end

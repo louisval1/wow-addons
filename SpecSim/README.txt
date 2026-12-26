@@ -1,4 +1,4 @@
-SpecSim 0.1.0-dev13 (test build)
+SpecSim 0.1.0-dev14 (test build)
 ================================
 
 Simulates your character inside the game, in the background, a few milliseconds per frame.
@@ -22,6 +22,8 @@ Use
 /specsim compare LINK simulate an item in place of what you wear (type "/specsim compare ",
                       shift-click the item, press Enter). Shift + right-click on an item
                       does the same.
+/specsim ui           print what the game says about a few of the window's texts (for a
+                      text that does not show)
 /specsim gear         slide the gear panel out of the window (also the Gear button)
 /specsim fights N     fights per measurement (default 400; more is steadier and slower)
 /specsim speed N      milliseconds of each frame the simulation may use (default 4)
@@ -66,6 +68,9 @@ are marked with *). Your enchant on a slot is kept for the new item. The item li
 the reference engine's copy of the live game; items the game says it does not have are
 hidden.
 Do a normal run first, or the list is ordered by item level only.
+"Item level up to": the game's data also holds items of raids that are not open yet, and
+nothing in the game says which. Type the highest item level you can get now and higher items
+are left out of every list. Empty lists everything.
 
 Ready in this build
 -------------------
