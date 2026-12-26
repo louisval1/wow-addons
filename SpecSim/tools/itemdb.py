@@ -73,7 +73,20 @@ def fits(item, cls):
     return None
 
 
-items = [json.loads(line) for line in open(os.path.join(ENGINE, "data/items.jsonl"))]
+def rows_of(name):
+    return [json.loads(line) for line in open(os.path.join(ENGINE, "data", name)) if line.strip()]
+
+
+# The reference reads an item as Forever's live game has it where the game changed it
+# (forever-live-items), and also knows the game's items its own list lacks (forever-client-items).
+by_id = {}
+for item in rows_of("forever-client-items.jsonl"):
+    by_id[item["id"]] = item
+for item in rows_of("items.jsonl"):
+    by_id[item["id"]] = item
+for item in rows_of("forever-live-items.jsonl"):
+    by_id[item["id"]] = item
+items = list(by_id.values())
 os.makedirs(OUT, exist_ok=True)
 for cls in sorted(CLASSES):
     rows = []

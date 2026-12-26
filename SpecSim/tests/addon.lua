@@ -268,6 +268,22 @@ if os.getenv("ARMORY") then
   end
   NS.Armory.Toggle()
   NS.Armory.Refresh()
+  -- picks in two slots, simulated together through the window's own state
+  local st = NS.Armory.state
+  st.slot = slot
+  NS.Armory.Pick(three[1])
+  local other = slot == 13 and 1 or 13
+  local l2 = NS.Armory.Candidates(other, build, nil)
+  st.slot = other
+  NS.Armory.Pick(l2[1].item)
+  NS.Armory.Refresh()
+  print("PICKS simulate", NS.Armory.SimulateSet(st.picks))
+  while NS.Runner.Job() do driver.scripts.OnUpdate(driver, 0.016) end
+  local r = NS.Armory.set_result
+  print(string.format("  SET %s + %s: %s", three[1][2], l2[1].item[2], r and string.format("%+.1f +/- %.1f (%d picks)", r.value, r.err * 2, r.count) or "none"))
+  NS.Armory.Refresh()
+  NS.Armory.Pick(l2[1].item)
+  NS.Armory.Refresh()
 end
 if os.getenv("RANK") then
   SlashCmdList.SPECSIM("rank")

@@ -1,4 +1,4 @@
-SpecSim 0.1.0-dev10 (test build)
+SpecSim 0.1.0-dev11 (test build)
 ================================
 
 Simulates your character inside the game, in the background, a few milliseconds per frame.
@@ -51,10 +51,15 @@ The gear window (Gear button, or /specsim gear)
 -----------------------------------------------
 Left: what you wear in each slot. Click a slot to list the items your class can use there
 (item level 45 and up), best first by the stat values of your last run. Type in the search
-box to find one by name. Click an item to fight with it in place of what you wear; "Simulate
-the 8 best" does the top of the list in one go. Simulated items show their real change in
-green or red; the others show an estimate from stat values in grey, which leaves out special
-effects (those items are marked with *). Your enchant on the slot is kept for the new item.
+box to find one by name. Click an item to pick it for that slot (click it again to take it
+back); the pick shows on the left, marked ">". Pick in as many slots as you like, then press
+"Simulate my picks": one run fights with all of them in place of what you wear, and the
+result is written under the list. "Clear picks" starts over. "Try the 8 best" fights with
+each of the top items of the list on its own and writes the real change beside each.
+Grey numbers are estimates from stat values, which leave out special effects (those items
+are marked with *). Your enchant on a slot is kept for the new item. The item list follows
+the reference engine's copy of the live game; items the game says it does not have are
+hidden.
 Do a normal run first, or the list is ordered by item level only.
 
 Ready in this build
