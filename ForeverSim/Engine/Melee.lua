@@ -48,7 +48,7 @@ end
 function Fight:physical_crit_chance(sp)
   local U = sp.unit
   local st = U.stats
-  local crit = st.PhysicalCritPercent + sp.bonus_crit_percent - self.T.reduced_crit_taken
+  local crit = st.PhysicalCritPercent + sp.bonus_crit_percent - self.T.reduced_crit_taken + self:low_target_bonus(U)
   if sp.ranged then crit = crit + (st.RangedCritPercent or 0) end
   crit = crit / 100 - U.melee.melee_crit_suppression
   return crit > 0 and crit or 0

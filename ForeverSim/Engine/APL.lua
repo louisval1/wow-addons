@@ -405,17 +405,6 @@ end
 -- The player's reaction time.
 function values.inputDelay(F) return { t = "dur", f = function(F2) return F2.reaction end } end
 
--- How many ticks the channel of this spell has done so far.
-function values.spellChanneledTicks(F, v)
-  local sp = find_spell(F, v)
-  if not sp then return nil end
-  return { t = "float", f = function(F2)
-    local dot = (sp.unit or F2.P).channeled_dot
-    if not dot or dot.sp ~= sp then return 0 end
-    return (dot.tick_total or dot.base_tick_count or 0) - (dot.remaining_ticks or 0)
-  end }
-end
-
 -- Nothing in these fights hurts a damage dealer: health is always full.
 function values.currentHealth() return { t = "float", f = function(F2) return F2.P.health or F2.P.max_health or 1e9 end } end
 function values.currentHealthPercent() return K(1, "float") end
@@ -432,6 +421,25 @@ function values.dotRemainingTime(F, v)
   return { t = "dur", f = function(F2)
     if not d.aura.active then return 0 end
     return d.aura.expires - F2.now
+  end }
+end
+
+-- The length the dot has when nothing changes its ticks.
+function values.dotBaseDuration(F, v)
+  local d = dot_of(F, v)
+  if not d then return nil end
+  return { t = "dur", f = function()
+    return floor(d.base_tick_count * d.base_tick_length * d.base_duration_multiplier) + d.base_duration_flat
+  end }
+end
+
+-- How many ticks the running channel of this spell has done; 0 when it is not being channeled.
+function values.spellChanneledTicks(F, v)
+  local sp = find_spell(F, v)
+  if not sp then return nil end
+  return { t = "float", f = function(F2)
+    local d = F2.P.channeled_dot
+    return d and d.sp == sp and d.ticks_done or 0
   end }
 end
 
@@ -561,12 +569,13 @@ APL.as = as
 local Rotation = {}
 Rotation.__index = Rotation
 
+-- A major cooldown on a rotation line of its own waits for the global cooldown.
+local function major_cooldown_waits(F, sp)
+  return sp.flags.SpellFlagMCD and not sp.flags.SpellFlagReactive and F.P.gcd > F.now and not F.in_sequence
+end
+
 local function cast_ready(F, sp)
-  if not F:can_cast_or_queue(sp) then return false end
-  if sp.flags.SpellFlagMCD and not sp.flags.SpellFlagReactive and F.P.gcd > F.now and not F.in_sequence then
-    return false
-  end
-  return true
+  return F:can_cast_or_queue(sp) and not major_cooldown_waits(F, sp)
 end
 
 local function steps_of(F, actions)
@@ -608,15 +617,10 @@ function APL.compile(F, rotation)
         local sp = find_cast_spell(F, a.castSpell)
         if sp then item = { kind = "cast", sp = sp } end
       elseif a.channelSpell then
-        -- a channel is cast like any spell; its own condition can end it after a tick
         local sp = find_cast_spell(F, a.channelSpell)
+        local n = a.channelSpell.interruptIf and compile(F, a.channelSpell.interruptIf)
         if sp then
-          item = { kind = "cast", sp = sp }
-          local n = a.channelSpell.interruptIf and compile(F, a.channelSpell.interruptIf)
-          if n then
-            R.channel_ends = R.channel_ends or {}
-            R.channel_ends[sp] = as(n, "bool")
-          end
+          item = { kind = "channel", sp = sp, interrupt = n and as(n, "bool"), recast = a.channelSpell.allowRecast }
         end
       elseif a.autocastOtherCooldowns then
         item = { kind = "autocast" }
@@ -690,16 +694,57 @@ function APL.compile(F, rotation)
   return R
 end
 
-function Rotation:should_interrupt_channel(F, dot)
-  local f = self.channel_ends and self.channel_ends[dot.sp]
-  return f and f(F) or false
-end
-
 function Rotation:reset(F)
-  self.controlling = nil
+  self.controlling, self.channel = nil, nil
   for _, it in ipairs(self.items) do
     if it.next then it.next = 1 end
   end
+end
+
+-- Whether the first line that would run, with the channel over, casts the channel's spell again.
+-- Casts are read without the queue window, so a queued spell does not end the channel early.
+local function first_action_recasts(self, F, channeled)
+  if self.controlling then return false end
+  for _, it in ipairs(self.items) do
+    if it.kind ~= "autocast" and (not it.cond or it.cond(F)) then
+      local kind, sp = it.kind, it.sp
+      local ready = false
+      if kind == "cast" then
+        ready = F:can_cast(sp) and not major_cooldown_waits(F, sp)
+      elseif kind == "channel" then
+        ready = F:can_cast(sp)
+      elseif kind == "multidot" then
+        local aura = it.dot.aura
+        ready = (not aura.active or aura.expires - F.now <= it.overlap(F)) and cast_ready(F, sp)
+      elseif kind == "sequence" or kind == "strict" then
+        local step = it.steps[it.next]
+        if step and (not step.cond or step.cond(F)) then
+          sp = step.sp
+          ready = F:can_cast(sp)
+        end
+      elseif kind == "cancel" then
+        ready = it.aura.active
+      elseif kind == "waituntil" then
+        ready = not it.until_(F)
+      elseif kind == "wait" then
+        ready = it.duration(F) > 0
+      end
+      if sp == channeled then return ready end
+      if ready then return false end
+    end
+  end
+  return false
+end
+
+-- Asked on every tick of a channel and when the global cooldown ends under it.
+function Rotation:should_interrupt_channel(F, dot)
+  local it = self.channel
+  if not it or it.sp ~= dot.sp or dot.remaining_ticks == 0 or not it.interrupt(F) then return false end
+  local P, aura = F.P, dot.aura
+  P.channeled_dot, aura.active = nil, false
+  local recasts = first_action_recasts(self, F, dot.sp)
+  P.channeled_dot, aura.active = dot, true
+  return not recasts or it.recast or false
 end
 
 -- Runs one ready action. Returns false when nothing is ready.
@@ -753,6 +798,11 @@ function Rotation:step(F)
         return true
       end
     elseif not it.cond or it.cond(F) then
+      if kind == "channel" and cast_ready(F, it.sp) then
+        F:cast_or_queue(it.sp, F.T)
+        self.channel = it.interrupt and it or nil
+        return true
+      end
       if kind == "autocast" then
         local cd = F:autocast_ready()
         if cd then

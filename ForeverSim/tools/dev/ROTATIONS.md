@@ -81,13 +81,17 @@ Data file) and say exactly what is missing.
   Casting a second spell during a hardcast is new for the Lua engine: read sim/core/apl*.go and
   sim/core/cast.go first, and keep it off for classes whose rotation does not ask for it.
   Addon code: Classes/Mage.lua.
-- Warlock (affliction-, demonology-, destruction-warlock): WoWSims about 1127, 1124, 1048; the
-  reference -16%, -21%, -10%. Found so far: the reference has no place for the class options
-  `sacrificedDemon` and `soulShards`; adapt_rotation simplifies warlockAssignedCurseIsActive /
-  warlockIsAssignedCurse (no curse), warlockBaneIsActiveOnAllTargets (dot checks on 11713 or 603),
-  drops castWarlockAssignedCurse and changeTarget lines, answers comparisons of `spellExpectedDpet`
-  with a constant (env DPET), and cuts a cast-then-channel strictSequence to its first cast.
-  Addon code: Classes/Warlock.lua, Engine/Pets.lua. Look at pets too (cmp.py rows "pet:").
+- Warlock (affliction-, demonology-, destruction-warlock): DONE, in WHOLE. WoWSims with our base
+  race 1116, 1111, 1049 (1127, 1124, 1048 as the preset's Orc), reference 1128, 1100, 1055, addon
+  engine 1127, 1098, 1055 (400 fights). What it took: no `curseOptions` in a preset means Curse of
+  the Elements, `sacrificedDemon` became pactSacrifice / sacrificeSummon, elixirs and scrolls the
+  reference has no place for count as bonus stats (wowsims.py warlock_options, translate). Lua: APL
+  `channelSpell` with interruptIf (Rotation:should_interrupt_channel, Fight:interrupt_channel),
+  dotBaseDuration, spellChanneledTicks; FX wrack (half points), siphon_life, incinerate;
+  FX.low_target_crit is Blackthorne Boots' crit below 25% health, for any class.
+  Left: WoWSims' Decimation damage bonus is always on, the reference's only below 35% (demonology
+  1% low); WoWSims' affliction uses the offensive potion, the reference has one potion place.
+  RACE=base makes cmp.py run WoWSims with our character's race.
 - Shadow Priest: same casts as WoWSims but the reference does 15% MORE damage (about 1185 against
   1028). WoWSims has Spell Piercing (piercedHits in its output; sim/core/flags.go): Mind Blast
   normal hits average 1298, pierced 1466, crit x2.0; the reference gives every hit about 1476 and

@@ -23,7 +23,8 @@ import wowsims as W
 WHOLE = tuple(os.environ.get("WHOLE", "").split()) or (
     "mm-hunter", "bm-hunter", "enhancement-shaman", "elemental-shaman", "feral-druid", "balance-druid",
     "combat-rogue", "assassination-rogue", "subtlety-rogue", "fury-warrior", "arms-warrior",
-    "shadow-priest", "ret-paladin", "sv-hunter")
+    "shadow-priest", "ret-paladin", "sv-hunter",
+    "affliction-warlock", "demonology-warlock", "destruction-warlock")
 FIGHTS = int(os.environ.get("FIGHTS", "1500"))
 
 

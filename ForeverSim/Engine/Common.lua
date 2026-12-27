@@ -285,6 +285,8 @@ FX.eureka = function(F, e)
   if sp then sp.apply = function(F2) F2:activate(aura) end end
 end
 
+FX.low_target_crit = function(F, e) F.low_target_crit = e.percent end
+
 local DIRECT = { "ProcMaskMeleeMHAuto", "ProcMaskMeleeOHAuto", "ProcMaskMeleeMHSpecial", "ProcMaskMeleeOHSpecial",
   "ProcMaskRangedAuto", "ProcMaskRangedSpecial", "ProcMaskSpellDamage" }
 E.DIRECT_MASK = DIRECT
