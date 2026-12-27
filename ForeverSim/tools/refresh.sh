@@ -9,6 +9,8 @@ REF=${1:-$HOME/ref}
 WORKDIR=${2:-/tmp/foreversim-refresh}
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 LIMIT=${LIMIT:-2.5}          # percent the addon's engine may differ from the reference on a build
+# requests of builds that were removed since the last run must not be rebuilt
+rm -rf "$WORKDIR/requests"
 mkdir -p "$WORKDIR/requests" "$WORKDIR/dumps" "$WORKDIR/work"
 export ENGINE="$REF/mythicsim-forever-engine" WOWSIMS="$REF/wowsims-forever" DUMPS="$WORKDIR/dumps" WORK="$WORKDIR/work"
 

@@ -664,6 +664,7 @@ NS.Items["WARRIOR"] = function() return {
 {278393,"Primeval Beast Girdle","waist",70,{Armor=445,Defense=8,HolyDamage=36,Intellect=11,Stamina=18},false,{"hyjal","Tracker Stillwind"}},
 {18541,"Puissant Cape","back",70,{Armor=54,AttackPower=40,PhysicalHitPercent=1,RangedAttackPower=40,Stamina=12}},
 {18348,"Quel'Serrar","main",70,{Stamina=13},{min=82,max=124,speed=2,normalized=2.4}},
+{276786,"Quel'Shalla, the Perfect Darkness","one",70,{AttackPower=20,PhysicalCritPercent=1,RangedAttackPower=20,Stamina=-11},{min=90,max=168,speed=2.5,normalized=2.4}},
 {278665,"Riftbite","one",70,{},{min=65,max=121,speed=1.8,normalized=2.4},{"barrow","Del'lynar's Effects"}},
 {278273,"Roostkeeper's Visage","head",70,{Armor=171,Defense=11,Stamina=32,Strength=22},false,{"hyjal","Sylvestris Dusksong"}},
 {278456,"Rootbinder's Boots","feet",70,{Armor=144,HealingPower=24,Intellect=11,SpellDamage=8,Stamina=21},false,{"hyjal","Council of Thorns"}},

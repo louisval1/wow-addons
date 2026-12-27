@@ -363,6 +363,7 @@ NS.Items["MAGE"] = function() return {
 {272751,"Premier Marshal's Silk Leggings","legs",70,{Armor=94,HealingPower=19,Intellect=18,PhysicalCritPercent=0.5,SpellDamage=19,Stamina=35}},
 {272500,"Premier Warlord's Magus Raiment","chest",70,{Armor=107,HealingPower=19,Intellect=13,PhysicalCritPercent=1.071,SpellDamage=19,Stamina=35}},
 {18541,"Puissant Cape","back",70,{Armor=54,AttackPower=40,PhysicalHitPercent=1,RangedAttackPower=40,Stamina=12}},
+{276786,"Quel'Shalla, the Perfect Darkness","one",70,{AttackPower=20,PhysicalCritPercent=1,RangedAttackPower=20,Stamina=-11},{min=90,max=168,speed=2.5,normalized=2.4}},
 {278218,"Rumination","one",70,{AttackPower=24,RangedAttackPower=24},{min=90,max=168,speed=2.5,normalized=2.4},{"hyjal","Vaelorian"}},
 {278447,"Sacred Glade Talwar","one",70,{Agility=9,Stamina=5,Strength=10},{min=79,max=148,speed=2.2,normalized=2.4},{"hyjal","Council of Thorns"}},
 {278556,"Sayaadstep Sandals","feet",70,{Armor=74,HealingPower=37,Intellect=25,SpellDamage=13,Spirit=11,Stamina=12},false,{"barrow","Darlissa"}},

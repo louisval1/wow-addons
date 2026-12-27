@@ -480,6 +480,7 @@ NS.Items["ROGUE"] = function() return {
 {272765,"Premier Marshal's Leather Leggings","legs",70,{Agility=18,Armor=184,DodgePercent=1,Stamina=39}},
 {272528,"Premier Warlord's Shadowhide Breastplate","chest",70,{Armor=210,AttackPower=33,PhysicalCritPercent=1.071,Stamina=39}},
 {18541,"Puissant Cape","back",70,{Armor=54,AttackPower=40,PhysicalHitPercent=1,RangedAttackPower=40,Stamina=12}},
+{276786,"Quel'Shalla, the Perfect Darkness","one",70,{AttackPower=20,PhysicalCritPercent=1,RangedAttackPower=20,Stamina=-11},{min=90,max=168,speed=2.5,normalized=2.4}},
 {278273,"Roostkeeper's Visage","head",70,{Armor=171,Defense=11,Stamina=32,Strength=22},false,{"hyjal","Sylvestris Dusksong"}},
 {278456,"Rootbinder's Boots","feet",70,{Armor=144,HealingPower=24,Intellect=11,SpellDamage=8,Stamina=21},false,{"hyjal","Council of Thorns"}},
 {278218,"Rumination","one",70,{AttackPower=24,RangedAttackPower=24},{min=90,max=168,speed=2.5,normalized=2.4},{"hyjal","Vaelorian"}},

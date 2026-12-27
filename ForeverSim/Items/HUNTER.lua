@@ -560,6 +560,7 @@ NS.Items["HUNTER"] = function() return {
 {272776,"Premier Marshal's Chainmail Legguards","legs",70,{Agility=18,Armor=390,DodgePercent=1,Intellect=13,Stamina=35}},
 {272530,"Premier Warlord's Chain Chestpiece","chest",70,{Agility=19,Armor=446,AttackPower=25,Intellect=13,Stamina=35}},
 {18541,"Puissant Cape","back",70,{Armor=54,AttackPower=40,PhysicalHitPercent=1,RangedAttackPower=40,Stamina=12}},
+{276786,"Quel'Shalla, the Perfect Darkness","one",70,{AttackPower=20,PhysicalCritPercent=1,RangedAttackPower=20,Stamina=-11},{min=90,max=168,speed=2.5,normalized=2.4}},
 {278665,"Riftbite","one",70,{},{min=65,max=121,speed=1.8,normalized=2.4},{"barrow","Del'lynar's Effects"}},
 {278273,"Roostkeeper's Visage","head",70,{Armor=171,Defense=11,Stamina=32,Strength=22},false,{"hyjal","Sylvestris Dusksong"}},
 {278456,"Rootbinder's Boots","feet",70,{Armor=144,HealingPower=24,Intellect=11,SpellDamage=8,Stamina=21},false,{"hyjal","Council of Thorns"}},
