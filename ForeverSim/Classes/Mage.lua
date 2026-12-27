@@ -7,6 +7,7 @@ local US, INF = E.US, E.INF
 local landed = E.landed
 local OUT_CRIT = E.OUT_CRIT
 local random = E.random
+local min = math.min
 
 local function set(list)
   local s = {}
@@ -57,7 +58,7 @@ end
 local function launch_fingers(F, sp, res)
   local m = F.mage
   local fof = m and m.fof
-  if not fof then return end
+  if not fof or F.wowsims_rules then return end   -- WoWSims rolls as the bolt lands
   if landed(res) and F:proc(fof.chance) then
     m.launcher = sp
     F:activate(fof.aura)
@@ -124,20 +125,34 @@ local function area_hit(F, sp, target)
       if share > 0 then base = base + share * F:bonus_damage(sp, target) end
     end
   end
-  F:deal_damage(sp, F:calc_damage(sp, target, base), false)
+  local res = F:calc_damage(sp, target, base)
+  F:deal_damage(sp, res, false)
+  if F.wowsims_rules and sp.class_spell == "cone_of_cold" and landed(res) then
+    local wc = F.mage and F.mage.winters_chill
+    if wc and wc.consumes then F:deactivate(wc.aura) end
+  end
 end
 B.arcane_explosion = { apply = area_hit }
 B.cone_of_cold = { apply = area_hit }
 B.frost_nova = { apply = area_hit }
 B.blast_wave = { apply = area_hit }
 
-B.arcane_blast = { apply = function(F, sp, target)
-  F:deal_damage(sp, F:calc_damage(sp, target, F:roll_damage_effect(sp)), false)
+local function add_charge(F)
   local aura = F.mage.arcane_charges
   if aura then
     if not aura.active then F:activate(aura) end
     F:add_stack(aura)
   end
+end
+
+B.arcane_blast = { apply = function(F, sp, target)
+  if F.wowsims_rules then   -- the charge comes before the damage
+    add_charge(F)
+    F:deal_damage(sp, F:calc_damage(sp, target, F:roll_damage_effect(sp)), false)
+    return
+  end
+  F:deal_damage(sp, F:calc_damage(sp, target, F:roll_damage_effect(sp)), false)
+  add_charge(F)
 end }
 
 B.arcane_wrath = { apply = function(F, sp, target)
@@ -163,13 +178,35 @@ B.arcane_missiles_cast = {
 }
 
 B.arcane_missiles_tick = { apply = function(F, sp, target)
-  F:deal_damage_after_travel(sp, F:calc_damage(sp, target, F:roll_damage_effect(sp)))
+  local res = F:calc_damage(sp, target, F:roll_damage_effect(sp))
+  local use = F.wowsims_rules and F.mage.missile_uses_charge
+  if use and landed(res) then use(F) end
+  F:deal_damage_after_travel(sp, res)
 end }
 
 B.ignite = {
   apply = function(F, sp) F:apply_dot(sp.dot) end,
   tick = function(F, dot) F:periodic_tick(dot, dot.snapshot_base) end,
 }
+
+-- The scroll thrown while the global cooldown runs: its damage takes nothing from the mage's own bonuses.
+B.scroll_blast = { apply = function(F, sp, target)
+  F:deal_damage_after_travel(sp, F:calc_internal(sp, target, F:roll_damage_effect(sp), 1, "hitcrit"))
+end }
+
+-- Blink carries the mage toward the target over the spell's duration.
+local function blink_step(F, from, to, start, length)
+  local share = min(1, (F.now - start) / length)
+  F.P.distance = from + (to - from) * share
+  F.P.moving = share < 1
+  if share < 1 then F:schedule(F.now + length / 10, E.PRI_AUTO, function(F2) blink_step(F2, from, to, start, length) end) end
+end
+B.blink = { apply = function(F, sp)
+  local blink = F.mage.blink
+  if not blink then return end
+  F:activate(blink.aura)
+  blink_step(F, F.P.distance, math.abs(F.P.distance - blink.yards), F.now, blink.aura.duration)
+end }
 
 B.cold_snap = { apply = function(F)
   for _, sp in ipairs(F.spells) do
@@ -261,6 +298,7 @@ end
 
 FX.ice_lance = function(F, e) M(F).ice_lance_multiplier = e.frozen_multiplier end
 FX.cold_snap = E.noop
+FX.blink = function(F, e) M(F).blink = { aura = F.P.auras[e.aura], yards = e.yards } end
 FX.arcane_wrath = function(F, e) M(F).arcane_wrath = e end
 
 FX.mana_gems = function(F, e)
@@ -312,6 +350,34 @@ FX.arcane_concentration = function(F, e)
   m.concentration = ac
   F:aura_hook(cc, "on_gain", function(F2) F2.P.spell_cost_percent = F2.P.spell_cost_percent - 100 end)
   F:aura_hook(cc, "on_expire", function(F2) F2.P.spell_cost_percent = F2.P.spell_cost_percent + 100 end)
+  if F.wowsims_rules then
+    -- used by the next spell with a cost, whenever the buff came up; the buff comes a spell batch
+    -- after the hit; a spell rolls once at one instant
+    F:hook("apply_effects", function(F2, sp)
+      if not cc.active or not sp.class_spell or not sp.cost or sp.cost.base == 0 then return end
+      if sp.class_spell == "arcane_missiles_cast" and barrage and barrage.active then return end
+      F2:deactivate(cc)
+    end)
+    local rolled, rolled_at
+    ac.roll = function(F2, share, sp)
+      if not F2:icd_ready(trigger) or (sp and sp == rolled and rolled_at == F2.now) then return end
+      rolled, rolled_at = sp, F2.now
+      if not F2:proc(e.proc_chance * share) then return end
+      F2:icd_use(trigger)
+      F2:schedule(F2.now + E.BATCH, E.PRI_DOT, function(F3) F3:activate(cc) end)
+    end
+    F:hook("reset", function() rolled = nil end)
+    F:hook("spell_hit", function(F2, sp, res)
+      local class = sp.class_spell
+      if not class or not DAMAGING[class] or sp.flags.SpellFlagProc or not landed(res) then return end
+      if class == "arcane_missiles_tick" then
+        if e.missiles then ac.roll(F2, ac.missile_share, sp) end
+      else
+        ac.roll(F2, 1, sp)
+      end
+    end)
+    return
+  end
   local function spend(F2, sp)
     if not cc.active then return end
     if cc.expires - F2.now == cc.duration then return end
@@ -352,6 +418,15 @@ FX.missile_barrage = function(F, e)
     if aura.active and sp.class_spell == "arcane_missiles_cast" then F2:deactivate(aura) end
   end)
   local bolts = set { "arcane_wrath", "fireball", "frostbolt", "frost_blast", "frostfire_bolt" }
+  if F.wowsims_rules then
+    -- rolled as the cast ends, whether or not it hits
+    F:hook("cast_complete", function(F2, sp)
+      local class = sp.class_spell
+      local chance = class == "arcane_blast" and e.arcane_blast_chance or class and bolts[class] and e.bolt_chance
+      if chance and not sp.flags.SpellFlagProc and F2:proc(chance) then F2:activate(aura) end
+    end)
+    return
+  end
   F:hook("spell_hit", function(F2, sp, res)
     if sp.flags.SpellFlagProc or not landed(res) then return end
     local class = sp.class_spell
@@ -376,12 +451,36 @@ FX.fingers_of_frost = function(F, e)
   if not aura then return end
   local affected = {}
   for _, sp in ipairs(F.spells) do
-    if sp.class_spell and not sp.flags.SpellFlagNoSpellMods then affected[#affected + 1] = sp end
+    if sp.class_spell and sp.class_spell ~= "scroll_blast" and not sp.flags.SpellFlagNoSpellMods then affected[#affected + 1] = sp end
   end
   local mod = F:register_mod("bonus_crit_percent", e.shatter_crit, affected)
   m.fof = { aura = aura, chance = e.proc_chance }
   F:aura_hook(aura, "on_gain", function(F2) F2:activate_mod(mod) end)
   F:aura_hook(aura, "on_expire", function(F2) F2:deactivate_mod(mod) end)
+  if F.wowsims_rules then
+    -- A cast uses its charge a spell batch later, unless new charges came in between. Charges a cast
+    -- grants as it hits at once are not used by that cast. A chilling spell rolls as it lands.
+    local grants, granted_by = 0, nil
+    F:hook("reset", function() grants, granted_by = 0, nil end)
+    F:hook("cast_complete", function(F2, sp)
+      if not aura.active then return end
+      if granted_by == sp then granted_by = nil return end
+      if not sp.class_spell or not DAMAGING[sp.class_spell] or not sp.flags.SpellFlagAPL or sp.flags.SpellFlagChanneled then return end
+      F2:schedule(F2.now + E.BATCH, E.PRI_DOT, function(F3, seen)
+        if seen == grants then F3:remove_stack(aura) end
+      end, grants)
+    end)
+    local chills = set { "frostbolt", "cone_of_cold", "frostfire_bolt" }
+    m.missile_uses_charge = function(F2) F2:remove_stack(aura) end
+    F:hook("spell_hit", function(F2, sp, res)
+      if not chills[sp.class_spell or ""] or not landed(res) or not F2:proc(e.proc_chance) then return end
+      if sp.missile_speed == 0 then granted_by = sp end
+      F2:activate(aura)
+      F2:set_stacks(aura, aura.max_stacks)
+      grants = grants + 1
+    end)
+    return
+  end
   F:hook("cast_complete", function(F2, sp)
     if not aura.active then return end
     if not sp.class_spell or not DAMAGING[sp.class_spell] then return end
@@ -417,7 +516,9 @@ FX.winters_chill = function(F, e)
   local P = F.P
   local aura = P.auras[e.aura]
   if not aura then return end
-  local mod = F:register_mod("damage_done_flat", 0, F:spells_with_class({ cone_of_cold = true }))
+  -- WoWSims: damage the target takes more of, on top of the mage's own bonuses
+  local mod = F:register_mod(F.wowsims_rules and "damage_done_percent" or "damage_done_flat", 0,
+    F:spells_with_class({ cone_of_cold = true }))
   local wc = { aura = aura, consumes = e.cone_of_cold_consumes, spell_power_per_stack = e.spell_power_per_stack }
   m.winters_chill = wc
   wc.roll = function(F2)
@@ -434,11 +535,15 @@ FX.winters_chill = function(F, e)
     wc.roll(F2)
   end)
   F:hook("cast_complete", function(F2, sp)
-    if wc.consumes and sp.class_spell == "cone_of_cold" and aura.active then F2:deactivate(aura) end
+    if wc.consumes and not F2.wowsims_rules and sp.class_spell == "cone_of_cold" and aura.active then F2:deactivate(aura) end
   end)
 end
 
 local function frost_bonus(F, hit, dot)
+  if F.wowsims_rules then   -- each bonus multiplies on its own
+    local class = F:spells_with_class(ALL, 16)
+    return { F:register_mod("damage_done_percent", hit, class) }
+  end
   local others = F:spells_with_class(except(ALL, { frostfire_bolt = true }), 16)
   local ff = F:spells_with_class({ frostfire_bolt = true })
   return {
@@ -457,8 +562,8 @@ FX.ice_barrier = function(F, e)
   local fm = frost_bonus(F, e.frigid_hit, e.frigid_dot)
   local sm = frost_bonus(F, e.hit, e.dot)
   local function wire(aura, mods)
-    F:aura_hook(aura, "on_gain", function(F2) for i = 1, 3 do F2:activate_mod(mods[i]) end end)
-    F:aura_hook(aura, "on_expire", function(F2) for i = 1, 3 do F2:deactivate_mod(mods[i]) end end)
+    F:aura_hook(aura, "on_gain", function(F2) for i = 1, #mods do F2:activate_mod(mods[i]) end end)
+    F:aura_hook(aura, "on_expire", function(F2) for i = 1, #mods do F2:deactivate_mod(mods[i]) end end)
   end
   wire(shield, sm)
   wire(frigid, fm)
@@ -552,11 +657,21 @@ FX.heating_up = function(F, e)
     local class = sp.class_spell
     if class == "pyroblast" then
       if aura.active and sp.cur_cast_time > 0 then F2:deactivate(aura) end
-    elseif class == "fire_blast" then
+    elseif class == "fire_blast" and not F2.wowsims_rules then
       F2:activate(aura)
       F2:add_stack(aura)
     end
   end)
+  if F.wowsims_rules then
+    -- a stack for a crit, and one for a Fire Blast that lands, a spell batch after the hit
+    local function stack(F2) F2:activate(aura); F2:add_stack(aura) end
+    F:hook("spell_hit", function(F2, sp, res)
+      if sp.flags.SpellFlagProc or not sp.class_spell or not stackers[sp.class_spell] then return end
+      if res.outcome == OUT_CRIT then F2:schedule(F2.now + E.BATCH, E.PRI_DOT, stack) end
+      if sp.class_spell == "fire_blast" and landed(res) then F2:schedule(F2.now + E.BATCH, E.PRI_DOT, stack) end
+    end)
+    return
+  end
   F:hook("spell_hit", function(F2, sp, res)
     if sp.flags.SpellFlagProc or res.outcome ~= OUT_CRIT or not sp.class_spell or not stackers[sp.class_spell] then return end
     F2:activate(aura)

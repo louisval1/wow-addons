@@ -83,7 +83,8 @@ local function find_aura(F, v)
   local k = E.key(id)
   local unit = v.sourceUnit and v.sourceUnit.type
   if unit == "CurrentTarget" or unit == "Target" then
-    return F.T.aura_by_key[k]
+    -- some of the player's own debuffs are kept with the player (Winter's Chill, Fire Vulnerability)
+    return F.T.aura_by_key[k] or F.wowsims_rules and F.P.aura_by_key[k] or nil
   end
   if unit == "Pet" then
     local pet = F.pets and F.pets[1]
@@ -253,6 +254,7 @@ function values.auraIsKnown(F, v) return K(find_aura(F, v) ~= nil, "bool") end
 function values.auraIsActive(F, v)
   local a = find_aura(F, v)
   if not a then return K(false, "bool") end
+  if v.includeReactionTime and F.wowsims_rules then return values.auraIsActiveWithReactionTime(F, v) end
   return { t = "bool", f = function() return a.active end }
 end
 
@@ -265,6 +267,9 @@ end
 function values.auraIsInactive(F, v)
   local a = find_aura(F, v)
   if not a then return K(true, "bool") end
+  if F.wowsims_rules and not v.includeReactionTime then
+    return { t = "bool", f = function() return not a.active end }
+  end
   return { t = "bool", f = function(F2)
     if a.active then return false end
     local fade = a.fade
@@ -276,7 +281,33 @@ values.auraIsInactiveWithReactionTime = values.auraIsInactive
 function values.auraNumStacks(F, v)
   local a = find_aura(F, v)
   if not a then return K(0, "float") end
+  if v.includeReactionTime and F.wowsims_rules then
+    -- the stacks as they stood a reaction ago
+    local at, before = -INF, 0
+    F:aura_hook(a, "on_stacks", function(F2, _, old)
+      if F2.now - at >= F2.reaction then before = old end
+      at = F2.now
+    end)
+    F:hook("reset", function() at, before = -INF, 0 end)
+    return { t = "float", f = function(F2) return F2.now - at >= F2.reaction and a.stacks or before end }
+  end
   return { t = "float", f = function() return a.stacks end }
+end
+
+function values.auraDuration(F, v)
+  local a = find_aura(F, v)
+  if not a then return nil end
+  return { t = "dur", f = function() return a.duration end }
+end
+
+-- Whether the spell is being cast now: at a cast's end too, while the rotation picks what follows it.
+function values.spellIsCasting(F, v)
+  local sp = find_spell(F, v)
+  if not sp then return K(false, "bool") end
+  return { t = "bool", f = function(F2)
+    local P = F2.P
+    return P.hardcast_spell == sp and (P.picking or P.hardcast_expires > F2.now) or false
+  end }
 end
 
 function values.auraRemainingTime(F, v)
@@ -593,6 +624,14 @@ function APL.compile(F, rotation)
       if a.castSpell then
         local sp = find_cast_spell(F, a.castSpell)
         if sp then item = { kind = "cast", sp = sp } end
+      elseif a.channelSpell and F.wowsims_rules then
+        local sp = find_cast_spell(F, a.channelSpell)
+        local n = a.channelSpell.interruptIf and compile(F, a.channelSpell.interruptIf)
+        if sp then item = { kind = "cast", sp = sp } end
+        if sp and n then
+          R.interrupt = R.interrupt or {}
+          R.interrupt[sp] = as(n, "bool")
+        end
       elseif a.autocastOtherCooldowns then
         item = { kind = "autocast" }
       elseif a.itemSwap then
@@ -638,6 +677,10 @@ function APL.compile(F, rotation)
   for _, it in ipairs(rotation.prepullActions or {}) do
     local a = it.action
     local at = parse_const(it.doAtValue and it.doAtValue.const and it.doAtValue.const.val or "0s").dur
+    -- a time worked out from the spells (their cast time, their flight) is read as the fight is set up
+    local when = F.wowsims_rules and it.doAtValue and not it.doAtValue.const and compile(F, it.doAtValue)
+    when = when and as(when, "dur")
+    local count = #R.prepull
     if a.castSpell then
       local sp = find_cast_spell(F, a.castSpell)
       if sp then
@@ -645,6 +688,7 @@ function APL.compile(F, rotation)
         local cond = node and as(node, "bool")
         R.prepull[#R.prepull + 1] = { at = at, fn = function(F2)
           if cond and not cond(F2) then return end
+          if F2.wowsims_rules then return F2:cast_or_queue(sp, F2.T) end
           F2:cast(sp, F2.T)
         end }
       end
@@ -660,6 +704,10 @@ function APL.compile(F, rotation)
         R.prepull[#R.prepull + 1] = { at = at, fn = function(F2) F2:activate(aura); F2:set_stacks(aura, n) end }
       end
     end
+    if when and R.prepull[count + 1] then
+      R.prepull[count + 1].when, R.prepull[count + 1].order = when, count
+      R.prepull_moves = true
+    end
   end
   table.sort(R.prepull, function(x, y) return x.at < y.at end)
   return R
@@ -670,12 +718,36 @@ function Rotation:reset(F)
   for _, it in ipairs(self.items) do
     if it.next then it.next = 1 end
   end
+  if self.prepull_moves then
+    for _, p in ipairs(self.prepull) do
+      if p.when then p.at = min(0, floor(p.when(F))) end
+    end
+    table.sort(self.prepull, function(x, y)
+      if x.at ~= y.at then return x.at < y.at end
+      return (x.order or 0) < (y.order or 0)
+    end)
+  end
 end
 
--- Runs one ready action. Returns false when nothing is ready.
-function Rotation:step(F)
+-- Whether the rotation cuts the running channel now.
+function Rotation:should_interrupt_channel(F, dot)
+  local f = self.interrupt and self.interrupt[dot.sp]
+  return f ~= nil and f(F)
+end
+
+-- A line that goes ahead of the spell picked at a cast's end.
+local function major(it)
+  if it.kind == "autocast" then return true end
+  local sp = it.kind == "cast" and it.sp or it.kind == "strict" and it.steps[1].sp
+    or it.kind == "sequence" and it.steps[it.next] and it.steps[it.next].sp
+  return sp and sp.flags.SpellFlagMCD
+end
+
+-- Runs one ready action. Returns false when nothing is ready. majors: only lines that are major cooldowns.
+function Rotation:step(F, majors)
   local c = self.controlling
   if c then
+    F.look_line = nil
     if c.kind == "waituntil" then
       if c.until_(F) then self.controlling = nil else return false end
     elseif c.kind == "wait" then
@@ -684,6 +756,8 @@ function Rotation:step(F)
       -- strict sequence
       local step = c.steps[c.next]
       F.in_sequence = true
+      local q = F.P.queued
+      if q and q.after_hardcast and q.line and not step.sp.flags.SpellFlagMCD then F:cancel_queued(F.P) end
       if (not step.cond or step.cond(F)) and cast_ready(F, step.sp) then
         local gcd_ready = F.P.gcd <= F.now
         local sp = step.sp
@@ -699,7 +773,7 @@ function Rotation:step(F)
         if self.controlling == nil then F.in_sequence = false end
         return true
       end
-      local q = F.P.queued
+      q = F.P.queued
       if q and q.at == F.now then
         F:set_rotation_timer(F.P, q.fire_at + 1)
         return false
@@ -716,12 +790,18 @@ function Rotation:step(F)
   for i = 1, #items do
     local it = items[i]
     local kind = it.kind
-    if kind == "cast" then
+    F.look_line = i
+    if majors and not major(it) then
+      kind = nil
+    elseif kind == "cast" then
       local sp = it.sp
       if (not it.cond or it.cond(F)) and cast_ready(F, sp) then
         F:cast_or_queue(sp, F.T)
         return true
       end
+    elseif majors and kind == "strict" and F.P.queued and i >= (F.P.queued.line or i) then
+      -- a sequence below the line the pick came from waits for the pick
+      kind = nil
     elseif not it.cond or it.cond(F) then
       if kind == "autocast" then
         local cd = F:autocast_ready()

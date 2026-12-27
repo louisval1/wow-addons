@@ -74,13 +74,19 @@ Data file) and say exactly what is missing.
   measured and what was not. Nothing here runs in the real game client.
 
 ## What is known per class (measured 2026-12-26, 200 to 400 fights)
-- Mage (arcane-mage, fire-mage, frost-mage): WoWSims presets about 971, 1108, 1038 DPS; their
-  translation in the reference lands 17 to 35% low. Found so far: the rotations cast Blink in the
-  prepull (the reference has no such spell); they cast instants during a hardcast through the
-  value `spellIsCasting` (adapt_rotation answers it as false); Arcane Explosion casts differ.
-  Casting a second spell during a hardcast is new for the Lua engine: read sim/core/apl*.go and
-  sim/core/cast.go first, and keep it off for classes whose rotation does not ask for it.
-  Addon code: Classes/Mage.lua.
+- Mage (arcane-mage, fire-mage, frost-mage): DONE, measured against WoWSims itself because the
+  reference cannot run these rotations. At 2000 fights: arcane 972.4 against 977.2 (-0.5%), fire
+  1116.2 against 1117.0 (-0.1%), frost 1040.7 against 1038.5 (+0.2%).
+  `tools/wowsims_own.py` puts back what the reference drops (Blink, Scroll of Greater Cryoblast,
+  spell numbers, two stats) and sets `player.wowsims_rules` in the build's data. That flag turns on
+  WoWSims' way of picking spells in Engine/Core.lua and Engine/APL.lua (the next spell is picked at
+  a cast's end before it lands, 150 to 350 ms reaction time, channel clip delay, spellIsCasting,
+  auraDuration, channelSpell with interruptIf) and WoWSims' proc rules in Classes/Mage.lua. Builds
+  without the flag run as before. tools/check.py measures the builds in `wowsims_own.OWN` against
+  WoWSims. `python3 tools/dev/cmpw.py <build> 400 -a` compares WoWSims and the addon per spell.
+  tools/convert.py needs WOWSIMS and DUMPS set for these builds.
+  Left over: frost throws the scroll 3.5 times a fight against 2.9 (about 2 DPS, cause not found);
+  the use effect of trinket 272438 is left out (under 1 DPS).
 - Warlock (affliction-, demonology-, destruction-warlock): WoWSims about 1127, 1124, 1048; the
   reference -16%, -21%, -10%. Found so far: the reference has no place for the class options
   `sacrificedDemon` and `soulShards`; adapt_rotation simplifies warlockAssignedCurseIsActive /
