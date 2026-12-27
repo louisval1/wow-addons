@@ -22,7 +22,8 @@ import wowsims as W
 # Builds the reference runs with WoWSims' own rotation, within a few percent of WoWSims
 WHOLE = tuple(os.environ.get("WHOLE", "").split()) or (
     "mm-hunter", "bm-hunter", "enhancement-shaman", "elemental-shaman", "feral-druid", "balance-druid",
-    "combat-rogue", "assassination-rogue", "subtlety-rogue", "fury-warrior", "arms-warrior")
+    "combat-rogue", "assassination-rogue", "subtlety-rogue", "fury-warrior", "arms-warrior",
+    "affliction-warlock", "demonology-warlock", "destruction-warlock")
 FIGHTS = int(os.environ.get("FIGHTS", "1500"))
 
 

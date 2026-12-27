@@ -310,6 +310,17 @@ def translate(ws, std, name, n=2000):
                 "Firestone" if "Firestone" in label else "Spellstone"
         else:
             notes.append("no place: weapon imbue %s" % label)
+    if "warlock" in p:
+        notes += warlock_options(p["warlock"].setdefault("options", {}).setdefault("classOptions", {}), talent_ranks("ClassWarlock", p.get("talentsString", "")))
+        # elixirs and scrolls that find their place in the reference already taken: their stats
+        for cid in map_cons(c)[1]:
+            w = ws_plain_stats(cid)
+            if w and any(w) and WCONS[cid].get("type") != 1:   # 1: a potion, whose stats do not last
+                pseudo = (WCONS[cid].get("unitStats") or {}).get("pseudoStats") or []
+                if len(pseudo) > 15 and pseudo[15]:            # spell crit given as a percentage
+                    w[13] += pseudo[15] * 14
+                extra = [a + b for a, b in zip(extra, w)]
+                notes.append("as bonus stats: %s" % WCONS[cid]["name"])
     c.pop("swapMhImbueId", None)
     if 10646 in (c.get("extraIds") or []):
         c["extraIds"] = [i for i in c["extraIds"] if i != 10646]
@@ -333,6 +344,31 @@ def translate(ws, std, name, n=2000):
 
 
 _TREES = {}
+
+
+CURSE_OF_THE_ELEMENTS = 1311680
+DEMONIC_SACRIFICE, DEMONIC_PACT = 18788, 425464
+
+
+def warlock_options(o, ranks):
+    """WoWSims' Warlock class options under the reference's names; returns notes."""
+    # The curse: the first of WoWSims' list, the Elements, is what no answer means there.
+    curse = o.get("curseOptions") or "Elements"
+    if curse in ("NoCurse", "Weakness", 4, 5):
+        o.pop("curseOptions", None)
+    else:
+        o["curseOptions"] = {3: "Recklessness"}.get(curse, curse)
+    # The demon sacrificed before the pull (WoWSims' resolveSacrifice): with Demonic Pact another one
+    # stands beside its buff, without it no demon is out.
+    gone = o.pop("sacrificedDemon", None)
+    if gone and gone != "NoSummon" and ranks.get(DEMONIC_SACRIFICE):
+        if ranks.get(DEMONIC_PACT):
+            o["pactSacrifice"] = gone
+        else:
+            o["summon"], o["sacrificeSummon"] = gone, True
+    if o.pop("soulShards", None):
+        return ["Soul Shards are not counted (WoWSims carries 32, more than a fight uses)"]
+    return []
 
 
 def talent_ranks(cls, talents):
@@ -375,7 +411,10 @@ def adapt_rotation(rot, ws):
     notes = set()
     yes = lambda b: {"const": {"val": "true" if b else "false"}}
     options = ((p.get("warlock") or {}).get("options") or {}).get("classOptions") or {}
-    curse = options.get("curse") not in (None, "", "NoCurse")
+    # no curse option means Curse of the Elements (the first of WoWSims' list), not "no curse"
+    curse = bool(p.get("warlock")) and options.get("curseOptions") not in ("NoCurse", 4)
+    # the Elements are named outright, so the addon's engine needs no word for "the assigned curse"
+    curse_id = CURSE_OF_THE_ELEMENTS if curse and options.get("curseOptions") in (None, 0, "Elements") else None
     groups = {g.get("name"): g for g in rot.get("groups", [])}
     used_groups = {(it.get("action") or {}).get("groupReference", {}).get("groupName")
                    for it in rot.get("priorityList", []) if not it.get("hide")}
@@ -398,10 +437,14 @@ def adapt_rotation(rot, ws):
                 return yes(False)
             if k in ("warlockAssignedCurseIsActive", "warlockAssignedCurseIsActiveOnAllTargets") and not curse:
                 return yes(False)      # no curse assigned in Forever's presets: the banes are cast directly
+            if k in ("warlockAssignedCurseIsActive", "warlockAssignedCurseIsActiveOnAllTargets") and curse_id:
+                return {"auraIsActive": {"sourceUnit": {"type": "CurrentTarget"}, "auraId": {"spellId": curse_id}}}
             if k == "warlockAssignedCurseIsActiveOnAllTargets":
-                return {"warlockAssignedCurseIsActive": {}}
+                return {"warlockAssignedCurseIsActive": {"targetUnit": {"type": "CurrentTarget"}}}
             if k == "warlockIsAssignedCurse" and v.get("curseType") == "NoCurse":
                 return yes(not curse)
+            if k == "warlockAssignedCurseIsActive" and not v.get("targetUnit"):
+                return {k: {"targetUnit": {"type": "CurrentTarget"}}}
             if k == "warlockBaneIsActiveOnAllTargets":
                 return {"or": {"vals": [{"dotIsActive": {"spellId": {"spellId": 11713, "rank": 6}}},
                                         {"dotIsActive": {"spellId": {"spellId": 603}}}]}}
@@ -464,6 +507,9 @@ def adapt_rotation(rot, ws):
                 return False
             if "castWarlockAssignedCurse" in a and not curse:
                 return False
+            if "castWarlockAssignedCurse" in a and curse_id:
+                a.pop("castWarlockAssignedCurse")
+                a["castSpell"] = {"spellId": {"spellId": curse_id}}
             if "changeTarget" in a:
                 return False           # one boss: there is no other target to turn to
             seq = a.get("strictSequence")

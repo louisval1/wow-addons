@@ -523,9 +523,15 @@ function Fight:spell_hit_chance(sp)
   return hit / 100
 end
 
+-- Extra crit in percent against a target below 25% health (Blackthorne Boots). Pets do not have it.
+function Fight:low_target_bonus(P)
+  return P == self.P and self.execute_phase <= 25 and self.low_target_crit or 0
+end
+
 function Fight:spell_crit_chance(sp)
   local P = sp.unit
   local crit = P.stats.SpellCritPercent + sp.bonus_crit_percent + P.table_bonus_spell_crit - self.T.reduced_crit_taken
+    + self:low_target_bonus(P)
   crit = crit / 100 - P.table_spell_crit_suppression
   return crit > 0 and crit or 0
 end
@@ -838,6 +844,16 @@ end
 
 local dot_tick
 
+-- Ends the running channel when the rotation asks for it. A cut inside the queue window waits for the global cooldown.
+function Fight:interrupt_channel(dot)
+  local rot, left = self.rotation, self.P.gcd - self.now
+  if (left > 0 and left <= QUEUE_WINDOW) or not rot or not rot.should_interrupt_channel
+    or not rot:should_interrupt_channel(self, dot) then return false end
+  dot.tick_ev, dot.tick_next_at = nil, nil   -- no last tick
+  self:deactivate(dot.aura)
+  return true
+end
+
 function Fight:tick_once(dot)
   local f = dot.on_tick
   if f then f(self, dot) end
@@ -854,6 +870,8 @@ dot_tick = function(self, dot, ev)
   if dot.channeled then
     if dot.remaining_ticks == 0 and self.P.gcd <= self.now then
       self:wait_until(self.now + self.channel_clip_delay)
+    elseif self:interrupt_channel(dot) then
+      return
     end
   end
   local aura = dot.aura
@@ -1224,10 +1242,7 @@ function Fight:do_next_action()
       self:deactivate(dot.aura)
       return
     end
-    local rot = self.rotation
-    if rot and rot.should_interrupt_channel and rot:should_interrupt_channel(self, dot) then
-      self:deactivate(dot.aura)
-    end
+    self:interrupt_channel(dot)
     return
   end
   if P.rotation_timer > self.now then return end

@@ -36,6 +36,15 @@ end
 local function instant(F, sp, target) F:direct_hit(sp, target) end
 B.shadow_bolt = { apply = bolt }
 B.soul_fire = { apply = bolt }
+-- Incinerate hits harder on a target burning with Immolate, read as the cast ends.
+B.incinerate = { apply = function(F, sp, target)
+  local res = F:calc_damage(sp, target, F:roll_damage_effect(sp))
+  local w = F.warlock
+  local d = w.immolate_dot
+  if d and d.aura.active then F:scale_damage(res, w.incinerate_bonus or 1) end
+  F:deal_damage_after_travel(sp, res)
+end }
+FX.incinerate = function(F, e) WL(F).incinerate_bonus = e.immolate_bonus end
 B.shadowburn = { apply = instant }
 B.searing_pain = { apply = instant }
 for _, k in ipairs({ "shadow_bolt", "soul_fire", "shadowburn", "searing_pain", "hellfire", "rain_of_fire" }) do
@@ -79,17 +88,68 @@ B.bane_of_doom = {
 }
 FX.bane_of_doom = function(F, e) WL(F); E.set_dot_ticks(F, { e }) end
 
-B.drain_life = {
-  apply = dot_cast,
-  tick = function(F, dot)
-    local w = F.warlock
-    dot.tick_scale = w.soul_siphon_now and w.soul_siphon_now(F) or w.drain_soul_siphon or 1
-    F:snapshot_tick(dot)
-  end,
-}
-FX.drain_life = function(F, e)
+B.siphon_life = { apply = dot_cast, tick = snapshot_tick }
+FX.siphon_life = function(F, e) WL(F); E.set_dot_ticks(F, { e }) end
+
+-- Soul Siphon: the channel's ticks gain for each of the warlock's named effects on the target.
+local function siphon_tick(F, dot)
+  local live = dot.soul_siphon_live
+  if live then
+    local n = 0
+    for _, id in ipairs(live.dot_spells) do
+      local sp = F.spell_by_key["s" .. id]
+      if sp and sp.dot and sp.dot.aura.active then n = n + 1 end
+    end
+    dot.tick_scale = 1 + live.per_effect * math.min(n, live.max_effects)
+  else
+    dot.tick_scale = dot.soul_siphon or 1
+  end
+  F:snapshot_tick(dot)
+end
+local function siphon_channel(F, e)
+  WL(F)
   E.set_dot_ticks(F, { e })
-  WL(F).drain_soul_siphon = e.soul_siphon
+  local sp = F.spell_by_key["s" .. e.spell_id]
+  local dot = sp and sp.dot
+  if dot then dot.soul_siphon, dot.soul_siphon_live = e.soul_siphon, e.soul_siphon_live end
+  return dot
+end
+B.drain_life = { apply = dot_cast, tick = siphon_tick }
+FX.drain_life = siphon_channel
+
+-- Wrack: while it runs, the half points between the ticks of the warlock's effects on the target tick too, in full.
+-- They run after everything else due at the same time, so a channel starting or ending then is settled first.
+B.wrack = { apply = dot_cast, tick = siphon_tick }
+FX.wrack = function(F, e)
+  local wrack = siphon_channel(F, e)
+  if not wrack or (e.dot_rate or 1) == 1 then return end
+  local dots = {}
+  for sp in pairs(E.index_set(F, e.dot_spells)) do
+    if sp.dot then dots[#dots + 1] = sp.dot end
+  end
+  local run = 0   -- counts channels, so a half point left from an earlier one does nothing
+  local half_point
+  local function queue(F2, dot, points, id)
+    local fast = dot.tick_period / e.dot_rate
+    -- a point that is one of the effect's own ticks is not a half point
+    if points * fast % dot.tick_period == 0 then points = points - 1 end
+    if points <= 0 then return end
+    local expires = dot.aura.expires
+    F2:schedule(expires - points * fast, E.PRI_LOW, half_point, dot, { points = points, expires = expires, id = id })
+  end
+  half_point = function(F2, dot, p)
+    if p.id ~= run or not wrack.aura.active or not dot.aura.active or dot.aura.expires ~= p.expires then return end
+    F2:tick_once(dot)
+    if wrack.aura.active and dot.aura.active then queue(F2, dot, p.points - 1, p.id) end
+  end
+  wrack.on_gain = function(F2)
+    run = run + 1
+    for _, dot in ipairs(dots) do
+      if dot.aura.active then
+        queue(F2, dot, math.floor((dot.aura.expires - F2.now) / (dot.tick_period / e.dot_rate)), run)
+      end
+    end
+  end
 end
 
 -- Bane of Agony starts weak and grows in thirds of its duration.
@@ -395,4 +455,6 @@ FX.nightfall = function(F, e)
   end)
 end
 
+-- Only matters with a second target.
+FX.bane_of_havoc = FX.bane_of_havoc or E.noop
 FX.sunder_armor_ramp = FX.sunder_armor_ramp or E.noop

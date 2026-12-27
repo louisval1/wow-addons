@@ -25,6 +25,8 @@ def rows(pl, n, dur):
 def main(b, verbose=True):
     std = json.load(open('tools/requests/base/%s.json' % b))
     ws = w.standard(b)
+    if os.environ.get("RACE") == "base":   # the race the standard character keeps
+        w.P(ws)["race"] = w.P(std)["race"]
     dur = ws['encounter']['duration']
     a = w.ws_run('cw_' + b, copy.deepcopy(ws), N)
     r, d, pl = w.translate(copy.deepcopy(ws), std, 'cr_' + b, N)
