@@ -1,4 +1,4 @@
-Forever-Sim 0.1.0-dev28 (test build)
+Forever-Sim 0.1.0-dev29 (test build)
 ================================
 
 Simulates your character inside the game, in the background, a few milliseconds per frame.
@@ -34,6 +34,8 @@ Use
                       boss debuffs, consumables and fight length. Also reached with
                       "From WoWSims" in each Choose panel. Gear, talents and stats still
                       come from your character, and the rotation stays this addon's own.
+/fsim buffs        count the buffs that are on you (reads your character sheet), or not
+                   (the default: your character is built from your gear and talents)
 /fsim minimap      show or hide the minimap button (a click on it opens the window,
                       dragging moves it around the minimap)
 /fsim debug        print what the game says about your talents, to send along when

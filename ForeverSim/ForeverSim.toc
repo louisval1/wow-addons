@@ -2,7 +2,7 @@
 ## Title: Forever-Sim
 ## Notes: Simulates your character in the background: damage per second, where it comes from, what each stat is worth and what an item would gain or cost. Type /fsim.
 ## Author: Tsuda
-## Version: 0.1.0-dev28
+## Version: 0.1.0-dev29
 ## IconTexture: Interface\AddOns\ForeverSim\Media\Icon
 ## SavedVariablesPerCharacter: SpecSimDB
 
@@ -47,6 +47,8 @@ Data\ret-paladin.lua
 Builds.lua
 Convert.lua
 Stats.lua
+StdGear.lua
+SetStats.lua
 Gear.lua
 Buffs.lua
 Consumables.lua

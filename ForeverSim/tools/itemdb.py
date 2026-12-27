@@ -19,7 +19,7 @@ STATS = {0: ("Strength", 1), 1: ("Agility", 1), 3: ("Intellect", 1), 16: ("Spiri
          25: ("Defense", 1), 26: ("BlockPercent", 5), 27: ("BlockValue", 1), 28: ("DodgePercent", 12),
          29: ("ParryPercent", 15), 30: ("Armor", 1), 31: ("Armor", 1), 34: ("MP5", 1),
          6: ("ArcaneDamage", 1), 7: ("FireDamage", 1), 8: ("FrostDamage", 1), 9: ("HolyDamage", 1),
-         10: ("NatureDamage", 1), 11: ("ShadowDamage", 1), 2: ("Stamina", 1)}
+         10: ("NatureDamage", 1), 11: ("ShadowDamage", 1), 2: ("Stamina", 1), 19: ("FeralAttackPower", 1)}
 SLOT = {"ItemTypeHead": "head", "ItemTypeNeck": "neck", "ItemTypeShoulder": "shoulder", "ItemTypeChest": "chest",
         "ItemTypeWaist": "waist", "ItemTypeLegs": "legs", "ItemTypeFeet": "feet", "ItemTypeWrist": "wrist",
         "ItemTypeHands": "hands", "ItemTypeFinger": "finger", "ItemTypeTrinket": "trinket", "ItemTypeBack": "back"}
@@ -34,7 +34,7 @@ CLASSES = {
     "SHAMAN": (3, "Mace Axe Dagger Staff Fist", "Totem", True, "ClassShaman"),
     "MAGE": (1, "Sword Dagger Staff", "Wand", False, "ClassMage"),
     "WARLOCK": (1, "Sword Dagger Staff", "Wand", False, "ClassWarlock"),
-    "DRUID": (2, "Mace Dagger Staff Fist", "Idol", False, "ClassDruid"),
+    "DRUID": (2, "Mace Dagger Staff Fist Polearm", "Idol", False, "ClassDruid"),
 }
 HAND = {"HandTypeOneHand": "one", "HandTypeMainHand": "main", "HandTypeOffHand": "off", "HandTypeTwoHand": "two"}
 

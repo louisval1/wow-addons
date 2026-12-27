@@ -17,6 +17,17 @@ if os.getenv("AURAS") then
   for name in os.getenv("AURAS"):gmatch("[^;]+") do on[#on + 1] = { name = name } end
   C_UnitAuras = { GetBuffDataByIndex = function(_, i) return on[i] end }
 end
+-- ITEMSTATS="1981:AGILITY=24,HIT_RATING=10": what the game answers for an item's stats
+if os.getenv("ITEMSTATS") then
+  local known = {}
+  for id, list in os.getenv("ITEMSTATS"):gmatch("(%d+):(%S+)") do
+    local t = {}
+    for k, v in list:gmatch("([%u_]+)=([%d%.]+)") do t["ITEM_MOD_" .. k .. "_SHORT"] = tonumber(v) end
+    known[id] = t
+  end
+  C_Item = C_Item or {}
+  C_Item.GetItemStats = function(link) return known[tostring(link):match("item:(%d+)") or ""] end
+end
 -- NOPET=1: no pet is out
 function UnitExists(unit) return not (unit == "pet" and os.getenv("NOPET")) end
 function UnitAffectingCombat() return false end
@@ -184,6 +195,12 @@ if os.getenv("FINAL") then
       name, st.RangedAttackPower or 0, st.AttackPower or 0, st.PhysicalCritPercent or 0, st.RangedCritPercent or 0,
       st.PhysicalHitPercent or 0, st.RangedHitPercent or 0, st.Agility or 0,
       r.base_damage_min or 0, r.base_damage_max or 0, r.swing_speed or 0, m.ranged_speed_multiplier or 0))
+    if os.getenv("FINAL") == "all" then
+      local t = {}
+      for k, v in pairs(st) do if type(v) == "number" and v ~= 0 then t[#t + 1] = string.format("%s=%.2f", k, v) end end
+      table.sort(t)
+      print("FINALALL " .. name .. " " .. table.concat(t, " "))
+    end
   end
 end
 -- the load-on-demand gear addons: here, the Gear/ files of that class
@@ -216,6 +233,8 @@ for _, f in ipairs(frames) do
   if f.events.PLAYER_LOGIN then f.scripts.OnEvent(f, "PLAYER_LOGIN") end
 end
 if want_build then SpecSimDB.build = want_build end
+-- BUILT=1: the character built from the worn gear (the addon's default); else the sheet is read
+if not os.getenv("BUILT") then SpecSimDB.count_buffs = true end
 -- OFF="battleShout,flaskId": single buffs left out, as unticked in the window's lists
 for key in (os.getenv("OFF") or ""):gmatch("[^,]+") do SpecSimDB.raid_off[key] = true end
 if os.getenv("SECONDS") then SpecSimDB.fight_seconds = tonumber(os.getenv("SECONDS")) end

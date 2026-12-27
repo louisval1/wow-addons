@@ -20,6 +20,10 @@ for b in $BUILDS; do
   esac
 done
 python3 tools/conversions.py "$ENGINE" "$REQ" > "$WORKDIR/Convert.lua" && cp "$WORKDIR/Convert.lua" Convert.lua
+# the standard gear piece by piece and the character without gear, and the sets' plain stats:
+# for a character built from what is worn (Stats.Built)
+python3 tools/stdgear.py "$ENGINE" "$REQ" "$WORKDIR/naked" > "$WORKDIR/StdGear.lua" 2> "$WORKDIR/stdgear.log" && cp "$WORKDIR/StdGear.lua" StdGear.lua
+python3 tools/setstats.py "$ENGINE" "$REQ" "$WORKDIR/sets" > "$WORKDIR/SetStats.lua" 2> "$WORKDIR/setstats.log" && cp "$WORKDIR/SetStats.lua" SetStats.lua
 python3 tools/buffs.py "$ENGINE" "$REQ" > "$WORKDIR/Buffs.lua" 2> "$WORKDIR/buffs.log" && cp "$WORKDIR/Buffs.lua" Buffs.lua
 python3 tools/extras.py "$ENGINE" "$REQ" > "$WORKDIR/Extras.lua" 2> "$WORKDIR/extras.log" && cp "$WORKDIR/Extras.lua" Extras.lua
 python3 tools/consumables.py "$ENGINE" "$REQ" > "$WORKDIR/Consumables.lua" 2> "$WORKDIR/consumables.log" && cp "$WORKDIR/Consumables.lua" Consumables.lua

@@ -437,6 +437,76 @@ local function shift_combos(data, diff)
   end
 end
 
+-- The character built from what is worn, not from the sheet: the standard character, less what
+-- its own gear and enchants give, plus what yours give. Buffs on you play no part in it. The
+-- result stands in for the sheet: it has the weapons and the ammo, and `gear_delta` for Stats.Apply.
+-- unread: how many worn pieces gave no stats (the game did not answer for them).
+function Stats.Built(build)
+  local std = NS.StdGear and NS.StdGear[build.id]
+  if not std or not std.naked or type(GetInventoryItemLink) ~= "function" then return nil end
+  local s = { built = true, schools = {}, weapons = Stats.ReadWeapons(), ammo = Stats.ReadAmmo(), unread = 0, pieces = 0 }
+  local total = {}
+  -- one piece or enchant.  "Ranged attack power" counts for shot builds only, and a Druid's
+  -- "attack power in forms" for the builds that fight in a form; both as attack power
+  local function add(t)
+    local ap = t and t.AttackPower or 0
+    if t and build.ranged then ap = math.max(ap, t.RangedAttackPower or 0) end
+    if t and t.FeralAttackPower and build.class == "DRUID" and build.kind ~= "caster" then ap = ap + t.FeralAttackPower end
+    for k, v in pairs(t or {}) do
+      if type(v) == "number" and k ~= "AttackPower" and k ~= "RangedAttackPower" and k ~= "FeralAttackPower" then
+        -- hit and crit for weapon swings only (some enchants): nothing for a build that shoots
+        if k == "MeleeHitPercent" or k == "MeleeCritPercent" then
+          k = (not build.ranged) and (k == "MeleeHitPercent" and "PhysicalHitPercent" or "PhysicalCritPercent") or nil
+        end
+        if k then total[k] = (total[k] or 0) + v end
+      end
+    end
+    if ap ~= 0 then total.AttackPower = (total.AttackPower or 0) + ap end
+  end
+  for _, piece in ipairs(std.pieces or {}) do add(piece) end
+  local std_total = total
+  total = {}
+  local worn_ids = {}
+  for slot = 1, 18 do
+    local ok, link = pcall(GetInventoryItemLink, "player", slot)
+    if slot ~= 4 and ok and type(link) == "string" then
+      local id, enchant = link:match("item:(%d+):(%d*)")
+      id, enchant = tonumber(id), tonumber(enchant)
+      if id then
+        s.pieces = s.pieces + 1
+        worn_ids[id] = true
+        local known = NS.Armory and NS.Armory.Item and NS.Armory.Item(build.class, id)
+        local got
+        if known then
+          got = known[5] or {}
+        elseif NS.Compare and NS.Compare.Points then
+          got = NS.Compare.Points(link, build, nil)
+          if not next(got) and not (NS.ItemStats and NS.ItemStats(link)) then got = nil end
+        end
+        if got then add(got) else s.unread = s.unread + 1 end
+        if enchant and NS.Enchants then add(NS.Enchants[enchant]) end
+      end
+    end
+  end
+  -- too little could be read to stand for the character: the sheet is used instead
+  if s.pieces == 0 or s.unread > 2 then return nil end
+  -- what the sets give in plain stats at the number of pieces worn
+  local MAIN = { Strength = true, Agility = true, Intellect = true, Spirit = true, Stamina = true }
+  s.set_stats = {}
+  for _, record in pairs(NS.SetStats and NS.SetStats[build.class] or {}) do
+    local count, best = 0, nil
+    for _, id in ipairs(record.items or {}) do if worn_ids[id] then count = count + 1 end end
+    for n in pairs(record) do
+      if type(n) == "number" and n <= count and (not best or n > best) then best = n end
+    end
+    for k, v in pairs(best and record[best] or {}) do
+      if MAIN[k] then total[k] = (total[k] or 0) + v else s.set_stats[k] = (s.set_stats[k] or 0) + v end
+    end
+  end
+  s.gear_mine, s.gear_std, s.naked = total, std_total, std.naked
+  return s
+end
+
 -- Your own buffs that are on you while the sheet is read (Aspect of the Hawk, for one) are in the
 -- sheet's numbers, and the fight puts them on again. What each of them gives is taken off here,
 -- from the build's own table of what its buffs do to the stats. Call it after the talents, which
@@ -648,7 +718,7 @@ function Stats.Apply(data, sheet, delta, build)
       set("Spirit", sheet.Spirit)
     end
   end
-  if delta then
+  local function apply_delta(delta)
     local function gear_points(key, amount)
       local turns_into = convert and convert[key]
       if turns_into then
@@ -691,6 +761,24 @@ function Stats.Apply(data, sheet, delta, build)
       end
     end
   end
+  if sheet and sheet.built and sheet.naked then
+    -- the standard gear comes off (its plain stats first, so that what follows a stat follows;
+    -- then the stats are exactly the reference's own without gear), and yours goes on
+    local off = {}
+    for k, v in pairs(sheet.gear_std or {}) do off[k] = -v end
+    apply_delta(off)
+    for k, v in pairs(sheet.naked.stats or {}) do set(k, v) end
+    if mana and (mana.max or 0) > 0 and sheet.naked.mana then
+      mana.max = sheet.naked.mana
+      if sheet.naked.spirit_regen then
+        diff.SpiritManaRegenPerSecond = (diff.SpiritManaRegenPerSecond or 0) + sheet.naked.spirit_regen - (mana.spirit_regen_per_second or 0)
+        mana.spirit_regen_per_second = sheet.naked.spirit_regen
+      end
+    end
+    apply_delta(sheet.gear_mine or {})
+    for k, v in pairs(sheet.set_stats or {}) do set(k, (st[k] or 0) + v) end
+  end
+  if delta then apply_delta(delta) end
   if data.enemy then Stats.Defend(data.enemy, diff) end
   Stats.Shift(data, diff)
   return data

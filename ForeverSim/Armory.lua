@@ -80,6 +80,10 @@ local function stats_of(item, build)
   end
   -- "ranged attack power" on a bow counts for shot builds only
   if build.ranged and s.RangedAttackPower then out.AttackPower = s.RangedAttackPower end
+  -- a Druid's "attack power in forms" counts for the builds that fight in a form
+  if s.FeralAttackPower and build.class == "DRUID" and build.kind ~= "caster" then
+    out.AttackPower = (out.AttackPower or 0) + s.FeralAttackPower
+  end
   return out
 end
 

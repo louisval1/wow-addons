@@ -92,6 +92,16 @@ local function Own(build) return build ~= nil and build.class == player_class en
 local function UsesMyStats(build) return db.my_stats and Own(build) end
 local function UsesMyTalents(build) return db.my_talents and Own(build) end
 
+-- Your character for a run. Built from your gear, enchants and talents, so that buffs on you
+-- play no part; from the character sheet, buffs and all, when you ask for that (/fsim buffs).
+function NS.Character(build)
+  if not db.count_buffs and NS.Stats.Built then
+    local built = NS.Stats.Built(build)
+    if built then return built end
+  end
+  return NS.Stats.Read()
+end
+
 -- Everything a run of this build needs to know about the character and the choices made.
 -- standard_talents: leave the player's talents out (for ranking builds against each other).
 function NS.RunOptions(build, standard_talents)
@@ -112,9 +122,9 @@ function NS.RunOptions(build, standard_talents)
   o.raid.choice = {}
   for key, id in pairs(db.raid_choice or {}) do o.raid.choice[key] = id end
   if UsesMyStats(build) then
-    o.sheet = NS.Stats.Read()
+    o.sheet = NS.Character(build)
     o.worn = NS.Worn.Read()
-    o.mine = NS.Raid.Mine()
+    if not o.sheet.built then o.mine = NS.Raid.Mine() end
   end
   if UsesMyTalents(build) and not standard_talents then
     local plan, why = NS.Talents.Plan(build.id, NS.Talents.Read())
@@ -421,7 +431,18 @@ function Refresh(status)
   ui.rank:Paint()
   -- the box holds the short of it, its tooltip the whole
   local lines, whole = {}, {}
-  if UsesMyStats(build) then
+  local character = UsesMyStats(build) and NS.Character(build) or nil
+  if character and character.built then
+    lines[#lines + 1] = "Built from your gear and enchants"
+    lines[#lines + 1] = "Buffs on you are not counted"
+    whole[#whole + 1] = "Your character is built from the gear and enchants you wear and from your talents. "
+      .. "Buffs that are on you now play no part: only the raid buffs, consumables and debuffs chosen in this window count. "
+      .. "Your race's own small stat differences are not counted yet. Type /fsim buffs to read your character sheet instead, buffs and all."
+    if (character.unread or 0) > 0 then
+      lines[#lines + 1] = character.unread .. " worn piece" .. (character.unread == 1 and "" or "s") .. " could not be read"
+      whole[#whole + 1] = character.unread .. " of the pieces you wear gave no stats when asked (the game had not loaded them yet). Open the window again in a moment."
+    end
+  elseif UsesMyStats(build) then
     local all = NS.Stats.Describe(NS.Stats.Read(), build)
     whole[#whole + 1] = all .. "."
     local short, parts = all, 0
@@ -445,7 +466,7 @@ function Refresh(status)
       whole[#whole + 1] = "Standard talents are used: " .. (why or "yours could not be read") .. "."
     end
   end
-  if UsesMyStats(build) and NS.Raid.Others then
+  if UsesMyStats(build) and NS.Raid.Others and not (character and character.built) then
     local others = NS.Raid.Others(build.id, NS.Raid.Mine())
     if #others > 0 then
       local few = {}
@@ -1534,6 +1555,11 @@ SlashCmdList.SPECSIM = function(msg)
     if NS.Compare and NS.Compare.Debug then NS.Compare.Debug() end
     local engineer = NS.Raid.Engineer()
     Print("engineering: " .. ((engineer == true and "yes") or (engineer == false and "no") or "the game did not say, so explosives stay as the build has them"))
+  elseif cmd == "buffs" then
+    db.count_buffs = not db.count_buffs or nil
+    Print(db.count_buffs and "your character sheet is read as it is now, so buffs on you are counted."
+      or "your character is built from your gear, enchants and talents, so buffs on you are not counted.")
+    if ui and ui:IsShown() then Refresh() end
   elseif cmd == "minimap" then
     db.minimap_hidden = not db.minimap_hidden or nil
     PlaceMinimapButton()
@@ -1546,7 +1572,7 @@ SlashCmdList.SPECSIM = function(msg)
       .. "/fsim fights 400 sets the fights per measurement (more is steadier and slower). "
       .. "/fsim speed 4 sets the milliseconds used per frame. "
       .. "/fsim tooltip, /fsim sheet and /fsim click turn the tooltip line, the character sheet values and the click on or off. "
-      .. "/fsim minimap shows or hides the minimap button.")
+      .. "/fsim minimap shows or hides the minimap button. /fsim buffs switches between your character built from your gear (buffs on you not counted) and your character sheet as it is.")
   end
 end
 

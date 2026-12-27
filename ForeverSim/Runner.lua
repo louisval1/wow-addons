@@ -74,22 +74,25 @@ local function work(j)
       delta = d
     end
     local plain = not delta and not change and not v
+    -- a character built from its gear: what the gear gives is one more change to the stats
+    local built = sheet and sheet.built
     -- the offline tests look at the character after each step
     local function stage(name) if plain and NS.OnStage then NS.OnStage(name, data) end end
     stage("standard")
     if sheet or delta then NS.Stats.Apply(data, sheet, delta, build) end
     stage("sheet")
     if j.talents and NS.Talents then
-      local report = NS.Talents.Apply(data, build, j.talents, sheet ~= nil)
+      local report = NS.Talents.Apply(data, build, j.talents, sheet ~= nil and not built)
       if plain then j.talent_report = report end
     end
     stage("talents")
-    if sheet and j.mine and NS.Stats.OwnAuras then
+    if sheet and not built and j.mine and NS.Stats.OwnAuras then
       local own = NS.Stats.OwnAuras(data, j.mine)
       if plain then j.own_auras = own end
     end
     if j.raid and NS.Raid then
-      local report = NS.Raid.Apply(data, build, j.raid, sheet and (j.mine or { ids = {}, names = {} }) or nil, sheet)
+      local counted = sheet and not built
+      local report = NS.Raid.Apply(data, build, j.raid, counted and (j.mine or { ids = {}, names = {} }) or nil, counted and sheet or nil)
       if plain then j.raid_report = report end
     end
     stage("raid")
