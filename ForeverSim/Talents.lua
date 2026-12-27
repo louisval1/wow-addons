@@ -224,6 +224,13 @@ end
 
 -- Which ranks differ from the build's standard talents.
 -- Returns { keys = { "tree.talent.rank", ... }, same = bool, points = n } or nil and a reason.
+-- Hunter talents that do something only while a pet fights
+local PET_TALENTS = {
+  endurance_training = true, focused_fire = true, improved_revive_pet = true, bestial_swiftness = true,
+  unleashed_fury = true, improved_mend_pet = true, ferocity = true, spirit_bond = true, intimidation = true,
+  bestial_discipline = true, frenzy = true, bestial_wrath = true,
+}
+
 function Talents.Plan(build_id, mine)
   local data = Talents.Table(build_id)
   if not data then return nil, "the talent tables for this build are not installed" end
@@ -250,15 +257,27 @@ function Talents.Plan(build_id, mine)
   if not named and not same_shape then
     return nil, "your talent trees are laid out differently from the ones this version knows (type /fsim debug and send me the lines)", unknown
   end
+  local function rank_of(t, k, x)
+    local m
+    if named then m = by_name[x.name] end
+    if not m and same_shape then m = mine[t][k] end
+    local rank = m and m.rank or x.std   -- a talent that cannot be found stays as the build has it
+    return rank > x.max and x.max or rank
+  end
+  -- Lone Wolf: no pet fights, and its record already holds the loss of everything the pet
+  -- talents gave, so those stay as the build has them (else that loss is taken twice)
+  local no_pet = false
+  for t, tree in ipairs(data.trees) do
+    for k, x in ipairs(tree) do
+      if x.name == "lone_wolf" and rank_of(t, k, x) > 0 and x.std == 0 then no_pet = true end
+    end
+  end
   local keys, points = {}, 0
   for t, tree in ipairs(data.trees) do
     for k, x in ipairs(tree) do
-      local m
-      if named then m = by_name[x.name] end
-      if not m and same_shape then m = mine[t][k] end
-      local rank = m and m.rank or x.std   -- a talent that cannot be found stays as the build has it
-      if rank > x.max then rank = x.max end
+      local rank = rank_of(t, k, x)
       points = points + rank
+      if no_pet and PET_TALENTS[x.name] then rank = x.std end
       if rank ~= x.std then keys[#keys + 1] = t .. "." .. k .. "." .. rank end
     end
   end

@@ -260,6 +260,20 @@ while NS.Runner.Job() do
 end
 local r = SpecSimDB.results[SpecSimDB.build]
 assert(r, "no result saved: " .. tostring(job.error))
+if os.getenv("SPELLS") then
+  local function show(t, depth)
+    for k, v in pairs(t) do
+      if type(v) == "table" and depth < 2 then
+        local line = {}
+        for kk, vv in pairs(v) do if type(vv) ~= "table" then line[#line + 1] = tostring(kk) .. "=" .. tostring(vv) end end
+        table.sort(line)
+        print("SPELL", tostring(k), table.concat(line, " "))
+        show(v, depth + 1)
+      end
+    end
+  end
+  show(r, 0)
+end
 print(string.format("BUILD %s dps %.1f err %.2f fights %d frames %d worst_frame_ms %.2f total_s %.1f", SpecSimDB.build, r.dps,
   r.err, r.fights, slices, worst, os.clock() - t0))
 for i = 1, math.min(5, #r.spells) do
