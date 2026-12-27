@@ -40,8 +40,8 @@ Use
                       the window says they could not be read
 
 The standard setup of every build (raid buffs, boss debuffs, consumables, fight length) is
-the one WoWSims Forever uses for that spec. Fourteen specs also use WoWSims' own rotation
-(the list is further down); the others keep the earlier rotation for now.
+the one WoWSims Forever uses for that spec. Twenty of the 21 builds also use WoWSims' own
+rotation, talents and gear as their standard; the exception is named further down.
 The big number is in the ring; hover the ring for the longer account of the result, and the
 "Your character" box for everything that was read from your character.
 
@@ -106,13 +106,14 @@ Demonology, Destruction), Druid (Balance, Feral cat), Shaman (Elemental, Enhance
 Marksmanship, Survival in melee), Paladin (Retribution).
 Damage specs only. Tank and healer builds were taken out in dev26.
 
-WoWSims' own rotation, talents and gear are the standard for: Hunter (Beast Mastery,
-Marksmanship, Survival, which is WoWSims' melee build), Shaman (Elemental, Enhancement), Rogue
-(Assassination, Combat, Subtlety), Druid (Balance, Feral cat), Warrior (Arms, Fury), Priest
-(Shadow) and Paladin (Retribution). Mage and Warlock still use this addon's earlier standard
-rotation with WoWSims' buffs, debuffs, consumables and fight length: their WoWSims rotations
-need rules this addon's engine does not have yet. WoWSims has no Smite Priest setup, so that
-build keeps the earlier standard too.
+WoWSims' own rotation, talents and gear are the standard for every build except Smite
+Priest: Hunter (Beast Mastery, Marksmanship, Survival, which is WoWSims' melee build), Shaman
+(Elemental, Enhancement), Rogue (Assassination, Combat, Subtlety), Druid (Balance, Feral cat),
+Warrior (Arms, Fury), Priest (Shadow), Paladin (Retribution), Warlock (Affliction,
+Demonology, Destruction) and Mage (Arcane, Fire, Frost). WoWSims has no Smite Priest setup,
+so that build keeps this addon's earlier rotation with WoWSims' buffs, debuffs, consumables
+and fight length. The three Mage builds are checked against WoWSims itself, because the
+reference engine cannot run their rotation.
 
 How closely it was checked
 --------------------------
@@ -120,7 +121,7 @@ Each build was run on the same standard character in this addon and in the refer
 engine it was rebuilt from, over thousands of fights. Hover a build in the window for its
 own number. That says the addon follows the reference; it does not say the reference
 matches the live game.
-  Damage builds: within 0.5%.
+  Damage builds: within 0.5%, except Fury Warrior (1.3% low) and Survival Hunter (1.8% high).
   Stat values: 119 pairs of damage build and stat agree with the reference.
   Items: about 45 pairs of build and item agree within 0.6%.
   Raid tick boxes: every damage build within about 1% with one group off; up to 1.7% with
