@@ -150,6 +150,15 @@ local function in_game(id)
   return not ok or there ~= false
 end
 
+-- The highest item level listed. Unset, it is 72: what the game hands out for now. The box in
+-- the gear panel changes it; emptied, every item shows (gear_cap = false).
+Armory.DEFAULT_CAP = 72
+function Armory.Cap()
+  local set = NS.db and NS.db.gear_cap
+  if set == false then return nil end
+  return tonumber(set) or Armory.DEFAULT_CAP
+end
+
 -- The items for a slot, best guess first. filter: part of a name, or nil.
 function Armory.Candidates(slot, build, filter)
   local items = Armory.Items(build.class)
@@ -160,7 +169,7 @@ function Armory.Candidates(slot, build, filter)
   local mine = weights and weights.WeaponDPS and Armory.worn_weapon_dps(slot) or 0
   filter = filter and filter ~= "" and filter:lower() or nil
   -- the list holds items of later phases too: the player says how high the game goes for now
-  local cap = NS.db and tonumber(NS.db.gear_cap) or nil
+  local cap = Armory.Cap()
   for _, item in ipairs(items) do
     if item[1] ~= worn and fits(item, slot, build.class, build.id) and (not filter or item[2]:lower():find(filter, 1, true))
       and in_game(item[1]) and (not cap or item[4] <= cap) then
@@ -202,8 +211,26 @@ local function variant(item, slot, build, opts)
   end
   -- the enchant of the piece it replaces is kept, as you would put it on again
   list[#list + 1] = { id = item[1], enchant = enchant, role = NS.Worn.Role(slot), slot = slot }
+  local delta = Armory.Delta(item, slot, build, opts.sheet)
+  -- a set's plain stats come and go with the number of its pieces worn
+  if NS.Stats.SetPlain and NS.SetStats then
+    local before, after = {}, {}
+    for _, w in ipairs(opts.worn or {}) do before[w.id] = true end
+    for _, w in ipairs(list) do after[w.id] = true end
+    local had, has = NS.Stats.SetPlain(build, before), NS.Stats.SetPlain(build, after)
+    local changed
+    for k, x in pairs(has) do if x ~= (had[k] or 0) then changed = true end end
+    for k, x in pairs(had) do if x ~= (has[k] or 0) then changed = true end end
+    if changed then
+      local d = {}
+      for k, x in pairs(delta) do d[k] = x end
+      for k, x in pairs(has) do d[k] = (d[k] or 0) + x end
+      for k, x in pairs(had) do d[k] = (d[k] or 0) - x end
+      delta = d
+    end
+  end
   local v = {
-    key = item[1], label = item[2], worn = list, delta = Armory.Delta(item, slot, build, opts.sheet),
+    key = item[1], label = item[2], worn = list, delta = delta,
     against = id or 0, slot = slot, item = item,
   }
   if slot >= 16 and build.kind ~= "caster" and not build.no_weapon and item[6] then
@@ -277,6 +304,97 @@ function Armory.Simulate(items, slot)
   NS.Refresh()
   return true
 end
+
+-- Raid upgrades --------------------------------------------------------------------------
+Armory.Raids = {
+  { key = "hyjal", name = "Hyjal Summit" }, { key = "barrow", name = "The Barrow Deeps" },
+  { key = "onyxia", name = "Onyxia's Lair" },
+}
+Armory.raid_results = {}   -- [build id][raid key] = { rows = { { item, slot, value, err, who } ... }, tried = n }
+local RAID_TRY = 14        -- how many of a raid's drops are fought with, the likeliest first
+
+-- What the raid drops that this build can wear, likeliest upgrade first: each item once, in
+-- the slot where it gains most.  nil and why when there is nothing to go by.
+function Armory.RaidCandidates(raid, build)
+  local items = Armory.Items(build.class)
+  if not items then return nil, "The item lists for your class are not installed." end
+  local weights = weights_of(build)
+  if not weights then return nil, "Press Run once first: its stat values say which drops to try." end
+  local cap, memo, best = Armory.Cap(), {}, {}
+  for _, s in ipairs(SLOTS) do
+    local slot = s[1]
+    local worn = worn_in(slot)
+    local mine = weights.WeaponDPS and Armory.worn_weapon_dps(slot) or 0
+    for _, item in ipairs(items) do
+      local from = item[7]
+      if from and from[1] == raid and item[1] ~= worn and fits(item, slot, build.class, build.id)
+        and in_game(item[1]) and (not cap or item[4] <= cap) then
+        local estimate = Armory.Estimate(Armory.Delta(item, slot, build, nil, memo), weights)
+        local w = item[6]
+        if w and weights.WeaponDPS and slot == (build.ranged and 18 or 16) and w.speed > 0 then
+          estimate = estimate + weights.WeaponDPS * ((w.min + w.max) / 2 / w.speed - mine)
+        end
+        local effect = NS.Worn and NS.Worn.Has and NS.Worn.Has(build.id, item[1]) or false
+        local have = best[item[1]]
+        if not have or estimate > have.estimate then
+          best[item[1]] = { item = item, slot = slot, estimate = estimate, effect = effect }
+        end
+      end
+    end
+  end
+  local out = {}
+  for _, row in pairs(best) do out[#out + 1] = row end
+  -- an effect is worth something the stat values cannot see: such items go first among equals
+  table.sort(out, function(a, b)
+    local x, y = a.estimate + (a.effect and 5 or 0), b.estimate + (b.effect and 5 or 0)
+    if x ~= y then return x > y end
+    return a.item[1] < b.item[1]
+  end)
+  return out
+end
+
+-- Fight with the likeliest drops of a raid, one at a time, and keep the five that gain most.
+function Armory.SimulateRaid(raid)
+  local db = NS.db
+  local build = NS.FindBuild(db.build)
+  if not build or build.class ~= NS.player_class then return nil, "Pick one of your own class's builds first." end
+  if NS.Runner.Job() then return nil, "A run is going. Try again when it is done." end
+  local list, why = Armory.RaidCandidates(raid, build)
+  if not list then return nil, why end
+  if #list == 0 then return nil, "Nothing this raid drops fits your build." end
+  local opts = NS.RunOptions(build)
+  local variants = {}
+  for i = 1, math.min(RAID_TRY, #list) do
+    local v = variant(list[i].item, list[i].slot, build, opts)
+    if v then variants[#variants + 1] = v end
+  end
+  if #variants == 0 then return nil, "None of this raid's drops can be simulated on your build." end
+  opts.weights, opts.measure_gear, opts.variants = false, false, variants
+  opts.on_update = function() NS.Refresh() if NS.Raids then NS.Raids.Refresh() end end
+  opts.on_done = function(job)
+    if job.error then
+      NS.Print("the raid simulation stopped on an error: " .. job.error)
+    else
+      local rows = {}
+      for _, c in ipairs(job.compared or {}) do
+        rows[#rows + 1] = { item = c.variant.item, slot = c.variant.slot, value = c.value, err = c.err,
+          who = c.variant.item[7] and c.variant.item[7][2] or "" }
+      end
+      table.sort(rows, function(a, b) return a.value > b.value end)
+      local top = {}
+      for i = 1, math.min(5, #rows) do top[i] = rows[i] end
+      Armory.raid_results[job.build] = Armory.raid_results[job.build] or {}
+      Armory.raid_results[job.build][raid] = { rows = top, tried = #rows, of = #list, base = job.dps }
+    end
+    NS.Refresh("Raid drops simulated.")
+    if NS.Raids then NS.Raids.Refresh() end
+  end
+  local job, problem = NS.Runner.Start(opts)
+  if not job then return nil, problem end
+  NS.Refresh()
+  return true
+end
+Armory.IconOf, Armory.QualityColor, Armory.ShowTip = nil, nil, nil   -- set below
 
 -- The run's description of several picks at once: picks[slot] = item.
 local function set_variant(picks, build, opts)
@@ -430,6 +548,8 @@ local function show_tip(owner, id)
   local ok = pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. id)
   if ok then GameTooltip:Show() end
 end
+
+Armory.IconOf, Armory.QualityColor, Armory.ShowTip = icon_of, quality_color, show_tip
 
 local function rebuild_list()
   local build = NS.FindBuild(NS.db.build)
@@ -682,10 +802,10 @@ function Armory.Build(parent, width, height)
   ui.cap:SetPoint("TOPRIGHT", 0, -y + 5)
   ui.cap:SetNumeric(true)
   ui.cap:SetMaxLetters(3)
-  ui.cap:SetText(NS.db.gear_cap and tostring(NS.db.gear_cap) or "")
+  ui.cap:SetText(Armory.Cap() and tostring(Armory.Cap()) or "")
   ui.cap:SetScript("OnTextChanged", function(self)
     local n = tonumber(self:GetText())
-    NS.db.gear_cap = n and n > 0 and n or nil
+    NS.db.gear_cap = n and n > 0 and n or false
     state.offset = 0
     rebuild_list()
     Armory.Refresh()

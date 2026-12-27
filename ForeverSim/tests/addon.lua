@@ -387,6 +387,18 @@ if os.getenv("ARMORY") then
     NS.Armory.Refresh()
   end
 end
+-- RAIDUP=hyjal: the Raid upgrades panel for that raid
+if os.getenv("RAIDUP") then
+  NS.OpenDrawer("raid")
+  local ok, why = NS.Armory.SimulateRaid(os.getenv("RAIDUP"))
+  print("RAIDUP", tostring(ok), tostring(why))
+  while NS.Runner.Job() do driver.scripts.OnUpdate(driver, 0.016) end
+  local found = (NS.Armory.raid_results[SpecSimDB.build] or {})[os.getenv("RAIDUP")]
+  for i, r in ipairs(found and found.rows or {}) do
+    print(string.format("  RAIDUP %d %-34s ilvl %d slot %2d %+.1f +/- %.1f  %s", i, r.item[2], r.item[4], r.slot, r.value, r.err * 2, r.who))
+  end
+  if found then print("  RAIDUP tried", found.tried, "of", found.of) end
+end
 if os.getenv("RANK") then
   SlashCmdList.SPECSIM("rank")
   while NS.Runner.Job() do driver.scripts.OnUpdate(driver, 0.016) end

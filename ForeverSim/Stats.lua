@@ -441,6 +441,31 @@ end
 -- its own gear and enchants give, plus what yours give. Buffs on you play no part in it. The
 -- result stands in for the sheet: it has the weapons and the ammo, and `gear_delta` for Stats.Apply.
 -- unread: how many worn pieces gave no stats (the game did not answer for them).
+-- What the sets give in plain stats with these item ids worn (ids[id] = true), in the terms
+-- of a gear change: attack power once, as the build uses it.
+function Stats.SetPlain(build, ids)
+  local out = {}
+  for _, record in pairs(NS.SetStats and NS.SetStats[build.class] or {}) do
+    local count, best = 0, nil
+    for _, id in ipairs(record.items or {}) do if ids[id] then count = count + 1 end end
+    if count >= 2 then
+      for n in pairs(record) do
+        if type(n) == "number" and n <= count and (not best or n > best) then best = n end
+      end
+      for k, v in pairs(best and record[best] or {}) do
+        if k == "RangedAttackPower" then
+          if build.ranged then out.AttackPower = (out.AttackPower or 0) + v end
+        elseif k == "AttackPower" then
+          if not build.ranged then out.AttackPower = (out.AttackPower or 0) + v end
+        else
+          out[k] = (out[k] or 0) + v
+        end
+      end
+    end
+  end
+  return out
+end
+
 function Stats.Built(build)
   local std = NS.StdGear and NS.StdGear[build.id]
   if not std or not std.naked or type(GetInventoryItemLink) ~= "function" then return nil end

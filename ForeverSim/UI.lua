@@ -424,7 +424,7 @@ function Refresh(status)
   ui.length.pick:Enable2(not healer)
   ui.gear.kind = ui.drawer.mode == "gear" and "main" or "field"
   ui.history.kind = ui.drawer.mode == "history" and "main" or "field"
-  ui.rank.kind = view == "rank" and "main" or "field"
+  ui.rank.kind = ui.drawer.mode == "raid" and "main" or "field"
   ui.history:Paint()
   ui.gear:Paint()
   ui.rank:Enable2(own and not NS.Runner.Job())
@@ -507,6 +507,7 @@ function Refresh(status)
   if ui.drawer.mode == "pick" and pick.group then ShowPick(pick.group) end
   if NS.Armory then NS.Armory.Refresh() end
   if ui.drawer.mode == "history" then NS.History.Refresh() end
+  if ui.drawer.mode == "raid" then NS.Raids.Refresh() end
 end
 -- An error while the window is drawn would leave it half drawn with nothing said (the game hides
 -- addon errors unless asked): it is caught and shown in the chat window, once per message.
@@ -850,11 +851,13 @@ function OpenDrawer(mode, group)
     d.pick:SetShown(mode == "pick")
     d.history:SetShown(mode == "history")
     d.import:SetShown(mode == "import")
+    d.raid:SetShown(mode == "raid")
     if mode == "pick" then
       pick.kind = pick.group == group and pick.kind or false
       pick.group = group
     else
-      d.title:SetText((mode == "history" and "History") or (mode == "import" and "Setup from WoWSims") or "Gear")
+      d.title:SetText((mode == "history" and "History") or (mode == "import" and "Setup from WoWSims")
+        or (mode == "raid" and "Raid upgrades") or "Gear")
     end
     -- room on the screen: the window moves left by what the panel would stick out
     local right, screen = ui:GetRight(), UIParent:GetWidth()
@@ -947,6 +950,8 @@ local function BuildDrawer()
   d.history:Hide()
   d.import = BuildImport(d.inner, width)
   d.import:Hide()
+  d.raid = NS.Raids.Build(d.inner, width, WIN_H - 24 - 36)
+  d.raid:Hide()
   -- it comes out from under the window, quickly at first and then slowing
   local function place(self)
     local e = 1 - (1 - self.at) * (1 - self.at)
@@ -1200,15 +1205,15 @@ local function BuildMain(main)
   ui.history:SetPoint("LEFT", ui.gear, "RIGHT", 8, 0)
   W.Tip(ui.history, "History",
     "Slides out the list of what you simulated: every run and every set of gear picks, each with its result, to compare them.")
-  ui.rank = W.Button(main, "Rank builds", 116, "field", function() NS.Rank() end)
+  ui.rank = W.Button(main, "Raid upgrades", 126, "field", function() OpenDrawer("raid") end)
   ui.rank:SetHeight(34)
   ui.rank:SetPoint("LEFT", ui.history, "RIGHT", 8, 0)
-  W.Tip(ui.rank, "Rank my builds",
-    "Simulates every damage build of your class on your stats and gear, each with its own standard talents and rotation, and lists them by DPS.")
+  W.Tip(ui.rank, "Raid upgrades",
+    "Pick one of the raids. The likeliest of its drops are fought with one at a time, and the five that gain you most are listed.")
   -- how long the boss lives: three minutes as WoWSims has it, or two
   local len = CreateFrame("Frame", nil, main)
   len:SetSize(170, 34)
-  len:SetPoint("LEFT", ui.rank, "RIGHT", 16, 0)
+  len:SetPoint("LEFT", ui.rank, "RIGHT", 10, 0)
   len.label = W.Text(len, 13, C.sub)
   len.label:SetPoint("LEFT", 0, 0)
   len.label:SetText("Fight length")
