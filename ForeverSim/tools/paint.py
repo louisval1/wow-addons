@@ -14,6 +14,13 @@ ART={"Grove","Wordmark","RingFrame","RunButton","Logo","Minimap","Icon"}
 def game(i,grey):
     h=(int(float(i))*0.381966)%1; a=[int(255*x) for x in colorsys.hsv_to_rgb(h,.55 if not grey else 0,.62)]
     im=Image.new("RGBA",(64,64),tuple(a)+(255,)); d=ImageDraw.Draw(im); d.polygon([(12,52),(32,12),(52,52)],fill=tuple(min(255,x+70) for x in a)+(255,)); im.putalpha(tex("Mask").getchannel("A")); return im
+@lru_cache(None)
+def zam(n):
+    # a real game icon by name, for showcase pictures (tests/addon.lua SHOWCASE): fetched once
+    import io,urllib.request
+    d=os.environ.get("SHOWCASE","/tmp"); f=os.path.join(d,"icon-"+n+".jpg")
+    if not os.path.exists(f): open(f,"wb").write(urllib.request.urlopen("https://wow.zamimg.com/images/wow/icons/large/%s.jpg"%n,timeout=20).read())
+    return Image.open(f).convert("RGBA")
 def paint(src,out,box=None):
     im=Image.new("RGBA",(W*S,H*S),(74,84,70,255))
     for line in open(src):
@@ -29,7 +36,10 @@ def paint(src,out,box=None):
             if k=="solid": p=Image.new("RGBA",(w,h),col+(255,))
             else:
                 n=data.split("\\")[-1]
-                if "ForeverSim" not in data:
+                if data.startswith("zam:") or (os.environ.get("SHOWCASE") and "Interface\\Icons\\" in data):
+                    q=zam(data[4:] if data.startswith("zam:") else n.lower()); c=list(map(float,coord.split(","))); p=q.resize((w,h),Image.LANCZOS,box=(c[0]*q.width,c[2]*q.height,c[1]*q.width,c[3]*q.height))
+                    if grey=="1": p=p.convert("LA").convert("RGBA")
+                elif "ForeverSim" not in data:
                     p=game(str(sum(map(ord,n))),grey=="1").resize((w,h),Image.LANCZOS)
                     if col!=(255,255,255): p=Image.merge("RGBA",[c.point(lambda v,m=m:v*m//255) for c,m in zip(p.split()[:3],col)]+[p.getchannel("A")])
                 else:

@@ -1,8 +1,9 @@
-SpecSim's fight engine is an original Lua implementation whose combat rules and
+Forever-Sim's fight engine is an original Lua implementation whose combat rules and
 game data follow the MythicSim Forever engine
 (https://github.com/sage3648/mythicsim-forever-engine), which descends from
 wowsims (https://github.com/wowsims). The data files under Data/ are generated
-from that engine's output. Its license follows.
+from that engine's output. The standard setups, rotations and item sources follow
+WoWSims Forever (https://github.com/wowsims/forever), under the same MIT license. It follows.
 
 MIT License
 

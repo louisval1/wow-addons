@@ -185,6 +185,64 @@ if os.getenv("MODERN") then
   end
   GetSpellInfo = nil
 end
+-- SHOWCASE=<cache folder>: real names, qualities and icons for pictures of the window, asked of
+-- Wowhead's tooltip service by id (curl) and kept in that folder. tools/paint.py draws "zam:" icons.
+if os.getenv("SHOWCASE") then
+  local dir, seen = os.getenv("SHOWCASE"), {}
+  local function ask(kind, id)
+    local key = kind .. "-" .. id
+    if seen[key] == nil then
+      local path = dir .. "/" .. key .. ".json"
+      local f = io.open(path)
+      if not f then
+        os.execute(string.format("curl -s -m 20 -o '%s' 'https://nether.wowhead.com/forever/tooltip/%s/%d'", path, kind, id))
+        f = io.open(path)
+      end
+      local text = f and f:read("*a") or ""
+      if f then f:close() end
+      local name, icon = text:match('"name":"(.-)"'), text:match('"icon":"(.-)"')
+      seen[key] = name and { name = name:gsub("\\u2019", "'"):gsub('\\"', '"'), icon = icon and ("zam:" .. icon) or nil,
+        quality = tonumber(text:match('"quality":(%d+)')) } or false
+      if seen[key] then seen[key].name = seen[key].name:gsub("\\'", "'") end
+    end
+    return seen[key] or nil
+  end
+  C_Spell = C_Spell or {}
+  C_Spell.GetSpellInfo = function(id) local x = ask("spell", id) return x and { name = x.name, iconID = x.icon } or nil end
+  C_Item = C_Item or {}
+  C_Item.GetItemIconByID = function(id) local x = ask("item", id) return x and x.icon or nil end
+  C_Item.GetItemInfo = function(item)
+    local id = tonumber(item) or tonumber(tostring(item):match("item:(%d+)"))
+    local x = id and ask("item", id)
+    if not x then return nil end
+    return x.name, "item:" .. id, x.quality or 1, 60, 60, "Armor", "x", 1, "INVTYPE_TRINKET", x.icon
+  end
+  GetItemInfo = nil
+  C_Item.GetItemQualityColor = function(q)
+    local c = ({ [0] = { .62, .62, .62 }, { 1, 1, 1 }, { .12, 1, 0 }, { 0, .44, .87 }, { .64, .21, .93 }, { 1, .5, 0 } })[q] or { 1, 1, 1 }
+    return c[1], c[2], c[3]
+  end
+  GetItemQualityColor = nil
+  local link_of = GetInventoryItemLink
+  if link_of then
+    local hex = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000" }
+    function GetInventoryItemLink(unit, slot)
+      local link = link_of(unit, slot)
+      local id = link and tonumber(tostring(link):match("item:(%d+)"))
+      local x = id and ask("item", id)
+      if x then
+        link = link:gsub("%[.-%]", function() return "[" .. x.name .. "]" end):gsub("^|c%x%x%x%x%x%x%x%x", "|cff" .. (hex[x.quality or 1] or "ffffff"))
+      end
+      return link
+    end
+  end
+  function GetInventoryItemTexture(_, slot)
+    local link = link_of and link_of("player", slot)
+    local id = link and tonumber(tostring(link):match("item:(%d+)"))
+    local x = id and ask("item", id)
+    return x and x.icon or nil
+  end
+end
 local NS = {}
 -- FINAL=1: the character after each step (standard, sheet, talents, raid, gear)
 if os.getenv("FINAL") then
@@ -381,6 +439,9 @@ if os.getenv("ARMORY") then
   while NS.Runner.Job() do driver.scripts.OnUpdate(driver, 0.016) end
   local r = NS.Armory.set_result
   print(string.format("  SET %s + %s: %s", three[1][2], l2[1].item[2], r and string.format("%+.1f +/- %.1f (%d picks)", r.value, r.err * 2, r.count) or "none"))
+  -- the list is made again for the slot shown (a click on the slot does that in the game)
+  if os.getenv("SHOWCASE") then st.slot = slot end
+  st.seen = nil
   NS.Armory.Refresh()
   if not os.getenv("SHOT") then
     NS.Armory.Pick(l2[1].item)
