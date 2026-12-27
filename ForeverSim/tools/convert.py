@@ -127,6 +127,9 @@ def expand_groups(rot):
 def main():
     name, src, dst = sys.argv[1:4]
     raw = json.load(open(src))
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import wowsims_own
+    raw = wowsims_own.apply(name, raw)   # the builds that run WoWSims' own rotation in the addon's engine
     # a rotation may name a rank the character does not have: the reference reads it as the rank it has
     rot = raw["player"].get("rotation")
     if rot:

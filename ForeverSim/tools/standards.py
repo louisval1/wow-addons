@@ -7,6 +7,8 @@ tools/requests/base holds the addon's own standard characters (from the referenc
 fixtures). For each build this writes the request the tables are generated from:
   - Hunter builds the reference can run whole: WoWSims' preset as it is (gear, talents, rotation,
     buffs, debuffs, consumables, fight), with the base character's race;
+  - builds in wowsims_own.OWN (the mages): WoWSims' preset the same way; the reference's DPS on it is
+    low, because their rotation runs only in the addon's engine (check.py compares those with WoWSims);
   - every other damage build: the base character and rotation with WoWSims' fight setup
     (wowsims.setup_only), until the reference can run that spec's WoWSims rotation;
   - tanks, healers and builds WoWSims has no preset for: the base request unchanged.
@@ -18,13 +20,15 @@ import json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import wowsims as W
+import wowsims_own
 
 # Builds the reference runs with WoWSims' own rotation, within a few percent of WoWSims
 WHOLE = tuple(os.environ.get("WHOLE", "").split()) or (
     "mm-hunter", "bm-hunter", "enhancement-shaman", "elemental-shaman", "feral-druid", "balance-druid",
     "combat-rogue", "assassination-rogue", "subtlety-rogue", "fury-warrior", "arms-warrior",
     "shadow-priest", "ret-paladin", "sv-hunter",
-    "affliction-warlock", "demonology-warlock", "destruction-warlock")
+    "affliction-warlock", "demonology-warlock", "destruction-warlock",
+    "arcane-mage", "fire-mage", "frost-mage")   # the mages' rotation runs in the addon's engine: wowsims_own.py
 FIGHTS = int(os.environ.get("FIGHTS", "1500"))
 
 
@@ -48,6 +52,7 @@ def main():
                     r, notes, pl = W.translate(ws, std, "std_" + b, FIGHTS)
                     if not pl:
                         raise RuntimeError("the reference refused WoWSims' preset: " + "; ".join(notes)[-300:])
+                    notes += wowsims_own.request(b, W.P(ws), r)
                 elif b == "sv-hunter":
                     pass   # WoWSims' Survival preset fights in melee, which the reference cannot walk to
                 else:

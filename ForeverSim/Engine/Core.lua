@@ -519,7 +519,7 @@ end
 function Fight:spell_hit_chance(sp)
   local P = sp.unit
   local hit = P.stats.SpellHitPercent + sp.bonus_hit_percent
-  if sp.class_spell then hit = hit + school_value(sp, P.school_bonus_hit_chance) end
+  if sp.class_spell or self.wowsims_rules then hit = hit + school_value(sp, P.school_bonus_hit_chance) end
   return hit / 100
 end
 
@@ -548,6 +548,11 @@ function Fight:spell_miss_chance(sp)
   local base_hit = 1 - P.table_base_spell_miss
   if sp.flags.SpellFlagBinary then
     base_hit = base_hit * (1 - 0.75 * self:resist_coefficient(sp, true))
+    if self.wowsims_rules and sp.school_res then
+      -- piercing beyond the target's resistance makes a spell that is resisted whole land more often
+      local beyond = (P.stats.SpellPiercing or 0) - max(0, resistance_of(self, sp))
+      if beyond > 0 then base_hit = min(1, base_hit + beyond / 600) end
+    end
   end
   local miss = 1 - (base_hit + self:spell_hit_chance(sp))
   local floor_ = P.table_spell_miss_floor
@@ -892,7 +897,11 @@ local function dot_on_gain(self, aura)
   e.b = e
   dot.tick_ev = e
   dot.tick_next_at = at
-  if dot.channeled then self.P.channeled_dot = dot end
+  if dot.channeled then
+    self.P.channeled_dot = dot
+    local most = self.channel_clip_delay_max
+    if most then self.channel_clip_delay = floor(self:roll(self.data.player.channel_clip_delay or 0, most)) end
+  end
 end
 
 local function dot_on_expire(self, aura)
@@ -986,6 +995,13 @@ end
 
 function Fight:time_to_ready(sp)
   local r = self:spell_ready_at(sp) - self.now
+  local P = self.P
+  if P.picking then
+    -- the cast about to land starts its own cooldowns as it does
+    local hc = P.hardcast_spell
+    if hc.cd and hc.cd == sp.cd then r = max(r, floor(hc.cd_duration * hc.cd_multiplier)) end
+    if hc.shared_cd and hc.shared_cd == sp.shared_cd then r = max(r, floor(hc.shared_cd_duration * hc.cd_multiplier)) end
+  end
   return r > 0 and r or 0
 end
 
@@ -1012,7 +1028,7 @@ function Fight:can_cast(sp)
   if not self:can_complete_cast(sp) then return false end
   local P = sp.unit
   local now = self.now
-  if P.hardcast_expires > now then return false end
+  if P.hardcast_expires > now or P.picking then return false end
   if (sp.gcd > 0 or (sp.flags.SpellFlagMCD and self.in_sequence)) and P.gcd > now then return false end
   return self:spell_ready(sp) and sp.recast_after <= now
 end
@@ -1021,6 +1037,10 @@ local function can_queue(self, sp)
   if not self:can_complete_cast(sp) then return false end
   local P = sp.unit
   local now = self.now
+  if self.wowsims_rules and (P.picking or (P.hardcast_expires > now and P.gcd <= P.hardcast_expires))
+    and (sp.flags.SpellFlagMCD or (sp.gcd <= 0 and sp.cast_time <= 0)) then
+    return false   -- decided once the cast has landed
+  end
   if sp.flags.SpellFlagChanneled and P.hardcast_expires > now + QUEUE_WINDOW then return false end
   if sp.gcd > 0 and P.gcd - now > QUEUE_WINDOW then return false end
   return self:time_to_ready(sp) <= QUEUE_WINDOW and sp.recast_after <= now
@@ -1029,6 +1049,11 @@ end
 function Fight:can_cast_or_queue(sp)
   local P = sp.unit
   local q = P.queued
+  if q and q.after_hardcast and not P.picking and P.hardcast_expires <= self.now then
+    -- the pick made at the cast's end goes next; only a major cooldown or an instant off the global cooldown passes it
+    if not sp.flags.SpellFlagMCD and (sp.gcd > 0 or sp.cast_time > 0) then return false end
+    return can_queue(self, sp)
+  end
   if q and q.at == self.now then return false end
   return can_queue(self, sp)
 end
@@ -1040,7 +1065,7 @@ local function queued_cast(self, P, ev)
   if q.on_fire then q.on_fire.next = q.on_fire.next + 1 end
   local cast = self:cast(q.sp, q.target)
   -- a rotation that walks goes straight on after a queued instant, without waiting for the global cooldown
-  if cast and P == self.P and self.rotation_has_move and P.hardcast_expires <= self.now then
+  if cast and P == self.P and (self.rotation_has_move or self.wowsims_rules) and P.hardcast_expires <= self.now then
     self:set_rotation_timer(P, self.now)
   end
   if P == self.P and P.rotation_timer <= self.now then self:do_next_action() end
@@ -1064,7 +1089,7 @@ function Fight:cast_or_queue(sp, target)
     self:cancel_queued(P)
     local ev = self:schedule(t + 1, PRI_GCD, queued_cast, P)
     ev.b = ev
-    P.queued = { sp = sp, target = target, ev = ev, at = self.now, fire_at = t + 1 }
+    P.queued = { sp = sp, target = target, ev = ev, at = self.now, fire_at = t + 1, after_hardcast = P.picking, line = self.look_line }
   else
     self:cast(sp, target)
   end
@@ -1127,8 +1152,36 @@ local function finish_cast(self, sp, target)
   if not sp.flags.SpellFlagNoOnCastComplete then self:on_cast_complete(sp) end
 end
 
+-- WoWSims' player picks the next spell as a cast ends and before it lands, so without knowing what the
+-- cast did, and queues it. Only for builds whose data asks for it (wowsims_rules).
+local function pick_at_cast_end(self, P)
+  local now = self.now
+  local rot = self.rotation
+  if not rot or self.in_rotation or now < 0 or P.rotation_timer > now or P.gcd > P.hardcast_expires then return end
+  P.picking = true
+  if P.queued and P.queued.after_hardcast then self:cancel_queued(P) end
+  self.in_rotation = true
+  for _ = 1, 200 do
+    if (P.queued and P.queued.after_hardcast) or not rot:step(self) then break end
+  end
+  self.in_rotation = false
+  P.picking = nil
+end
+
+local function draw_reaction(self)
+  local most = self.reaction_max
+  if most and self.reaction_at ~= self.now then
+    self.reaction_at = self.now
+    self.reaction = floor(self:roll(self.reaction_min, most))
+  end
+end
+
 local function hardcast_done(self, P)
   if P.hardcast_expires ~= -INF and P.hardcast_expires <= self.now then
+    if self.wowsims_rules and P == self.P then
+      draw_reaction(self)
+      pick_at_cast_end(self, P)
+    end
     P.hardcast_expires = -INF
     local sp, target = P.hardcast_spell, P.hardcast_target
     if sp and self:can_complete_cast(sp) then
@@ -1247,11 +1300,21 @@ function Fight:do_next_action()
     return
   end
   if P.rotation_timer > self.now then return end
+  draw_reaction(self)
   self.in_rotation = true
   local rot = self.rotation
   local executed = 0
   while executed < 200 do
-    if not rot:step(self) then break end
+    local q = P.queued
+    if q and q.after_hardcast and P.hardcast_expires <= self.now and q.fire_at <= self.now + 1 then
+      -- the pick goes off first, a major cooldown alone ahead of it
+      if not rot:step(self, true) then
+        self:cancel_queued(P)
+        if self:cast(q.sp, q.target) and P.hardcast_expires <= self.now then self:set_rotation_timer(P, self.now) end
+      end
+    elseif not rot:step(self) then
+      break
+    end
     executed = executed + 1
   end
   self.in_rotation = false
@@ -1440,6 +1503,9 @@ function E.new(data, opts)
   F.level_partial_resist = not td.no_level_partial_resist
   F.spell_piercing_rolls = td.spell_piercing_rolls
   F.reaction = pd.reaction or 100000
+  F.wowsims_rules = pd.wowsims_rules
+  F.reaction_min, F.reaction_max = F.reaction, pd.reaction_max
+  F.channel_clip_delay_max = pd.channel_clip_delay_max
   F.channel_clip_delay = pd.channel_clip_delay or 0
   F.encounter = data.encounter
   F.base_stats = pd.stats
@@ -1571,7 +1637,7 @@ function E.reset_actor(self, U, d)
   U.fsr = -INF
   U.gcd, U.rotation_timer = -INF, -INF
   U.hardcast_expires, U.hardcast_spell, U.hardcast_ev = -INF, nil, nil
-  U.rotation_ev, U.queued, U.channeled_dot = nil, nil, nil
+  U.rotation_ev, U.queued, U.channeled_dot, U.picking = nil, nil, nil, nil
 end
 
 function Fight:reset()
@@ -1591,6 +1657,7 @@ function Fight:reset()
   self.total_damage = 0
   self.in_rotation = false
   self.in_sequence = false
+  self.reaction_at = nil
   self.execute_phase = 100
   self.execute_index = 0
   for _, U in ipairs(self.units) do reset_unit_state(self, U) end
