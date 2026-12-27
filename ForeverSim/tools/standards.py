@@ -26,6 +26,7 @@ import wowsims_own
 WHOLE = tuple(os.environ.get("WHOLE", "").split()) or (
     "mm-hunter", "bm-hunter", "enhancement-shaman", "elemental-shaman", "feral-druid", "balance-druid",
     "combat-rogue", "assassination-rogue", "subtlety-rogue", "fury-warrior", "arms-warrior",
+    "affliction-warlock", "demonology-warlock", "destruction-warlock",
     "arcane-mage", "fire-mage", "frost-mage")   # the mages' rotation runs in the addon's engine: wowsims_own.py
 FIGHTS = int(os.environ.get("FIGHTS", "1500"))
 

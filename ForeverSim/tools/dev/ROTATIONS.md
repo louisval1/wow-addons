@@ -2,7 +2,7 @@
 
 Forever-Sim is a World of Warcraft addon (Lua 5.1, folder ForeverSim/, globals still named
 SpecSimNS) that simulates fights in game. The person wants its default result to match WoWSims
-Forever, and asked for WoWSims' own default rotation on every damage spec. Eleven specs are done
+Forever, and asked for WoWSims' own default rotation on every damage spec. Seventeen specs are done
 (tools/standards.py WHOLE). This file says how to do the rest.
 
 ## Setup on a fresh machine (about 15 to 20 minutes)
@@ -81,19 +81,23 @@ Data file) and say exactly what is missing.
   spell numbers, two stats) and sets `player.wowsims_rules` in the build's data. That flag turns on
   WoWSims' way of picking spells in Engine/Core.lua and Engine/APL.lua (the next spell is picked at
   a cast's end before it lands, 150 to 350 ms reaction time, channel clip delay, spellIsCasting,
-  auraDuration, channelSpell with interruptIf) and WoWSims' proc rules in Classes/Mage.lua. Builds
+  auraDuration) and WoWSims' proc rules in Classes/Mage.lua. Builds
   without the flag run as before. tools/check.py measures the builds in `wowsims_own.OWN` against
   WoWSims. `python3 tools/dev/cmpw.py <build> 400 -a` compares WoWSims and the addon per spell.
   tools/convert.py needs WOWSIMS and DUMPS set for these builds.
   Left over: frost throws the scroll 3.5 times a fight against 2.9 (about 2 DPS, cause not found);
   the use effect of trinket 272438 is left out (under 1 DPS).
-- Warlock (affliction-, demonology-, destruction-warlock): WoWSims about 1127, 1124, 1048; the
-  reference -16%, -21%, -10%. Found so far: the reference has no place for the class options
-  `sacrificedDemon` and `soulShards`; adapt_rotation simplifies warlockAssignedCurseIsActive /
-  warlockIsAssignedCurse (no curse), warlockBaneIsActiveOnAllTargets (dot checks on 11713 or 603),
-  drops castWarlockAssignedCurse and changeTarget lines, answers comparisons of `spellExpectedDpet`
-  with a constant (env DPET), and cuts a cast-then-channel strictSequence to its first cast.
-  Addon code: Classes/Warlock.lua, Engine/Pets.lua. Look at pets too (cmp.py rows "pet:").
+- Warlock (affliction-, demonology-, destruction-warlock): DONE, in WHOLE. WoWSims with our base
+  race 1116, 1111, 1049 (1127, 1124, 1048 as the preset's Orc), reference 1128, 1100, 1055, addon
+  engine 1127, 1098, 1055 (400 fights). What it took: no `curseOptions` in a preset means Curse of
+  the Elements, `sacrificedDemon` became pactSacrifice / sacrificeSummon, elixirs and scrolls the
+  reference has no place for count as bonus stats (wowsims.py warlock_options, translate). Lua: APL
+  `channelSpell` with interruptIf (Rotation:should_interrupt_channel, Fight:interrupt_channel),
+  dotBaseDuration, spellChanneledTicks; FX wrack (half points), siphon_life, incinerate;
+  FX.low_target_crit is Blackthorne Boots' crit below 25% health, for any class.
+  Left: WoWSims' Decimation damage bonus is always on, the reference's only below 35% (demonology
+  1% low); WoWSims' affliction uses the offensive potion, the reference has one potion place.
+  RACE=base makes cmp.py run WoWSims with our character's race.
 - Shadow Priest: same casts as WoWSims but the reference does 15% MORE damage (about 1185 against
   1028). WoWSims has Spell Piercing (piercedHits in its output; sim/core/flags.go): Mind Blast
   normal hits average 1298, pierced 1466, crit x2.0; the reference gives every hit about 1476 and
