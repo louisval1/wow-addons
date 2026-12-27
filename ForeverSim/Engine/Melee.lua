@@ -475,16 +475,81 @@ function Fight:move_to(range, faster, on_arrive)
     end
   end
   mult = mult * (faster or 1)
-  local t = floor(math.abs(range - P.distance) / (7 * mult) * 1000) * (US / 1000)
+  local from = P.distance
+  local speed = 7 * mult
+  local t = floor(math.abs(range - from) / speed * 1000) * (US / 1000)
   P.moving = true
+  P.stride = { from = from, to = range, start = self.now, speed = speed }
+  -- weapons already swinging stop and start as the walk takes them out of and into reach
+  local A = self.autos
+  if A and #A.active > 0 then
+    local marks = {}
+    for _, a in ipairs({ A.mh or false, A.oh or false, A.ranged or false }) do
+      if a then
+        local far = a.weapon.max_range or 0
+        if far == 0 and a ~= A.ranged then far = 5 end
+        for _, edge in ipairs({ a.weapon.min_range or 0, far }) do
+          if edge ~= 0 and (edge - from) * (edge - range) < 0 then marks[#marks + 1] = edge end
+        end
+      end
+    end
+    local step = range > from and 0.001 or -0.001
+    for _, edge in ipairs(marks) do
+      local at = floor(math.abs(edge - from) / speed * 1000) * (US / 1000)
+      self:schedule(self.now + at, E.PRI_GCD, function(F) F:update_position() F:sync_autos(edge + step) end)
+    end
+  end
   self:schedule(self.now + t, E.PRI_GCD, function(F)
     P.distance = range
     P.moving = false
+    P.stride = nil
     if on_arrive then on_arrive(F) end
+    if F.autos and #F.autos.active > 0 then F:sync_autos(range) end
     F:start_melee()
     F:react_to_event()
   end)
   return true
+end
+
+-- Where the walk has got to by now: the rotation reads the distance on the way.
+function Fight:update_position()
+  local P = self.P
+  local w = P.stride
+  if not w then return end
+  local gone = (self.now - w.start) / US * w.speed
+  if w.to > w.from then
+    P.distance = math.min(w.to, w.from + gone)
+  else
+    P.distance = math.max(w.to, w.from - gone)
+  end
+end
+
+-- Switches each weapon's swings on or off by whether it reaches from that many yards.
+function Fight:sync_autos(d)
+  local A = self.autos
+  if not A then return end
+  local now = self.now
+  for _, a in ipairs({ A.oh or false, A.mh or false, A.ranged or false }) do
+    if a and a.weapon.swing_speed > 0 then
+      local reach = weapon_in_range(a.weapon, d)
+      if a ~= A.ranged and (a.weapon.max_range or 0) == 0 and d > 5 then reach = false end
+      if reach and not a.enabled then
+        a.enabled = true
+        if a.swing_at < now then a.swing_at = now end
+        -- a shot waits until the walk is over
+        local w = self.P.stride
+        if a == A.ranged and w then
+          local arrive = w.start + floor(math.abs(w.to - w.from) / w.speed * 1000) * (US / 1000)
+          if a.swing_at < arrive then a.swing_at = arrive end
+        end
+        A.active[#A.active + 1] = a
+      elseif not reach and a.enabled then
+        a.enabled = false
+        for i = #A.active, 1, -1 do if A.active[i] == a then table.remove(A.active, i) end end
+      end
+    end
+  end
+  recompute_min(A)
 end
 
 -- Runs the rotation after something happened, and wakes it up soon if it was sleeping longer.

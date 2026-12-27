@@ -1218,6 +1218,7 @@ end
 function Fight:do_next_action()
   if self.now < 0 or self.in_rotation then return end
   local P = self.P
+  if P.stride then self:update_position() end
   local dot = P.channeled_dot
   if dot then
     if dot.remaining_ticks == 0 then
@@ -1551,6 +1552,7 @@ function E.reset_actor(self, U, d)
   U.mob_type_spell_damage = 0
   U.distance = U.distance0 or 0
   U.moving = false
+  U.stride = nil
   U.fsr = -INF
   U.gcd, U.rotation_timer = -INF, -INF
   U.hardcast_expires, U.hardcast_spell, U.hardcast_ev = -INF, nil, nil

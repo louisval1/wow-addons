@@ -402,6 +402,20 @@ function values.multipleCdUsages(F, v)
   end }
 end
 
+-- The player's reaction time.
+function values.inputDelay(F) return { t = "dur", f = function(F2) return F2.reaction end } end
+
+-- How many ticks the channel of this spell has done so far.
+function values.spellChanneledTicks(F, v)
+  local sp = find_spell(F, v)
+  if not sp then return nil end
+  return { t = "float", f = function(F2)
+    local dot = (sp.unit or F2.P).channeled_dot
+    if not dot or dot.sp ~= sp then return 0 end
+    return (dot.tick_total or dot.base_tick_count or 0) - (dot.remaining_ticks or 0)
+  end }
+end
+
 -- Nothing in these fights hurts a damage dealer: health is always full.
 function values.currentHealth() return { t = "float", f = function(F2) return F2.P.health or F2.P.max_health or 1e9 end } end
 function values.currentHealthPercent() return K(1, "float") end
@@ -593,6 +607,17 @@ function APL.compile(F, rotation)
       if a.castSpell then
         local sp = find_cast_spell(F, a.castSpell)
         if sp then item = { kind = "cast", sp = sp } end
+      elseif a.channelSpell then
+        -- a channel is cast like any spell; its own condition can end it after a tick
+        local sp = find_cast_spell(F, a.channelSpell)
+        if sp then
+          item = { kind = "cast", sp = sp }
+          local n = a.channelSpell.interruptIf and compile(F, a.channelSpell.interruptIf)
+          if n then
+            R.channel_ends = R.channel_ends or {}
+            R.channel_ends[sp] = as(n, "bool")
+          end
+        end
       elseif a.autocastOtherCooldowns then
         item = { kind = "autocast" }
       elseif a.itemSwap then
@@ -663,6 +688,11 @@ function APL.compile(F, rotation)
   end
   table.sort(R.prepull, function(x, y) return x.at < y.at end)
   return R
+end
+
+function Rotation:should_interrupt_channel(F, dot)
+  local f = self.channel_ends and self.channel_ends[dot.sp]
+  return f and f(F) or false
 end
 
 function Rotation:reset(F)

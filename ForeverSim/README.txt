@@ -1,4 +1,4 @@
-Forever-Sim 0.1.0-dev26 (test build)
+Forever-Sim 0.1.0-dev27 (test build)
 ================================
 
 Simulates your character inside the game, in the background, a few milliseconds per frame.
@@ -40,7 +40,7 @@ Use
                       the window says they could not be read
 
 The standard setup of every build (raid buffs, boss debuffs, consumables, fight length) is
-the one WoWSims Forever uses for that spec. Eleven specs also use WoWSims' own rotation
+the one WoWSims Forever uses for that spec. Fourteen specs also use WoWSims' own rotation
 (the list is further down); the others keep the earlier rotation for now.
 The big number is in the ring; hover the ring for the longer account of the result, and the
 "Your character" box for everything that was read from your character.
@@ -107,11 +107,12 @@ Marksmanship, Survival in melee), Paladin (Retribution).
 Damage specs only. Tank and healer builds were taken out in dev26.
 
 WoWSims' own rotation, talents and gear are the standard for: Hunter (Beast Mastery,
-Marksmanship), Shaman (Elemental, Enhancement), Rogue (Assassination, Combat, Subtlety),
-Druid (Balance, Feral cat) and Warrior (Arms, Fury). The other specs (Mage, Warlock, Shadow
-and Smite Priest, Retribution Paladin, Survival Hunter) still use this addon's earlier
-standard rotation with WoWSims' buffs, debuffs, consumables and fight length: their WoWSims
-rotations need rules this addon's engine does not have yet.
+Marksmanship, Survival, which is WoWSims' melee build), Shaman (Elemental, Enhancement), Rogue
+(Assassination, Combat, Subtlety), Druid (Balance, Feral cat), Warrior (Arms, Fury), Priest
+(Shadow) and Paladin (Retribution). Mage and Warlock still use this addon's earlier standard
+rotation with WoWSims' buffs, debuffs, consumables and fight length: their WoWSims rotations
+need rules this addon's engine does not have yet. WoWSims has no Smite Priest setup, so that
+build keeps the earlier standard too.
 
 How closely it was checked
 --------------------------

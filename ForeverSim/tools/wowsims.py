@@ -251,10 +251,17 @@ def translate(ws, std, name, n=2000):
     consumables whose numbers the reference lacks or has out of date (as bonus stats)."""
     ws=copy.deepcopy(ws); p=ws['raid']['parties'][0]['players'][0]; notes=[]
     if '"spellId": 14325' in json.dumps(p.get('rotation',{})): ws['raid'].setdefault('debuffs',{})['huntersMark']=True
+    if '"spellId": 20308' in json.dumps(p.get('rotation',{})):
+        # the paladin judges the Crusader itself before the pull; the reference takes it as a debuff
+        ws['raid'].setdefault('debuffs',{})['judgementOfTheCrusader']=True; notes.append('Judgement of the Crusader as a boss debuff')
     co=p.get('hunter',{}).get('options',{}).get('classOptions')
     if co and co.get('quiverBonus')=='AncientSinewWrappedLamina': co['quiverBonus']='Speed15'
     wo=(p.get('dpsWarrior') or p.get('warrior') or {}).get('options',{}).get('classOptions')
     if wo and wo.pop('stanceSnapshot',None): notes.append('warrior stance snapshot turned off (the reference has none)')
+    po=(p.get('dpsPriest') or {}).get('options',{}).get('classOptions')
+    if po and po.get('preShadowform') and '"spellId": 15473' in json.dumps(p.get('rotation',{}).get('prepullActions',[])):
+        # the rotation casts Shadowform before the pull itself; the reference would count it twice
+        po['preShadowform']=False; notes.append('Shadowform comes from the prepull cast alone')
     c=p.get('consumables',{}); bonus=[0.0]*41
     for key in ('foodId','mhImbueId','ohImbueId'):
         cid=c.get(key)
@@ -393,6 +400,16 @@ def adapt_rotation(rot, ws):
                     notes.add("talent %s not found in WoWSims' trees: taken as not learned" % sid)
                 n = ranks.get(sid, 0)
                 return yes(n > 0) if k == "talentIsKnown" else {"const": {"val": str(n)}}
+            if k == "spellInRange":
+                # only hunters ask: a shot is in range outside the dead zone (8 yards)
+                dist = {"unitDistance": {"sourceUnit": {"type": "Self"}}}
+                if p.get("class") != "ClassHunter":
+                    # a melee strike reaches 5 yards, Judgement 10
+                    reach = "10" if (v.get("spellId") or {}).get("spellId") == 20271 else "5"
+                    notes.add("spellInRange read from the distance to the target")
+                    return {"cmp": {"op": "OpLe", "lhs": dist, "rhs": {"const": {"val": reach}}}}
+                notes.add("spellInRange read as 8 yards or more from the target")
+                return {"cmp": {"op": "OpGe", "lhs": dist, "rhs": {"const": {"val": "8"}}}}
             if k in ("spellIsCasting", "spellIsHitCapped", "targetIsBleedImmune"):
                 notes.add("answered no: " + k)
                 return yes(False)
@@ -466,6 +483,15 @@ def adapt_rotation(rot, ws):
                 return False
             if "changeTarget" in a:
                 return False           # one boss: there is no other target to turn to
+            walk = a.get("sequence") or {}
+            moves = [x for x in walk.get("actions", []) if "move" in x]
+            if moves:
+                # "walk in, judge on the way, seal again" as one named sequence: the reference takes
+                # the walk alone, and the lines below it cast the rest once in reach
+                a.pop("sequence")
+                a.pop("condition", None)
+                a["move"] = moves[0]["move"]
+                notes.add("a walk-in sequence became its walk")
             seq = a.get("strictSequence")
             kinds = [next(iter(x)) for x in (seq or {}).get("actions", []) if x]
             if seq and "channelSpell" in kinds and kinds[0] == "castSpell":
@@ -521,6 +547,15 @@ def adapt_rotation(rot, ws):
             if isinstance(x, list):
                 return [channels(v) for v in x]
             if isinstance(x, dict):
+                # the reference walks without looking again on the way
+                if isinstance(x.get("move"), dict):
+                    if x["move"].pop("recheckWhileMoving", None) and "condition" in x:
+                        # "walk unless my shot's windup is near" is asked again at every step in
+                        # WoWSims; asked once it never lets the walk start. The Survival hunter
+                        # who ran out to sting walks back once the sting is on (or mana is gone).
+                        x["condition"] = {"or": {"vals": [
+                            {"dotIsActive": {"spellId": {"spellId": 13555, "rank": 8}}},
+                            {"cmp": {"op": "OpLt", "lhs": {"currentManaPercent": {}}, "rhs": {"const": {"val": "10%"}}}}]}}
                 ch = x.get("channelSpell")
                 if isinstance(ch, dict) and (ch.get("target") or {}).get("type") in ("Target", "CurrentTarget"):
                     ch.pop("target")
@@ -740,6 +775,34 @@ CLASS_OF = {"hunter": "Hunter", "mage": "Mage", "warrior": "Warrior", "rogue": "
 SPEC_FIELD = {"mage/dps": "mage", "warrior/dps": "dpsWarrior", "rogue/dps": "rogue", "druid/feralcat": "feralCatDruid"}
 
 
+def ret_simple(base, player):
+    """Retribution's default is a "simple" rotation: WoWSims' page turns it into its Default APL with
+    the picked aura and judgement written in (ui/specs/paladin/retribution/spec.ts simpleRotation).
+    This does the same for the settings the default build has; a Holy Shock or Seal of Fury twist
+    build would need the other two APL files."""
+    simple = json.loads(player["rotation"].get("simple", {}).get("specRotationJson") or "{}")
+    aura = {"RetributionAura": {"spellId": 10301, "rank": 5}, "DevotionAura": {"spellId": 10293, "rank": 7},
+            "ConcentrationAura": {"spellId": 19746}}.get(simple.get("aura"))
+    judge = {"JudgementOfTheCrusader": {"spellId": 20308, "rank": 6}, "JudgementOfLight": {"spellId": 20349, "rank": 4},
+             "JudgementOfWisdom": {"spellId": 20357, "rank": 3}}.get(simple.get("assignedJudgement"))
+    rot = siml(base + "/apls/default.apl.siml")
+    values = {"Has assigned judgement": "true" if judge else "false",
+              "Max Seal of Command Stacks": str(min(3, simple.get("uwSocStacks") or 3)),
+              "Max Seal of Righteousness Stacks": str(min(3, simple.get("uwSorStacks") or 1)),
+              "Pull range": str(max(11, simple.get("pullRange") or 25)),
+              "Delay Major CDs": "%ss" % (simple.get("delayMajorCds") or 0)}
+    for v in rot.get("valueVariables", []):
+        if v["name"] in values:
+            v["value"] = {"const": {"val": values[v["name"]]}}
+    for g in rot.get("groups", []):
+        if g["name"] == "Activate assigned aura" and aura:
+            g["actions"] = [{"action": {"castSpell": {"spellId": aura}}}]
+        if g["name"] == "Cast assigned judgement" and judge:
+            g["actions"] = [{"action": {"castSpell": {"spellId": judge}}}]
+    return {"type": "TypeAPL", "prepullActions": rot.get("prepullActions", []), "priorityList": rot.get("priorityList", []),
+            "groups": rot.get("groups", []), "valueVariables": rot.get("valueVariables", [])}
+
+
 def standard(build):
     """WoWSims' own request for one of the addon's builds."""
     kind, folder, name = BUILDS[build][:3]
@@ -749,6 +812,9 @@ def standard(build):
         d = siml(base + "/defaults.siml")
         b = siml("%s/builds/%s.siml" % (base, name)) if name else None
         req = compose(d, b)
+        pl = req["raid"]["parties"][0]["players"][0]
+        if folder == "paladin/retribution" and (pl.get("rotation") or {}).get("type") == "TypeSimple":
+            pl["rotation"] = ret_simple(base, pl)
     elif kind == "json":
         b = json.load(open("%s/builds/%s.build.json" % (base, name)))
         req = {"raid": {"parties": [{"players": [b["player"]], "buffs": b.get("partyBuffs", {})}],
