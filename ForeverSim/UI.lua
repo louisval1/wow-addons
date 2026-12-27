@@ -39,8 +39,19 @@ local function Pretty(text)
   return (text:gsub("^%l", string.upper))
 end
 
--- A name and icon for a line of the damage table.
-local function SpellLabel(row)
+-- A picture for a line that has none of its own: never the game's question mark.
+local QUESTION = 134400
+local PLAIN = "Interface\\Icons\\INV_Misc_Gear_01"
+local PET_ICON = "Interface\\Icons\\Ability_Hunter_BeastCall"
+local function WeaponIcon(slot, spare)
+  if type(GetInventoryItemTexture) == "function" then
+    local ok, tex = pcall(GetInventoryItemTexture, "player", slot)
+    if ok and tex and tex ~= QUESTION then return tex end
+  end
+  return spare
+end
+
+local function RawSpellLabel(row)
   local kind, id = row.id:match("^(%a)(.+)$")
   local number = tonumber(id)
   if kind == "s" and number then
@@ -59,14 +70,21 @@ local function SpellLabel(row)
     local name, _, _, _, _, _, _, _, _, icon = NS.ItemInfo(number)
     if name then return name, icon end
   elseif kind == "o" then
-    if id == "OtherActionAttack" then return "Auto attack", nil end
-    if id == "OtherActionShoot" then return "Auto Shot", nil end
+    if id == "OtherActionAttack" then return "Auto attack", WeaponIcon(16, "Interface\\Icons\\INV_Sword_04") end
+    if id == "OtherActionShoot" then return "Auto Shot", WeaponIcon(18, "Interface\\Icons\\INV_Weapon_Bow_07") end
     return Pretty(id:gsub("^OtherAction", "")), nil
   elseif kind == "p" then
-    return "Pet: " .. id, nil
+    return "Pet: " .. id, PET_ICON
   end
   if row.class_spell then return Pretty(row.class_spell), nil end
   return "Spell " .. tostring(id), nil
+end
+
+-- A name and icon for a line of the damage table.
+local function SpellLabel(row)
+  local name, icon = RawSpellLabel(row)
+  if not icon or icon == QUESTION or icon == "" then icon = PLAIN end
+  return name, icon
 end
 
 local function CurrentBuild() return NS.FindBuild(db.build) end
@@ -150,7 +168,7 @@ local function ShowRows(list, header, limit)
   for i, row in ipairs(ui.spells) do
     local s = i <= (limit or SPELL_ROWS) and list[i] or nil
     if s then
-      row.icon:SetTexture(s.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+      row.icon:SetTexture((s.icon and s.icon ~= QUESTION) and s.icon or PLAIN)
       row.name:SetText(s.name)
       row.bar:SetWidth(math.max(14, row.track_w * math.min(1, s.share)))
       row.bar.shape:SetColor(s.color or W.RANKS[i] or W.REST)
@@ -425,6 +443,17 @@ function Refresh(status)
     else
       lines[#lines + 1] = "Standard talents (yours could not be read)"
       whole[#whole + 1] = "Standard talents are used: " .. (why or "yours could not be read") .. "."
+    end
+  end
+  if UsesMyStats(build) and NS.Raid.Others then
+    local others = NS.Raid.Others(build.id, NS.Raid.Mine())
+    if #others > 0 then
+      local few = {}
+      for i = 1, math.min(2, #others) do few[i] = others[i] end
+      lines[#lines + 1] = "Buffs on you are counted: " .. table.concat(few, ", ")
+        .. (#others > 2 and (" and " .. (#others - 2) .. " more") or "")
+      whole[#whole + 1] = "These buffs are on you now, so they are in your character's numbers and in the result: "
+        .. table.concat(others, ", ") .. ". For your result without them, take them off (or wait until they end) and run again."
     end
   end
   ui.sheet:SetText(table.concat(lines, "\n"))
@@ -1132,6 +1161,11 @@ local function BuildMain(main)
   end
   local close = W.IconButton(main, "Close", 28, "Close", function() ui:Hide() end)
   close:SetPoint("TOPRIGHT", -12, -12)
+  local small = W.IconButton(main, "Minus", 28, "Minimize to a small bar", function()
+    ui:Hide()
+    if ui.mini then ui.mini:Show() end
+  end)
+  small:SetPoint("RIGHT", close, "LEFT", -4, 0)
 
   -- the panels that slide out, and the ranking
   ui.gear = W.Button(main, "Gear", 70, "field", function() OpenDrawer("gear") end)
@@ -1260,22 +1294,69 @@ local function Build()
   -- on a small screen the whole window is drawn smaller, never squeezed
   local tall = UIParent:GetHeight()
   if type(tall) == "number" and tall > 0 and tall < WIN_H + 24 then ui:SetScale(math.max(0.6, (tall - 24) / WIN_H)) end
-  ui:SetPoint("CENTER", -120, 0)
   ui:SetFrameStrata("HIGH")
   ui:SetToplevel(true)
   ui:SetMovable(true)
   ui:SetClampedToScreen(true)
   ui:EnableMouse(true)
   ui:RegisterForDrag("LeftButton")
+  -- where the window was left, kept between sessions
+  local function Remember(frame, key)
+    frame:StopMovingOrSizing()
+    local point, _, rel, x, y = frame:GetPoint()
+    if point then db[key] = { point, rel, x, y } end
+  end
+  local function Place(frame, key, point, x, y)
+    frame:ClearAllPoints()
+    local at = db[key]
+    if type(at) == "table" and at[1] then
+      frame:SetPoint(at[1], UIParent, at[2] or at[1], at[3] or 0, at[4] or 0)
+    else
+      frame:SetPoint(point, x, y)
+    end
+  end
+  Place(ui, "window_at", "CENTER", -120, 0)
   ui:SetScript("OnDragStart", ui.StartMoving)
-  ui:SetScript("OnDragStop", ui.StopMovingOrSizing)
+  ui:SetScript("OnDragStop", function(self) Remember(self, "window_at") end)
   table.insert(UISpecialFrames, "SpecSimFrame")
+
+  -- minimized: a small bar with the name and the last number; a click brings the window back
+  local mini = CreateFrame("Button", "SpecSimMini", UIParent)
+  mini:Hide()
+  mini:SetSize(210, 34)
+  mini:SetFrameStrata("HIGH")
+  mini:SetMovable(true)
+  mini:SetClampedToScreen(true)
+  mini:RegisterForDrag("LeftButton")
+  mini:RegisterForClicks("LeftButtonUp")
+  Place(mini, "mini_at", "TOP", 0, -120)
+  mini:SetScript("OnDragStart", mini.StartMoving)
+  mini:SetScript("OnDragStop", function(self) Remember(self, "mini_at") end)
+  W.Shape(mini, "Shadow", { 0, 0, 0 }, 0.6, 32, "BACKGROUND", 14)
+  W.Shape(mini, "Round", C.window, 1, 12, "BORDER")
+  mini.label = W.Text(mini, 13, C.text, "head")
+  mini.label:SetPoint("LEFT", 12, 0)
+  mini.value = W.Text(mini, 13, C.accent, true)
+  mini.value:SetPoint("RIGHT", -12, 0)
+  mini:SetScript("OnClick", function(self) self:Hide() ui:Show() end)
+  mini:SetScript("OnShow", function(self)
+    self.label:SetText("Forever-Sim")
+    local result = db.build and db.results[db.build]
+    local build = NS.FindBuild(db.build)
+    self.value:SetText(result and result.dps and string.format("%.0f %s", result.dps, NS.Unit(build)) or "open")
+  end)
+  W.Tip(mini, "Forever-Sim", "Click to open the window again. Drag to move this bar.")
+  ui.mini = mini
 
   -- the window itself sits above the panel that slides out from under it
   local main = CreateFrame("Frame", nil, ui)
   main:SetAllPoints()
   main:SetFrameLevel(ui:GetFrameLevel() + 12)
   main:EnableMouse(true)
+  -- this layer covers the whole window, so the drag starts here and moves the window
+  main:RegisterForDrag("LeftButton")
+  main:SetScript("OnDragStart", function() ui:StartMoving() end)
+  main:SetScript("OnDragStop", function() Remember(ui, "window_at") end)
   ui.main = main
   W.Shape(main, "Shadow", { 0, 0, 0 }, 0.7, 32, "BACKGROUND", 22)
   W.Shape(main, "Round", C.window, 1, 12, "BORDER")
@@ -1303,6 +1384,7 @@ NS.Window = function() if not ui then Build() end return ui end
 
 local function Toggle()
   if not ui then Build() end
+  if ui.mini and ui.mini:IsShown() then ui.mini:Hide() ui:Show() return end
   if ui:IsShown() then ui:Hide() else ui:Show() end
 end
 NS.Toggle = Toggle

@@ -404,9 +404,9 @@ local function icon_of(id)
   local fn = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
   if type(fn) == "function" then
     local ok, tex = pcall(fn, id)
-    if ok and tex then return tex end
+    if ok and tex and tex ~= 134400 then return tex end
   end
-  return "Interface\\Icons\\INV_Misc_QuestionMark"
+  return "Interface\\Icons\\INV_Misc_Gear_01"
 end
 
 local function quality_color(id)

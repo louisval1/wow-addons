@@ -331,6 +331,11 @@ def build(name):
                     continue
                 r = copy.deepcopy(request)
                 gear.player_of(r)["talentsString"] = string_of(trees, ((t, k), rank))
+                if talent == "lone_wolf" and rank > 0:
+                    # Lone Wolf only works with no pet out, so a Hunter who takes it fights without one
+                    opts = gear.player_of(r).get("hunter", {}).get("options", {}).get("classOptions")
+                    if opts is not None:
+                        opts["petType"] = "PetNone"
                 var = gear.prepare(r, "var")
                 if var is None:
                     sys.stderr.write("%s: %s rank %d refused\n" % (name, talent, rank))

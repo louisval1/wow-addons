@@ -84,6 +84,10 @@ local function work(j)
       if plain then j.talent_report = report end
     end
     stage("talents")
+    if sheet and j.mine and NS.Stats.OwnAuras then
+      local own = NS.Stats.OwnAuras(data, j.mine)
+      if plain then j.own_auras = own end
+    end
     if j.raid and NS.Raid then
       local report = NS.Raid.Apply(data, build, j.raid, sheet and (j.mine or { ids = {}, names = {} }) or nil, sheet)
       if plain then j.raid_report = report end

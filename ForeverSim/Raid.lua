@@ -88,6 +88,8 @@ function Raid.ChoiceName(build_id, key, choice)
   end
 end
 
+local CONSUMABLE_WORDS = { "Flask", "Elixir", "Well Fed", "Juju", "Zanza", "Firewater", "Supreme Power", "Distilled Wisdom" }
+
 -- The buffs on the player now, by spell id and by name.
 function Raid.Mine()
   local ids, names = {}, {}
@@ -110,7 +112,7 @@ function Raid.Mine()
   local mine = { ids = ids, names = names }
   -- consumables carry no id the tables know, so their names are looked for (English clients)
   for name in pairs(names) do
-    for _, word in ipairs({ "Flask", "Elixir", "Well Fed", "Juju", "Zanza", "Firewater", "Supreme Power", "Distilled Wisdom" }) do
+    for _, word in ipairs(CONSUMABLE_WORDS) do
       if name:find(word, 1, true) then mine.consumables = true end
     end
   end
@@ -416,6 +418,49 @@ function Raid.Apply(data, build, opts, mine, sheet)
   end
   NS.Stats.Shift(data, diff)
   return report
+end
+
+-- The buffs on you that the simulation does not put on by itself: they are in the sheet's numbers
+-- and stay in the result as they are. Raid buffs and consumables of the lists, and the build's own
+-- buffs (which Stats.OwnAuras takes off again), are left out. Sorted names.
+local own_labels = {}
+function Raid.Others(build, mine)
+  local out = {}
+  if not (mine and mine.names and NS.Buffs and NS.Buffs[build]) then return out end
+  local known = {}
+  local function take(list)
+    for _, m in ipairs(list or {}) do
+      for _, id in ipairs(m.ids or {}) do
+        local n = spell_name(id)
+        if n then known[n] = true end
+      end
+      if m.label then known[m.label] = true end
+    end
+  end
+  take(NS.Buffs[build]().members)
+  if NS.Extras and NS.Extras[build] then
+    local e = NS.Extras[build]()
+    take(e.members or e)
+  end
+  if not own_labels[build] and NS.Data and NS.Data[build] then
+    local labels = {}
+    for _, a in ipairs((NS.Data[build]().player or {}).auras or {}) do
+      if a.label then labels[(a.label:gsub(" %(External%)", ""))] = true end
+    end
+    own_labels[build] = labels
+  end
+  local own = own_labels[build] or {}
+  for name in pairs(mine.names) do
+    local skip = known[name] or own[name] or name:find("^Track ") or name:find("^Find ")
+    if not skip then
+      for _, word in ipairs(CONSUMABLE_WORDS) do
+        if name:find(word, 1, true) then skip = true break end
+      end
+    end
+    if not skip then out[#out + 1] = name end
+  end
+  table.sort(out)
+  return out
 end
 
 function Raid.Describe(report, mine)

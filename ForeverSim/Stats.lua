@@ -437,6 +437,51 @@ local function shift_combos(data, diff)
   end
 end
 
+-- Your own buffs that are on you while the sheet is read (Aspect of the Hawk, for one) are in the
+-- sheet's numbers, and the fight puts them on again. What each of them gives is taken off here,
+-- from the build's own table of what its buffs do to the stats. Call it after the talents, which
+-- can change what such a buff gives. Returns the names it found.
+function Stats.OwnAuras(data, mine)
+  local found = {}
+  if not (mine and mine.names and data.player and data.player.stats) then return found end
+  local diff = {}
+  for _, e in ipairs(data.effects or {}) do
+    if e.kind == "stat_auras" and e.combos and e.auras then
+      local offset = 0
+      local base = e.combos[1]
+      for i, label in ipairs(e.auras) do
+        local stacks = e.stacks and e.stacks[i] or 0
+        local width = 1
+        if stacks > 0 then
+          width = 0
+          local v = stacks
+          while v > 0 do width = width + 1; v = math.floor(v / 2) end
+        end
+        if stacks == 0 and base and not label:find("(External)", 1, true) and mine.names[label] then
+          local with = e.combos[2 ^ offset + 1]
+          if with then
+            for k, v in pairs(with) do
+              if type(v) == "number" and type(base[k]) == "number" and v ~= base[k] then
+                diff[k] = (diff[k] or 0) - (v - base[k])
+              end
+            end
+            found[#found + 1] = label
+          end
+        end
+        offset = offset + width
+      end
+    end
+  end
+  if next(diff) then
+    local stats = data.player.stats
+    for k, d in pairs(diff) do
+      if type(stats[k]) == "number" then stats[k] = stats[k] + d end
+    end
+    Stats.Shift(data, diff)
+  end
+  return found
+end
+
 -- After the player's stats moved by `diff`: the stat tables of buffs move with them, and pets
 -- take their share of the owner's stats when they are called.
 function Stats.Shift(data, diff)

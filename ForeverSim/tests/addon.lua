@@ -11,6 +11,14 @@ local M = dofile(root .. "/tests/frames.lua")
 local frames = M.frames
 function debugprofilestop() return os.clock() * 1000 end
 function UnitClass() return class, class end
+-- AURAS="Aspect of the Hawk;Trueshot Aura": the buffs on the player when the sheet is read
+if os.getenv("AURAS") then
+  local on = {}
+  for name in os.getenv("AURAS"):gmatch("[^;]+") do on[#on + 1] = { name = name } end
+  C_UnitAuras = { GetBuffDataByIndex = function(_, i) return on[i] end }
+end
+-- NOPET=1: no pet is out
+function UnitExists(unit) return not (unit == "pet" and os.getenv("NOPET")) end
 function UnitAffectingCombat() return false end
 function GetSpellInfo(id) return "Spell#" .. id, nil, 1 end
 function GetItemInfo(id) return "Item#" .. tostring(id) end
