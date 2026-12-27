@@ -111,7 +111,7 @@ Measured outside the game, on each build's standard character over thousands of 
   Shadow, Retribution, Survival, Fury: 1 to 2.5% lower.
   Hunter (Beast Mastery, Marksmanship), Shaman, Rogue, Druid, Arms: 1 to 5% lower.
 On two real characters with their own gear and talents: a Marksmanship Hunter 0.5% under
-WoWSims, a Feral Druid 0.7% under.
+WoWSims, a Feral Druid 2.6% over.
 In the game it has been run on a Marksmanship Hunter and a Feral Druid. The other specs
 have been checked outside the game only.
 
