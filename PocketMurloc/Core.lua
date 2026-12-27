@@ -1,7 +1,7 @@
 -- Pocket Murloc: shared helpers, saved data and a tiny event bus.
 local ADDON, ns = ...
 ns.NAME = "Pocket Murloc"
-ns.VERSION = "1.0.0"
+ns.VERSION = "1.0.1-dev1"
 ns.MEDIA = "Interface\\AddOns\\PocketMurloc\\Media\\"
 ns.SOUNDS = "Interface\\AddOns\\PocketMurloc\\Sounds\\"
 
@@ -156,6 +156,23 @@ end
 
 -- One murloc for the whole account, or (per character, after /reload) a
 -- character's own murloc kept in PocketMurlocCharDB.
+-- Newer clients hand addons "secret" values (unit tokens, names, chat text)
+-- in some places, such as world tooltips and instances. Using one in any way
+-- throws an error, so check first. Returns true for a plain, usable value.
+function ns.Usable(v)
+    if v == nil then return false end
+    if issecretvalue and issecretvalue(v) then return false end
+    return true
+end
+
+-- Calls a unit function, giving nil instead of an error or a secret value.
+function ns.UnitSafe(fn, unit)
+    if not fn or not ns.Usable(unit) then return nil end
+    local ok, v = pcall(fn, unit)
+    if ok and ns.Usable(v) then return v end
+    return nil
+end
+
 function ns.InitDB()
     -- Saved data from when the addon was called TamaWOW: after renaming the
     -- saved file to PocketMurloc.lua its old variable names still load.

@@ -36,6 +36,10 @@ function Mini.Create()
     f.back:SetSize(SIZE, SIZE)
     f.back:SetPoint("TOP")
     f.pet = f:CreateTexture(nil, "ARTWORK")
+    -- the same colour layers as the big screen: tinted skin and markings
+    f.skin = f:CreateTexture(nil, "ARTWORK", nil, 1)
+    f.marks = f:CreateTexture(nil, "ARTWORK", nil, 2)
+    f.skin:SetAllPoints(f.pet); f.marks:SetAllPoints(f.pet)
     f.alert = f:CreateTexture(nil, "OVERLAY")
     Art.Icon(f.alert, "attention")
     f.alert:SetSize(30, 30)
@@ -93,8 +97,9 @@ function Mini.Update(dt)
     local s = SIZE * 0.78
     local bob = math.sin(f.t * 2.4)
     f.pet:ClearAllPoints()
+    f.skin:Hide(); f.marks:Hide()
     if p.stage == "egg" then
-        Art.Item(f.pet, "egg")
+        ns.Screens.DrawEgg(f.pet, f.skin, p.variant, 1)
         f.pet:SetSize(s * 0.8, s * 0.8)
         f.pet:SetPoint("CENTER", f.back, "CENTER", math.sin(f.t * 9) * (p.eggT < 20 and 2 or 0), -2)
     elseif p.stage == "dead" then
@@ -104,7 +109,21 @@ function Mini.Update(dt)
     else
         local pose = p.asleep and "sleep" or p.sick > 0 and "sick" or (p.hunger < 1 or p.happy < 1) and "sad" or "idle"
         if pose == "idle" and (f.t % 4) < 0.13 then pose = "blink" end
-        Art.Pet(f.pet, Art.SheetFor(p), pose, false)
+        local sheet = Art.SheetFor(p)
+        Art.Pet(f.pet, sheet, pose, false)
+        local tint = sheet ~= "secret" and pose ~= "sick" and Sim.Tint(p.variant)
+        if tint then
+            Art.PetSkin(f.skin, sheet, pose, false)
+            f.skin:SetVertexColor(tint[1], tint[2], tint[3], 1)
+            f.skin:Show()
+            local mark = Sim.Mark(p.variant)
+            if mark then
+                Art.Pet(f.marks, sheet, pose, false, mark[6] or "_marks")
+                f.marks:SetVertexColor(mark[1], mark[2], mark[3], mark[4])
+                f.marks:SetBlendMode(mark[5] and "ADD" or "BLEND")
+                f.marks:Show()
+            end
+        end
         local amp = p.asleep and 0.02 or 0.03
         f.pet:SetSize(s * (1 - bob * amp * 0.6), s * (1 + bob * amp))
         f.pet:SetPoint("BOTTOM", f.back, "BOTTOM", 0, SIZE * 0.1 - s * Art.FOOT)

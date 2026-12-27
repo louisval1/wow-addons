@@ -286,8 +286,8 @@ f:SetScript("OnEvent", function(_, event, ...)
         end)
         if hooksecurefunc and DoEmote then hooksecurefunc("DoEmote", function(token) World.Emote(token) end) end
     elseif event == "PLAYER_TARGET_CHANGED" then
-        local name = UnitName and UnitName("target")
-        if name and not (UnitIsPlayer and UnitIsPlayer("target")) then
+        local name = ns.UnitSafe(UnitName, "target")
+        if name and ns.UnitSafe(UnitIsPlayer, "target") == false then
             local n = name:lower()
             if n:find("murloc") or n:find("mrgl") then
                 local now = GetTime()
@@ -299,6 +299,7 @@ f:SetScript("OnEvent", function(_, event, ...)
         end
     elseif event == "CHAT_MSG_LOOT" then
         local msg = ...
+        if not ns.Usable(msg) then return end
         local link = (LOOT_SELF_MULTI and msg:match(LOOT_SELF_MULTI)) or (LOOT_SELF and msg:match(LOOT_SELF))
         if link then
             local q = GetItemInfo and select(3, GetItemInfo(link))

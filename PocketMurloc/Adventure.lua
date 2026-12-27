@@ -128,7 +128,7 @@ f:SetScript("OnEvent", function(_, event, ...)
         Adv.Earn(3, "quest complete")
     elseif event == "ENCOUNTER_END" then
         local _, _, _, _, success = ...
-        if success == 1 then Adv.Earn(6, "boss defeated") end
+        if ns.Usable(success) and success == 1 then Adv.Earn(6, "boss defeated") end
     else
         Adv.CheckZone()
     end

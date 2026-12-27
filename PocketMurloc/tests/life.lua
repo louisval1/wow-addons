@@ -213,6 +213,29 @@ assert(S.game and S.home:IsShown())
 mock.click(S.home)
 assert(not S.game and not S.ov:IsShown(), "home quits a game without a menu")
 
+-- The mini bubble shows the murloc in its own colour
+do
+    local mini = _G.PocketMurlocMini
+    local v0 = p.variant
+    p.variant = "coral"; p.sick = 0
+    ns.Device.Hide(); ns.Mini.Refresh(); mock.advance(0.2, 0.1)
+    assert(mini.skin:IsShown(), "mini murloc is tinted")
+    p.variant = "midnight"; mock.advance(0.2, 0.1)
+    assert(mini.marks:IsShown(), "mini murloc has markings")
+    p.variant = v0; ns.Device.Show(); mock.advance(0.2, 0.1)
+end
+
+-- Tooltips never touch secret values
+do
+    local realIs, realGet = UnitIsPlayer, GameTooltip.GetUnit
+    _G.issecretvalue = function(v) return v == "SECRET" end
+    _G.UnitIsPlayer = function(u) if u == "SECRET" then error("Secret values are only allowed during untainted execution") end return realIs(u) end
+    GameTooltip.GetUnit = function() return "Gloop", "SECRET" end
+    local ok, err = pcall(ns.Life.OnTooltipUnit, GameTooltip)
+    assert(ok, err)
+    _G.issecretvalue, _G.UnitIsPlayer, GameTooltip.GetUnit = nil, realIs, realGet
+end
+
 -- Battlegrounds and arenas pause the needs too
 for _, kind in ipairs({"pvp", "arena", "raid"}) do
     mock.instance = kind

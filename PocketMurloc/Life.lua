@@ -290,11 +290,18 @@ end
 
 local function onTooltipUnit(tip)
     if not tip.GetUnit then return end
-    local _, unit = tip:GetUnit()
-    if not unit or not (UnitIsPlayer and UnitIsPlayer(unit)) then return end
-    local line = Life.TooltipLine(UnitName(unit))
+    local ok, _, unit = pcall(tip.GetUnit, tip)
+    if not ok then return end
+    -- world tooltips can carry a secret unit token: the mouseover is the same unit
+    if not ns.Usable(unit) then unit = "mouseover" end
+    if not ns.UnitSafe(UnitIsPlayer, unit) then return end
+    local name = ns.UnitSafe(UnitName, unit)
+    if not name then return end
+    local line = Life.TooltipLine(name)
     if line then tip:AddLine("|cff33ddccMurloc:|r " .. line, 0.9, 0.95, 1); tip:Show() end
 end
+
+Life.OnTooltipUnit = onTooltipUnit
 
 ---------------------------------------------------------------- events
 local ev = CreateFrame("Frame")

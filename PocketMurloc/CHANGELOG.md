@@ -1,5 +1,10 @@
 # Pocket Murloc changelog
 
+## 1.0.1-dev1 (2026-12-27)
+- Fixed a Lua error when hovering over things in the world ("Secret values are only allowed during untainted execution"). The game now hides some tooltip details from addons; Pocket Murloc skips those and still adds the murloc line wherever it's allowed.
+- The same protection for the murloc-target reaction, loot reactions and boss kills, so instances and protected chat can't raise that error either.
+- The little pet bubble now shows your murloc in its real colour and markings, and its egg in the egg's colour.
+
 ## 1.0.0 (2026-12-22): first release
 Hatch, raise and care for your own little murloc in a hand-painted seashell device, right inside WoW: Forever.
 
