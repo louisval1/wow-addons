@@ -1602,7 +1602,7 @@ NS.Items["ROGUE"] = function() return {
 {11933,"Imperial Jewel","neck",60,{AttackPower=32,RangedAttackPower=32,Stamina=8}},
 {14684,"Indomitable Belt","waist",60,{Armor=87,Intellect=17,Stamina=6}},
 {11684,"Ironfoe","main",60,{},{min=73,max=136,speed=2.4,normalized=2.4}},
-{18462,"Jagged Bone Fist","main",60,{Stamina=7,Strength=8},{min=45,max=84,speed=1.8,normalized=2.4}},
+{18462,"Jagged Bone Fist","one",60,{Stamina=7,Strength=8},{min=45,max=84,speed=1.8,normalized=2.4}},
 {1443,"Jeweled Amulet of Cainwyn","neck",60,{HealingPower=18,Intellect=18,SpellDamage=6,Spirit=10}},
 {12046,"Jungle Necklace","neck",60,{}},
 {12582,"Keris of Zul'Serak","one",60,{},{min=49,max=93,speed=1.8,normalized=1.7}},

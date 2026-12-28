@@ -1984,7 +1984,7 @@ NS.Items["SHAMAN"] = function() return {
 {20069,"Ironbark Staff","two",60,{Armor=120,HealingPower=88,Intellect=15,PhysicalCritPercent=2,SpellDamage=88,Stamina=18},{min=114,max=172,speed=3.4,normalized=3.3,two_hand=true}},
 {20220,"Ironbark Staff","two",60,{Armor=120,HealingPower=88,Intellect=15,PhysicalCritPercent=2,SpellDamage=88,Stamina=18},{min=114,max=172,speed=3.4,normalized=3.3,two_hand=true}},
 {11684,"Ironfoe","main",60,{},{min=73,max=136,speed=2.4,normalized=2.4}},
-{18462,"Jagged Bone Fist","main",60,{Stamina=7,Strength=8},{min=45,max=84,speed=1.8,normalized=2.4}},
+{18462,"Jagged Bone Fist","one",60,{Stamina=7,Strength=8},{min=45,max=84,speed=1.8,normalized=2.4}},
 {1443,"Jeweled Amulet of Cainwyn","neck",60,{HealingPower=18,Intellect=18,SpellDamage=6,Spirit=10}},
 {12046,"Jungle Necklace","neck",60,{}},
 {12582,"Keris of Zul'Serak","one",60,{},{min=49,max=93,speed=1.8,normalized=1.7}},
