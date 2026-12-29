@@ -849,6 +849,11 @@ def ret_simple(base, player):
             "groups": rot.get("groups", []), "valueVariables": rot.get("valueVariables", [])}
 
 
+def _talents(t):
+    """A preset's talents: WoWSims wrote {"talentsString": "..."} until 2026-12-28 and a plain string since."""
+    return t["talentsString"] if isinstance(t, dict) else t
+
+
 def standard(build):
     """WoWSims' own request for one of the addon's builds."""
     kind, folder, name = BUILDS[build][:3]
@@ -873,13 +878,13 @@ def standard(build):
         cls = folder.split("/")[0]
         p = {"class": "Class" + CLASS_OF[cls], "race": "RaceOrc", "equipment": cfg["gear"],
              "consumables": cfg.get("consumables", {}), "buffs": cfg.get("individualBuffs", {}),
-             "talentsString": cfg["talents"]["talentsString"], SPEC_FIELD[folder]: {"options": cfg.get("specOptions", {})}}
+             "talentsString": _talents(cfg["talents"]), SPEC_FIELD[folder]: {"options": cfg.get("specOptions", {})}}
         _other(p, cfg.get("other", {}))
         raid, party, debuffs = cfg.get("raidBuffs", {}), cfg.get("partyBuffs", {}), cfg.get("debuffs", {})
         if name:
             b = pre[name]
             if b.get("gear"): p["equipment"] = b["gear"]["gear"]
-            if b.get("talents"): p["talentsString"] = b["talents"]["data"]["talentsString"]
+            if b.get("talents"): p["talentsString"] = _talents(b["talents"].get("data", b["talents"]) if isinstance(b["talents"], dict) else b["talents"])
             rot = b.get("rotation") or {}
             if rot.get("kind") == "apl": p["rotation"] = rot["rotation"]
             s = b.get("settings") or {}
