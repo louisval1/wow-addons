@@ -1,4 +1,4 @@
-Forever-Sim 1.0.0-rc4 (release candidate)
+Forever-Sim 1.0.0-rc5 (release candidate)
 =========================================
 
 A damage simulator inside the game, for every damage spec of WoW Forever. It fights
